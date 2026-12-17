@@ -23,7 +23,7 @@ from opendbc.car.hyundai.values import CAR as HYUNDAI, HyundaiFlags
 from opendbc.car.interfaces import CarInterfaceBase, RadarInterfaceBase
 from openpilot.selfdrive.pandad import can_capnp_to_list, can_list_to_can_capnp
 from openpilot.selfdrive.car.cruise import VCruiseHelper
-from openpilot.selfdrive.car.scc_following import configure_stinger_scc, read_scc_settings, uses_scc_following
+from openpilot.selfdrive.car.scc_following import configure_stinger_scc, read_scc_settings, stinger_firmware_matches, uses_scc_following
 
 REPLAY = "REPLAY" in os.environ
 
@@ -171,7 +171,7 @@ class Car:
     if CP.carFingerprint == HYUNDAI.KIA_STINGER:
       if CP.flags & HyundaiFlags.CAMERA_SCC:
         self.stinger_scc_boot_detail = ""
-      elif CP.fuzzyFingerprint or CP.fingerprintSource == car.CarParams.FingerprintSource.fixed:
+      elif not stinger_firmware_matches(CP):
         self.stinger_scc_boot_detail = "Stinger firmware match incomplete"
       else:
         bus_messages = []
