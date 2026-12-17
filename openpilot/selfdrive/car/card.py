@@ -2,6 +2,7 @@
 import os
 import time
 import threading
+from functools import partial
 
 import openpilot.cereal.messaging as messaging
 
@@ -20,6 +21,7 @@ from opendbc.car.car_helpers import get_car, interfaces
 from opendbc.car.interfaces import CarInterfaceBase, RadarInterfaceBase
 from openpilot.selfdrive.pandad import can_capnp_to_list, can_list_to_can_capnp
 from openpilot.selfdrive.car.cruise import VCruiseHelper
+from openpilot.selfdrive.car.scc_following import configure_stinger_scc, read_scc_settings
 
 REPLAY = "REPLAY" in os.environ
 
@@ -98,7 +100,9 @@ class Car:
         with car.CarParams.from_bytes(cached_params_raw) as _cached_params:
           cached_params = _cached_params
 
-      self.CI = get_car(*self.can_callbacks, obd_callback(self.params), alpha_long_allowed, is_release, cached_params)
+      scc_settings = read_scc_settings(self.params)
+      configure = partial(configure_stinger_scc, settings=scc_settings) if not is_release else None
+      self.CI = get_car(*self.can_callbacks, obd_callback(self.params), alpha_long_allowed, is_release, cached_params, configure=configure)
       self.RI = interfaces[self.CI.CP.carFingerprint].RadarInterface(self.CI.CP)
       self.CP = self.CI.CP
 
