@@ -17,8 +17,10 @@ CRUISE_DISABLED_CHAR = '–'
 class UIConfig:
   header_height: int = 300
   current_speed_center_y: int = 180
-  brake_indicator_offset_x: int = 224
-  brake_indicator_radius: int = 38
+  brake_indicator_offset_x: int = 620
+  brake_indicator_offset_bottom: int = 150
+  brake_indicator_radius: int = 96
+  brake_icon_size: int = 144
   set_speed_width_metric: int = 200
   set_speed_width_imperial: int = 172
   set_speed_height: int = 204
@@ -38,7 +40,7 @@ class Colors:
   DISENGAGED = rl.Color(145, 155, 149, 255)
   OVERRIDE = rl.Color(145, 155, 149, 255)  # Added
   ENGAGED = rl.Color(128, 216, 166, 255)
-  BRAKE_ACTIVE = rl.Color(192, 26, 39, 255)
+  BRAKE_BACKGROUND = rl.Color(0, 0, 0, 76)
   GREY = rl.Color(166, 166, 166, 255)
   DARK_GREY = rl.Color(114, 114, 114, 255)
   BLACK_TRANSLUCENT = rl.Color(0, 0, 0, 166)
@@ -67,6 +69,9 @@ class HudRenderer(Widget):
     self._font_semi_bold: rl.Font = gui_app.font(FontWeight.SEMI_BOLD)
     self._font_bold: rl.Font = gui_app.font(FontWeight.BOLD)
     self._font_medium: rl.Font = gui_app.font(FontWeight.MEDIUM)
+    self._brake_icon: rl.Texture = gui_app.texture(
+      "images/img_brake_disc.png", UI_CONFIG.brake_icon_size, UI_CONFIG.brake_icon_size, keep_aspect_ratio=False,
+    )
 
   def _update_state(self) -> None:
     """Update HUD state based on car state and controls state."""
@@ -114,18 +119,16 @@ class HudRenderer(Widget):
 
     self._draw_current_speed(rect)
     if self.brake_active:
-      center_x = rect.x + rect.width / 2 + UI_CONFIG.brake_indicator_offset_x
-      self._draw_brake_indicator(rl.Vector2(center_x, UI_CONFIG.current_speed_center_y))
+      self._draw_brake_indicator(rect)
 
-  def _draw_brake_indicator(self, center: rl.Vector2) -> None:
-    x, y = center.x, center.y
-    rl.draw_circle_v(center, UI_CONFIG.brake_indicator_radius, COLORS.BRAKE_ACTIVE)
-    rl.draw_line_ex(rl.Vector2(x + 3, y - 8), rl.Vector2(x + 11, y - 23), 5, COLORS.WHITE)
-
-    pedal = rl.Rectangle(x - 14, y - 10, 28, 32)
-    rl.draw_rectangle_rounded(pedal, 0.38, 8, COLORS.WHITE)
-    for offset in (0, 6, 12):
-      rl.draw_line_ex(rl.Vector2(x - 8, y + offset), rl.Vector2(x + 8, y + offset), 2, COLORS.BRAKE_ACTIVE)
+  def _draw_brake_indicator(self, rect: rl.Rectangle) -> None:
+    # Match the nPilot footer's brake disc position and size.
+    radius = UI_CONFIG.brake_indicator_radius
+    x = rect.x + min(UI_CONFIG.brake_indicator_offset_x, rect.width - radius)
+    y = rect.y + rect.height - UI_CONFIG.brake_indicator_offset_bottom
+    rl.draw_circle_v(rl.Vector2(x, y), radius, COLORS.BRAKE_BACKGROUND)
+    icon_pos = rl.Vector2(x - self._brake_icon.width / 2, y - self._brake_icon.height / 2)
+    rl.draw_texture_v(self._brake_icon, icon_pos, COLORS.WHITE)
 
   def _draw_set_speed(self, rect: rl.Rectangle) -> None:
     """Draw the MAX speed indicator box."""
