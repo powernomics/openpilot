@@ -16,6 +16,9 @@ CRUISE_DISABLED_CHAR = '–'
 @dataclass(frozen=True)
 class UIConfig:
   header_height: int = 300
+  current_speed_center_y: int = 180
+  brake_indicator_offset_x: int = 224
+  brake_indicator_radius: int = 38
   set_speed_width_metric: int = 200
   set_speed_width_imperial: int = 172
   set_speed_height: int = 204
@@ -35,6 +38,7 @@ class Colors:
   DISENGAGED = rl.Color(145, 155, 149, 255)
   OVERRIDE = rl.Color(145, 155, 149, 255)  # Added
   ENGAGED = rl.Color(128, 216, 166, 255)
+  BRAKE_ACTIVE = rl.Color(192, 26, 39, 255)
   GREY = rl.Color(166, 166, 166, 255)
   DARK_GREY = rl.Color(114, 114, 114, 255)
   BLACK_TRANSLUCENT = rl.Color(0, 0, 0, 166)
@@ -57,6 +61,7 @@ class HudRenderer(Widget):
     self.is_cruise_available: bool = True
     self.set_speed: float = SET_SPEED_NA
     self.speed: float = 0.0
+    self.brake_active: bool = False
     self.v_ego_cluster_seen: bool = False
 
     self._font_semi_bold: rl.Font = gui_app.font(FontWeight.SEMI_BOLD)
@@ -70,9 +75,14 @@ class HudRenderer(Widget):
       self.is_cruise_set = False
       self.set_speed = SET_SPEED_NA
       self.speed = 0.0
+      self.brake_active = False
       return
 
     car_state = sm['carState']
+    self.brake_active = (
+      sm.alive['carState'] and sm.valid['carState']
+      and (car_state.brakePressed or car_state.deprecated.brakeLights)
+    )
 
     self.set_speed = car_state.vCruiseCluster
     self.is_cruise_set = 0 < self.set_speed < SET_SPEED_NA
@@ -103,6 +113,19 @@ class HudRenderer(Widget):
       self._draw_set_speed(rect)
 
     self._draw_current_speed(rect)
+    if self.brake_active:
+      center_x = rect.x + rect.width / 2 + UI_CONFIG.brake_indicator_offset_x
+      self._draw_brake_indicator(rl.Vector2(center_x, UI_CONFIG.current_speed_center_y))
+
+  def _draw_brake_indicator(self, center: rl.Vector2) -> None:
+    x, y = center.x, center.y
+    rl.draw_circle_v(center, UI_CONFIG.brake_indicator_radius, COLORS.BRAKE_ACTIVE)
+    rl.draw_line_ex(rl.Vector2(x + 3, y - 8), rl.Vector2(x + 11, y - 23), 5, COLORS.WHITE)
+
+    pedal = rl.Rectangle(x - 14, y - 10, 28, 32)
+    rl.draw_rectangle_rounded(pedal, 0.38, 8, COLORS.WHITE)
+    for offset in (0, 6, 12):
+      rl.draw_line_ex(rl.Vector2(x - 8, y + offset), rl.Vector2(x + 8, y + offset), 2, COLORS.BRAKE_ACTIVE)
 
   def _draw_set_speed(self, rect: rl.Rectangle) -> None:
     """Draw the MAX speed indicator box."""
@@ -151,7 +174,7 @@ class HudRenderer(Widget):
     """Draw the current vehicle speed and unit."""
     speed_text = str(round(self.speed))
     speed_text_size = measure_text_cached(self._font_bold, speed_text, FONT_SIZES.current_speed)
-    speed_pos = rl.Vector2(rect.x + rect.width / 2 - speed_text_size.x / 2, 180 - speed_text_size.y / 2)
+    speed_pos = rl.Vector2(rect.x + rect.width / 2 - speed_text_size.x / 2, UI_CONFIG.current_speed_center_y - speed_text_size.y / 2)
     rl.draw_text_ex(self._font_bold, speed_text, speed_pos, FONT_SIZES.current_speed, 0, COLORS.WHITE)
 
     unit_text = tr("km/h") if ui_state.is_metric else tr("mph")
