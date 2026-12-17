@@ -56,6 +56,7 @@ class CarState(CarStateBase):
     self.buttons_counter = 0
 
     self.cruise_info = {}
+    self.stinger_scc_mode: dict[str, int] | None = None
 
     # On some cars, CLU15->CF_Clu_VehicleSpeed can oscillate faster than the dash updates. Sample at 5 Hz
     self.cluster_speed = 0
@@ -118,11 +119,18 @@ class CarState(CarStateBase):
 
     # cruise state
     if self.CP.openpilotLongitudinalControl:
-      # These are not used for engage/disengage since openpilot keeps track of state using the buttons
+      # openpilot tracks engagement using the cruise buttons.
       ret.cruiseState.available = cp.vl["TCS13"]["ACCEnable"] == 0
       ret.cruiseState.enabled = cp.vl["TCS13"]["ACC_REQ"] == 1
       ret.cruiseState.standstill = False
       ret.cruiseState.nonAdaptive = False
+      if self.CP.carFingerprint == CAR.KIA_STINGER and self.CP.flags & HyundaiFlags.CAMERA_SCC:
+        scc11 = cp_cam.vl["SCC11"]
+        self.stinger_scc_mode = {signal: int(scc11[signal]) for signal in ("MainMode_ACC", "SCCInfoDisplay")}
+        # The main button changes modes. Disengage even before the radar reports the new mode.
+        ret.cruiseState.available = (ret.cruiseState.available and scc11["MainMode_ACC"] == 1 and
+                                     cp.vl["CLU11"]["CF_Clu_CruiseSwMain"] == 0)
+        ret.cruiseState.nonAdaptive = scc11["SCCInfoDisplay"] == 2
       if self.CP.flags & HyundaiFlags.STINGER_SCC_LEAD and cp_cam.can_valid:
         ret.cruiseState.leadDistanceBars = int(cp_cam.vl["SCC11"]["TauGapSet"])
     else:
