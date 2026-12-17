@@ -553,6 +553,9 @@ class SelfdriveD:
     ss.alertType = self.AM.current_alert.alert_type
     ss.alertSound = self.AM.current_alert.audible_alert
     ss.alertHudVisual = self.AM.current_alert.visual_alert
+    if ss.alertType == f"canError/{ET.PERMANENT}" and CS.canErrorDetail:
+      ss.alertText2 = CS.canErrorDetail
+      ss.alertSize = log.SelfdriveState.AlertSize.mid
 
     self.pm.send('selfdriveState', ss_msg)
 
