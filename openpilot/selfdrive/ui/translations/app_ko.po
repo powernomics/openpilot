@@ -794,3 +794,38 @@ msgstr[0] "{}분 전"
 msgid "✓ SUBSCRIBED"
 msgstr "✓ 구독됨"
 
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Following Distance Source"
+msgstr "차간거리 기준"
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Vision"
+msgstr "비전"
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "SCC Vehicle"
+msgstr "SCC 차종 선택"
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Auto detect"
+msgstr "자동 감지"
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Kia Stinger 2018–20"
+msgstr "기아 스팅어 2018~20년식"
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "SCC uses the factory lead distance and gap button on supported CAN 2 wiring. Applies next drive."
+msgstr "SCC는 CAN2에서 앞차 거리와 핸들 차간거리 버튼의 1~4단 값을 사용합니다. 다음 주행부터 적용됩니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "SCC source pending. It requires CAN 2 and openpilot longitudinal control."
+msgstr "SCC 적용 대기 중입니다. CAN2 연결과 오픈파일럿 롱컨 설정이 필요합니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "The selected profile must match the detected vehicle."
+msgstr "선택한 차종은 기기가 감지한 차량과 일치해야 합니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Could not save the SCC settings."
+msgstr "SCC 설정을 저장하지 못했습니다."
