@@ -13,6 +13,7 @@ SCC_CAN_MESSAGES = {0x420: "SCC11", 0x421: "SCC12", 0x38D: "FCA11"}
 RELAY_SETTLE_NS = 1_000_000_000
 SCC_BUS_SAMPLE_NS = 500_000_000
 SCC_MESSAGE_TIMEOUT_NS = 200_000_000
+SCC_IDLE_CHECK_NS = 120_000_000
 
 
 @dataclass(frozen=True)
@@ -24,39 +25,51 @@ class SccFollowingSettings:
 class StingerSccBusCheck:
   """Check the isolated SCC bus after Panda switches the harness relay."""
   def __init__(self) -> None:
-    self.observe_after: int | None = None
+    self.relay_active_since: int | None = None
+    self.last_can0: int | None = None
     self.can2_last_seen: dict[int, int] = {}
     self.can0_messages: set[int] = set()
+    self.idle_ready = False
     self.ready = False
     self.was_ready = False
 
   def update(self, can_packets, relay_active: bool, can_valid: bool) -> None:
     if not relay_active:
-      self.observe_after = None
+      self.relay_active_since = None
+      self.last_can0 = None
       self.can2_last_seen.clear()
+      self.idle_ready = False
       self.ready = False
       return
     if not can_packets:
+      self.idle_ready = False
       self.ready = self.ready and can_valid
       return
 
     timestamp = can_packets[-1][0]
-    if self.observe_after is None:
-      self.observe_after = timestamp + RELAY_SETTLE_NS
+    if self.relay_active_since is None:
+      self.relay_active_since = timestamp
+    relay_settled = self.relay_active_since + RELAY_SETTLE_NS
 
     for packet_time, messages in can_packets:
-      if packet_time < self.observe_after:
+      if packet_time <= self.relay_active_since:
         continue
       for address, data, bus in messages:
         if address in SCC_CAN_MESSAGES:
           if bus == 0:
-            self.can0_messages.add(address)
+            self.last_can0 = packet_time
+            if packet_time >= relay_settled:
+              self.can0_messages.add(address)
           elif bus == 2 and len(data) == 8:
             self.can2_last_seen[address] = packet_time
 
-    cutoff = timestamp - SCC_MESSAGE_TIMEOUT_NS
+    quiet_since = self.last_can0 if self.last_can0 is not None else self.relay_active_since
+    cutoff = max(quiet_since, timestamp - SCC_MESSAGE_TIMEOUT_NS)
     fresh_can2 = all(self.can2_last_seen.get(address, -1) >= cutoff for address in SCC_CAN_MESSAGES)
-    self.ready = can_valid and not self.can0_messages and fresh_can2 and timestamp >= self.observe_after + SCC_BUS_SAMPLE_NS
+    # The isolated stock SCC is no longer forwarded once Panda enters long safety mode.
+    # Allow inactive SCC messages during startup once fresh bus 2 traffic is isolated.
+    self.idle_ready = can_valid and not self.can0_messages and fresh_can2 and timestamp - quiet_since >= SCC_IDLE_CHECK_NS
+    self.ready = self.idle_ready and timestamp >= relay_settled + SCC_BUS_SAMPLE_NS
     self.was_ready |= self.ready
 
 
