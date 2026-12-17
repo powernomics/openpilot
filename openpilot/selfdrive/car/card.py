@@ -14,7 +14,7 @@ from openpilot.common.realtime import config_realtime_process, Priority, Ratekee
 from openpilot.common.swaglog import cloudlog, ForwardingHandler
 
 from opendbc.can.parser import MAX_BAD_COUNTER
-from opendbc.car import DT_CTRL, structs
+from opendbc.car import Bus, DT_CTRL, structs
 from opendbc.car.can_definitions import CanData, CanRecvCallable, CanSendCallable
 from opendbc.car.carlog import carlog
 from opendbc.car.fw_versions import ObdCallback
@@ -23,8 +23,8 @@ from opendbc.car.hyundai.values import CAR as HYUNDAI, HyundaiFlags
 from opendbc.car.interfaces import CarInterfaceBase, RadarInterfaceBase
 from openpilot.selfdrive.pandad import can_capnp_to_list, can_list_to_can_capnp
 from openpilot.selfdrive.car.cruise import VCruiseHelper
-from openpilot.selfdrive.car.scc_following import (SCC_CAN_MESSAGES, StingerSccBusCheck, configure_stinger_scc,
-                                                read_scc_settings, stinger_firmware_matches, uses_scc_following)
+from openpilot.selfdrive.car.scc_following import (SCC_CAN_MESSAGES, StingerSccBusCheck, configure_stinger_scc, read_scc_settings,
+                                                scc_following_bars, stinger_firmware_matches, uses_scc_following)
 
 REPLAY = "REPLAY" in os.environ
 
@@ -239,6 +239,9 @@ class Car:
     self.sm.update(0)
     if self.stinger_scc_bus_check is not None:
       self._update_stinger_scc_bus(CS, can_list)
+      if CS.canValid and CS.accFaulted:
+        acc_enable = self.CI.can_parsers[Bus.pt].vl["TCS13"]["ACCEnable"]
+        CS.canErrorDetail = f"TCS13 ACCEnable={int(acc_enable)}"
     if self.stinger_scc_boot_detail is not None and not CS.canErrorDetail:
       CS.canErrorDetail = self._stinger_can_error_detail(CS, RD, can_list)
 
@@ -303,8 +306,17 @@ class Car:
       # signal pandad to switch to car safety mode
       self.params.put_bool("ControlsReady", True)
 
-    if self.stinger_scc_bus_check is not None and not (self.stinger_scc_bus_check.ready and CS.canValid):
-      return
+    check = self.stinger_scc_bus_check
+    if check is not None:
+      if not CS.canValid:
+        return
+      if not check.ready or CS.accFaulted:
+        if not (check.idle_ready and self.CP.openpilotLongitudinalControl):
+          return
+        # Send the normal inactive cruise heartbeat with every actuation field clear.
+        idle_control = car.CarControl.new_message()
+        idle_control.hudControl.leadDistanceBars = scc_following_bars(CS.cruiseState.leadDistanceBars)
+        CC = idle_control.as_reader()
 
     if self.sm.all_alive(['carControl']):
       # send car controls over can
