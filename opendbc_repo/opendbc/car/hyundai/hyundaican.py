@@ -125,7 +125,8 @@ def create_lfahda_mfc(packer, enabled):
   return packer.make_can_msg("LFAHDA_MFC", 0, values)
 
 
-def create_acc_commands(packer, enabled, accel, upper_jerk, idx, hud_control, set_speed, stopping, long_override, use_fca, CP):
+def create_acc_commands(packer, enabled, accel, upper_jerk, idx, hud_control, set_speed, stopping, long_override, use_fca, CP,
+                        *, scc_mode: dict[str, int] | None = None):
   commands = []
 
   scc11_values = {
@@ -139,6 +140,8 @@ def create_acc_commands(packer, enabled, accel, upper_jerk, idx, hud_control, se
     "ACC_ObjRelSpd": 0,
     "ACC_ObjDist": 1, # close lead makes controls tighter
     }
+  if scc_mode is not None:
+    scc11_values.update(scc_mode)
   commands.append(packer.make_can_msg("SCC11", 0, scc11_values))
 
   scc12_values = {
