@@ -157,6 +157,7 @@ struct CarState {
   canValid @26 :Bool;       # invalid counter/checksums
   canTimeout @40 :Bool;     # CAN bus dropped out
   canErrorCounter @48 :UInt32;
+  canErrorDetail @62 :Text;  # Message names and buses for the diagnostic alert.
 
   # process meta
   cumLagMs @50 :Float32;
