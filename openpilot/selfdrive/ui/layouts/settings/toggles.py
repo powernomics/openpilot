@@ -1,13 +1,20 @@
+from dataclasses import replace
+
 from openpilot.cereal import log
 from openpilot.common.params import Params, UnknownKeyName
-from openpilot.system.ui.widgets import Widget
-from openpilot.system.ui.widgets.list_view import ListItem, multiple_button_item, toggle_item
+from openpilot.system.ui.lib.application import gui_app
+from openpilot.system.ui.widgets import DialogResult, Widget
+from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
+from openpilot.system.ui.widgets.list_view import ListItem, button_item, multiple_button_item, toggle_item
+from openpilot.system.ui.widgets.option_dialog import MultiOptionDialog
 from openpilot.system.ui.widgets.scroller_tici import Scroller
 from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.layouts.settings.initial_cruise_speed import InitialCruiseSpeedControl
+from openpilot.selfdrive.car.scc_following import SccFollowingSettings, read_scc_settings, uses_scc_following, write_scc_settings
 
 PERSONALITY_TO_INT = log.LongitudinalPersonality.schema.enumerants
+SCC_VEHICLE_LABELS = {"auto": tr_noop("Auto detect"), "stinger_2018": tr_noop("Kia Stinger 2018–20")}
 
 # Description constants
 DESCRIPTIONS = {
@@ -36,6 +43,19 @@ class TogglesLayout(Widget):
   def __init__(self):
     super().__init__()
     self._params = Params()
+    self._scc_settings = read_scc_settings(self._params)
+    self._scc_source = multiple_button_item(
+      lambda: tr("Following Distance Source"),
+      self._scc_source_description,
+      buttons=[lambda: tr("Vision"), lambda: tr("SCC")],
+      button_width=170,
+      selected_index=int(self._scc_settings.use_scc),
+      callback=self._set_scc_source,
+    )
+    self._scc_vehicle = button_item(lambda: tr("SCC Vehicle"), lambda: tr("SELECT"), callback=self._select_scc_vehicle,
+                                   description=lambda: tr("The selected profile must match the detected vehicle."))
+    self._scc_source.action_item.set_enabled(ui_state.is_offroad)
+    self._scc_vehicle.action_item.set_enabled(ui_state.is_offroad)
 
     # param, title, desc, icon, needs_restart
     self._toggle_defs = {
@@ -134,6 +154,9 @@ class TogglesLayout(Widget):
       if param == "DisengageOnAccelerator":
         self._toggles["LongitudinalPersonality"] = self._long_personality_setting
         self._toggles["InitialCruiseSpeedKph"] = self._initial_cruise_speed
+        if not self._params.get_bool("IsReleaseBranch"):
+          self._toggles["SccVehicle"] = self._scc_vehicle
+          self._toggles["SccSource"] = self._scc_source
 
     self._scroller = Scroller(list(self._toggles.values()), line_separator=True, spacing=0)
 
@@ -154,6 +177,7 @@ class TogglesLayout(Widget):
   def _update_toggles(self):
     ui_state.update_params()
     self._initial_cruise_speed.action_item.refresh()
+    self._scc_vehicle.action_item.set_value(lambda: tr(SCC_VEHICLE_LABELS[self._scc_settings.vehicle]))
 
     if ui_state.CP is not None:
       self._long_personality_setting.action_item.set_enabled(ui_state.has_longitudinal_control)
@@ -181,3 +205,33 @@ class TogglesLayout(Widget):
 
   def _set_longitudinal_personality(self, button_index: int):
     self._params.put("LongitudinalPersonality", button_index, block=True)
+
+  def _scc_source_description(self) -> str:
+    if self._scc_settings.use_scc and ui_state.CP is not None and not uses_scc_following(ui_state.CP):
+      return tr("SCC source pending. It requires CAN 2 and openpilot longitudinal control.")
+    return tr("SCC uses the factory lead distance and gap button on supported CAN 2 wiring. Applies next drive.")
+
+  def _save_scc_settings(self, settings: SccFollowingSettings) -> None:
+    if ui_state.is_offroad():
+      try:
+        write_scc_settings(self._params, settings)
+        self._scc_settings = settings
+      except OSError:
+        gui_app.push_widget(ConfirmDialog(tr("Could not save the SCC settings."), tr("OK"), cancel_text=""))
+    self._scc_source.action_item.set_selected_button(int(self._scc_settings.use_scc))
+
+  def _set_scc_source(self, button_index: int) -> None:
+    self._save_scc_settings(replace(self._scc_settings, use_scc=button_index == 1))
+
+  def _select_scc_vehicle(self) -> None:
+    if not ui_state.is_offroad():
+      return
+    choices = {tr(label): key for key, label in SCC_VEHICLE_LABELS.items()}
+    current = tr(SCC_VEHICLE_LABELS[self._scc_settings.vehicle])
+
+    def on_select(result: DialogResult) -> None:
+      if result == DialogResult.CONFIRM and dialog.selection in choices:
+        self._save_scc_settings(replace(self._scc_settings, vehicle=choices[dialog.selection]))
+
+    dialog = MultiOptionDialog(tr("SCC Vehicle"), list(choices), current=current, callback=on_select)
+    gui_app.push_widget(dialog)
