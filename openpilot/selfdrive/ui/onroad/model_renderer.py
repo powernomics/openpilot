@@ -1,15 +1,23 @@
 import colorsys
+import math
+from dataclasses import dataclass, field
+
 import numpy as np
 import raylib_nb as rl
-from dataclasses import dataclass, field
+from openpilot.selfdrive.car.scc_following import uses_scc_following
 from openpilot.selfdrive.locationd.calibrationd import HEIGHT_INIT
 from openpilot.selfdrive.ui.ui_state import ui_state
-from openpilot.system.ui.lib.polygon import draw_polygon, Gradient
+from openpilot.system.ui.lib.application import FontWeight, gui_app
+from openpilot.system.ui.lib.multilang import tr
+from openpilot.system.ui.lib.polygon import Gradient, draw_polygon
+from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.widgets import Widget
 
 CLIP_MARGIN = 500
 MIN_DRAW_DISTANCE = 10.0
 MAX_DRAW_DISTANCE = 100.0
+RADAR_LEAD_COLOR = rl.Color(112, 162, 245, 255)
+VISION_LEAD_COLOR = rl.Color(218, 202, 37, 255)
 
 STOCK_PATH_GRADIENT = Gradient(
   start=(0.0, 1.0),
@@ -30,6 +38,7 @@ class LeadVehicle:
   glow: list[tuple[float, float]] = field(default_factory=list)
   chevron: list[tuple[float, float]] = field(default_factory=list)
   fill_alpha: int = 0
+  radar: bool = False
 
 
 class ModelRenderer(Widget):
@@ -41,6 +50,7 @@ class ModelRenderer(Widget):
     self._lane_line_probs = np.zeros(4, dtype=np.float32)
     self._road_edge_stds = np.zeros(2, dtype=np.float32)
     self._lead_vehicles = [LeadVehicle(), LeadVehicle()]
+    self._lead_font = gui_app.font(FontWeight.BOLD)
     self._path_offset_z = HEIGHT_INIT[0]
 
     # Initialize ModelPoints objects
@@ -85,9 +95,16 @@ class ModelRenderer(Widget):
     self._path_offset_z = extrinsics_calibration.height[0] if extrinsics_calibration.height else HEIGHT_INIT[0]
 
     model = sm['modelV2']
-    radar_state = sm['radarState'] if sm.valid['radarState'] else None
+    scc_mode = ui_state.CP is not None and uses_scc_following(ui_state.CP)
+    radar_valid = sm.valid['radarState']
+    if scc_mode:
+      radar_valid = radar_valid and sm.alive['radarState'] and ui_state.received_since_started('radarState')
+    radar_state = sm['radarState'] if radar_valid else None
     lead_one = radar_state.leadOne if radar_state else None
     render_lead_indicator = ui_state.has_longitudinal_control and radar_state is not None
+    leads = (radar_state.leadOne, radar_state.leadTwo) if render_lead_indicator else ()
+    if scc_mode:
+      leads = tuple(lead for lead in leads if lead.present and math.isfinite(lead.dRel) and lead.dRel > 0.0)
 
     # Update model data when needed
     model_updated = sm.updated['modelV2']
@@ -101,15 +118,17 @@ class ModelRenderer(Widget):
 
       self._update_model(lead_one, path_x_array)
       if render_lead_indicator:
-        self._update_leads(radar_state, path_x_array)
+        self._update_leads(leads, path_x_array, scc_mode)
       self._transform_dirty = False
 
     # Draw elements
     self._draw_lane_lines()
     self._draw_path()
 
-    if render_lead_indicator and radar_state:
-      self._draw_lead_indicator()
+    if render_lead_indicator:
+      self._draw_lead_indicator(scc_mode)
+      if scc_mode and leads:
+        self._draw_lead_distances(rect, leads)
 
   def _update_raw_points(self, model):
     """Update raw 3D points from model data"""
@@ -125,14 +144,15 @@ class ModelRenderer(Widget):
     self._road_edge_stds = np.array(model.roadEdgeStds, dtype=np.float32)
     self._acceleration_x = np.array(model.acceleration.x, dtype=np.float32)
 
-  def _update_leads(self, radar_state, path_x_array):
+  def _update_leads(self, leads, path_x_array, scc_mode):
     """Update positions of lead vehicles"""
     self._lead_vehicles = [LeadVehicle(), LeadVehicle()]
-    leads = [radar_state.leadOne, radar_state.leadTwo]
 
     for i, lead_data in enumerate(leads):
       if lead_data and lead_data.present:
         d_rel, y_rel, v_rel = lead_data.dRel, lead_data.yRel, lead_data.vRel
+        if scc_mode and i == 1 and abs(leads[0].dRel - d_rel) <= 2.0:
+          continue
         idx = self._get_path_length_idx(path_x_array, d_rel)
 
         # Get z-coordinate from path at the lead vehicle position
@@ -140,6 +160,7 @@ class ModelRenderer(Widget):
         point = self._map_to_screen(d_rel, -y_rel, z + self._path_offset_z)
         if point:
           self._lead_vehicles[i] = self._update_lead_vehicle(d_rel, v_rel, point, self._rect)
+          self._lead_vehicles[i].radar = lead_data.radar
 
   def _update_model(self, lead, path_x_array):
     """Update model visualization data based on model message"""
@@ -266,14 +287,35 @@ class ModelRenderer(Widget):
     else:
       draw_polygon(self._rect, self._path.projected_points, rl.Color(255, 255, 255, 30))
 
-  def _draw_lead_indicator(self):
+  def _draw_lead_indicator(self, scc_mode):
     # Draw lead vehicles if available
     for lead in self._lead_vehicles:
       if not lead.glow or not lead.chevron:
         continue
 
-      rl.draw_triangle_fan(lead.glow, len(lead.glow), rl.Color(218, 202, 37, 255))
+      color = RADAR_LEAD_COLOR if scc_mode and lead.radar else VISION_LEAD_COLOR
+      rl.draw_triangle_fan(lead.glow, len(lead.glow), color)
       rl.draw_triangle_fan(lead.chevron, len(lead.chevron), rl.Color(201, 34, 49, lead.fill_alpha))
+
+  def _draw_lead_distances(self, rect, leads):
+    width = 350
+    row_height = 66
+    left = rect.x + 60
+    top = rect.y + rect.height * 0.44
+    panel = rl.Rectangle(left, top, width, len(leads) * row_height + 12)
+    rl.draw_rectangle_rounded(panel, 0.24, 10, rl.Color(0, 0, 0, 166))
+
+    for i, lead in enumerate(leads):
+      label = "SCC" if lead.radar else tr("Vision")
+      color = RADAR_LEAD_COLOR if lead.radar else VISION_LEAD_COLOR
+      distance = f"{lead.dRel:.1f} m"
+      label_size, distance_size = 32, 46
+      label_dim = measure_text_cached(self._lead_font, label, label_size)
+      distance_dim = measure_text_cached(self._lead_font, distance, distance_size)
+      center_y = top + 6 + (i + 0.5) * row_height
+      rl.draw_text_ex(self._lead_font, label, rl.Vector2(left + 20, center_y - label_dim.y / 2), label_size, 0, color)
+      rl.draw_text_ex(self._lead_font, distance, rl.Vector2(left + width - 20 - distance_dim.x, center_y - distance_dim.y / 2),
+                      distance_size, 0, rl.WHITE)
 
   @staticmethod
   def _get_path_length_idx(pos_x_array: np.ndarray, path_distance: float) -> int:
