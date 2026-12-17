@@ -23,12 +23,12 @@ from opendbc.car.hyundai.values import CAR as HYUNDAI, HyundaiFlags
 from opendbc.car.interfaces import CarInterfaceBase, RadarInterfaceBase
 from openpilot.selfdrive.pandad import can_capnp_to_list, can_list_to_can_capnp
 from openpilot.selfdrive.car.cruise import VCruiseHelper
-from openpilot.selfdrive.car.scc_following import configure_stinger_scc, read_scc_settings, stinger_firmware_matches, uses_scc_following
+from openpilot.selfdrive.car.scc_following import (SCC_CAN_MESSAGES, StingerSccBusCheck, configure_stinger_scc,
+                                                read_scc_settings, stinger_firmware_matches, uses_scc_following)
 
 REPLAY = "REPLAY" in os.environ
 
 EventName = log.OnroadEvent.EventName
-SCC_CAN_MESSAGES = {0x420: "SCC11", 0x421: "SCC12", 0x38D: "FCA11"}
 
 # forward
 carlog.addHandler(ForwardingHandler(cloudlog))
@@ -125,6 +125,9 @@ class Car:
       safety_config = structs.CarParams.SafetyConfig()
       safety_config.safetyModel = structs.CarParams.SafetyModel.noOutput
       self.CP.safetyConfigs = [safety_config]
+    verify_stinger_bus = (not self.CP.passive and self.CP.carFingerprint == HYUNDAI.KIA_STINGER and
+                         bool(self.CP.flags & HyundaiFlags.CAMERA_SCC))
+    self.stinger_scc_bus_check = StingerSccBusCheck() if verify_stinger_bus else None
 
     if self.CP.secOcRequired:
       # Copy user key if available
@@ -167,7 +170,7 @@ class Car:
     self.rk = Ratekeeper(100, print_delay_threshold=None)
 
   def _configure_stinger_scc(self, CP, fingerprints, settings):
-    configured = configure_stinger_scc(CP, fingerprints, settings)
+    configured = configure_stinger_scc(CP, fingerprints, settings, check_routing_after_relay=True)
     if CP.carFingerprint == HYUNDAI.KIA_STINGER:
       if CP.flags & HyundaiFlags.CAMERA_SCC:
         self.stinger_scc_boot_detail = ""
@@ -198,6 +201,29 @@ class Car:
       return "CAN2: SCC11 radar data"
     return ""
 
+  def _update_stinger_scc_bus(self, CS, can_list) -> None:
+    check = self.stinger_scc_bus_check
+    panda_states = self.sm["pandaStates"]
+    safety = self.CP.safetyConfigs[0]
+    relay_active = False
+    panda_checks_ok = False
+    if self.initialized_prev and self.sm.all_checks(["pandaStates"]) and len(panda_states) == 1:
+      panda = panda_states[0]
+      relay_active = (panda.safetyModel == safety.safetyModel and panda.safetyParam == safety.safetyParam and
+                      panda.alternativeExperience == self.CP.alternativeExperience)
+      panda_checks_ok = not panda.safetyRxChecksInvalid and log.PandaState.FaultType.relayMalfunction not in panda.faults
+    check.update(can_list, relay_active, CS.canValid and panda_checks_ok)
+
+    if check.can0_messages:
+      names = "/".join(name for address, name in SCC_CAN_MESSAGES.items() if address in check.can0_messages)
+      CS.canValid = False
+      CS.canErrorDetail = f"CAN0 after relay: {names}"
+    elif not check.ready:
+      CS.carNotReady = True
+      if check.was_ready:
+        CS.canValid = False
+        CS.canErrorDetail = "CAN2: SCC/FCA verification"
+
   def state_update(self) -> tuple[car.CarState, structs.RadarDataT | None]:
     """carState update loop, driven by can"""
 
@@ -209,10 +235,12 @@ class Car:
 
     # Update radar tracks from CAN
     RD: structs.RadarDataT | None = self.RI.update(can_list)
-    if self.stinger_scc_boot_detail is not None:
-      CS.canErrorDetail = self._stinger_can_error_detail(CS, RD, can_list)
 
     self.sm.update(0)
+    if self.stinger_scc_bus_check is not None:
+      self._update_stinger_scc_bus(CS, can_list)
+    if self.stinger_scc_boot_detail is not None and not CS.canErrorDetail:
+      CS.canErrorDetail = self._stinger_can_error_detail(CS, RD, can_list)
 
     can_rcv_valid = len(can_strs) > 0
 
@@ -274,6 +302,9 @@ class Car:
       self.CI.init(self.CP, *self.can_callbacks)
       # signal pandad to switch to car safety mode
       self.params.put_bool("ControlsReady", True)
+
+    if self.stinger_scc_bus_check is not None and not (self.stinger_scc_bus_check.ready and CS.canValid):
+      return
 
     if self.sm.all_alive(['carControl']):
       # send car controls over can
