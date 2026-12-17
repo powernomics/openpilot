@@ -123,6 +123,8 @@ class CarState(CarStateBase):
       ret.cruiseState.enabled = cp.vl["TCS13"]["ACC_REQ"] == 1
       ret.cruiseState.standstill = False
       ret.cruiseState.nonAdaptive = False
+      if self.CP.flags & HyundaiFlags.STINGER_SCC_LEAD and cp_cam.can_valid:
+        ret.cruiseState.leadDistanceBars = int(cp_cam.vl["SCC11"]["TauGapSet"])
     else:
       ret.cruiseState.available = cp_cruise.vl["SCC11"]["MainMode_ACC"] == 1
       ret.cruiseState.enabled = cp_cruise.vl["SCC12"]["ACCMode"] != 0
@@ -312,7 +314,11 @@ class CarState(CarStateBase):
     if CP.flags & HyundaiFlags.CANFD:
       return self.get_can_parsers_canfd(CP)
 
+    cam_msgs = []
+    if CP.carFingerprint == CAR.KIA_STINGER and CP.flags & HyundaiFlags.CAMERA_SCC:
+      cam_msgs = [("SCC11", 50), ("SCC12", 50), ("FCA11", 50)]
+
     return {
       Bus.pt: CANParser(DBC[CP.carFingerprint][Bus.pt], [], 0),
-      Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], [], 2),
+      Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], cam_msgs, 2),
     }
