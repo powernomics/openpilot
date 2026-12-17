@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from opendbc.car import structs
-from opendbc.car.hyundai.values import CAR, HyundaiFlags, HyundaiSafetyFlags
+from opendbc.car.hyundai.values import CAR, HyundaiFlags, HyundaiSafetyFlags, match_fw_to_car_fuzzy
 from openpilot.common.params import Params
 from openpilot.common.utils import atomic_write
 
@@ -39,13 +39,28 @@ def write_scc_settings(params: Params, settings: SccFollowingSettings) -> None:
     json.dump({"use_scc": settings.use_scc, "vehicle": settings.vehicle}, f)
 
 
+def stinger_firmware_matches(CP: structs.CarParamsT) -> bool:
+  source = CP.fingerprintSource
+  if CP.carFingerprint != CAR.KIA_STINGER or source == structs.CarParams.FingerprintSource.fixed:
+    return False
+  if not CP.fuzzyFingerprint:
+    return True
+  if source != structs.CarParams.FingerprintSource.fw:
+    return False
+
+  # The Hyundai matcher checks the radar, camera, and steering ECU platform and part codes.
+  # Reuse it for known Stinger variants with firmware revisions outside the exact table.
+  from opendbc.car.fw_versions import build_fw_dict
+  from opendbc.car.hyundai.fingerprints import FW_VERSIONS
+  firmware = build_fw_dict(CP.carFw, filter_brand="hyundai")
+  return match_fw_to_car_fuzzy(firmware, CP.carVin, FW_VERSIONS) == {CAR.KIA_STINGER}
+
+
 def configure_stinger_scc(CP: structs.CarParamsT, fingerprints: dict[int, dict[int, int]], settings: SccFollowingSettings) -> bool:
-  if settings.vehicle not in SCC_VEHICLES or CP.carFingerprint != CAR.KIA_STINGER:
+  if settings.vehicle not in SCC_VEHICLES or CP.dashcamOnly:
     return not settings.use_scc
   selected_car = SCC_VEHICLES[settings.vehicle]
-  if (selected_car is not None and CP.carFingerprint != selected_car) or CP.dashcamOnly or CP.fuzzyFingerprint:
-    return not settings.use_scc
-  if CP.fingerprintSource == structs.CarParams.FingerprintSource.fixed:
+  if (selected_car is not None and CP.carFingerprint != selected_car) or not stinger_firmware_matches(CP):
     return not settings.use_scc
 
   # The classic Hyundai camera-SCC safety mode isolates the stock SCC commands on bus 2
