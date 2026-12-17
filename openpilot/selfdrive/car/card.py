@@ -310,7 +310,9 @@ class Car:
     if check is not None:
       if not CS.canValid:
         return
-      if not check.ready or CS.accFaulted:
+      cruise_mode_unavailable = self.CP.openpilotLongitudinalControl and (
+        not CS.cruiseState.available or CS.cruiseState.nonAdaptive)
+      if not check.ready or CS.accFaulted or cruise_mode_unavailable:
         if not (check.idle_ready and self.CP.openpilotLongitudinalControl):
           return
         # Send the normal inactive cruise heartbeat with every actuation field clear.
