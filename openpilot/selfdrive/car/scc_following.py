@@ -9,12 +9,55 @@ from openpilot.common.utils import atomic_write
 
 SCC_VEHICLES = {"auto": None, "stinger_2018": CAR.KIA_STINGER}
 SCC_FOLLOW_TIMES = (1.25, 1.45, 1.60, 2.10)
+SCC_CAN_MESSAGES = {0x420: "SCC11", 0x421: "SCC12", 0x38D: "FCA11"}
+RELAY_SETTLE_NS = 1_000_000_000
+SCC_BUS_SAMPLE_NS = 500_000_000
+SCC_MESSAGE_TIMEOUT_NS = 200_000_000
 
 
 @dataclass(frozen=True)
 class SccFollowingSettings:
   use_scc: bool = False
   vehicle: str = "auto"
+
+
+class StingerSccBusCheck:
+  """Check the isolated SCC bus after Panda switches the harness relay."""
+  def __init__(self) -> None:
+    self.observe_after: int | None = None
+    self.can2_last_seen: dict[int, int] = {}
+    self.can0_messages: set[int] = set()
+    self.ready = False
+    self.was_ready = False
+
+  def update(self, can_packets, relay_active: bool, can_valid: bool) -> None:
+    if not relay_active:
+      self.observe_after = None
+      self.can2_last_seen.clear()
+      self.ready = False
+      return
+    if not can_packets:
+      self.ready = self.ready and can_valid
+      return
+
+    timestamp = can_packets[-1][0]
+    if self.observe_after is None:
+      self.observe_after = timestamp + RELAY_SETTLE_NS
+
+    for packet_time, messages in can_packets:
+      if packet_time < self.observe_after:
+        continue
+      for address, data, bus in messages:
+        if address in SCC_CAN_MESSAGES:
+          if bus == 0:
+            self.can0_messages.add(address)
+          elif bus == 2 and len(data) == 8:
+            self.can2_last_seen[address] = packet_time
+
+    cutoff = timestamp - SCC_MESSAGE_TIMEOUT_NS
+    fresh_can2 = all(self.can2_last_seen.get(address, -1) >= cutoff for address in SCC_CAN_MESSAGES)
+    self.ready = can_valid and not self.can0_messages and fresh_can2 and timestamp >= self.observe_after + SCC_BUS_SAMPLE_NS
+    self.was_ready |= self.ready
 
 
 def _settings_path(params: Params) -> Path:
@@ -56,19 +99,22 @@ def stinger_firmware_matches(CP: structs.CarParamsT) -> bool:
   return match_fw_to_car_fuzzy(firmware, CP.carVin, FW_VERSIONS) == {CAR.KIA_STINGER}
 
 
-def configure_stinger_scc(CP: structs.CarParamsT, fingerprints: dict[int, dict[int, int]], settings: SccFollowingSettings) -> bool:
+def configure_stinger_scc(CP: structs.CarParamsT, fingerprints: dict[int, dict[int, int]], settings: SccFollowingSettings,
+                          *, check_routing_after_relay: bool = False) -> bool:
   if settings.vehicle not in SCC_VEHICLES or CP.dashcamOnly:
     return not settings.use_scc
   selected_car = SCC_VEHICLES[settings.vehicle]
   if (selected_car is not None and CP.carFingerprint != selected_car) or not stinger_firmware_matches(CP):
     return not settings.use_scc
 
-  # The classic Hyundai camera-SCC safety mode isolates the stock SCC commands on bus 2
-  # and leaves the separate factory FCA (emergency braking) message forwarding in place.
-  isolated_messages = (0x420, 0x421, 0x38D)
+  # During fingerprinting Panda leaves the harness relay in pass-through, so both
+  # buses can see the same stock traffic. Card checks isolation before actuating.
   powertrain = fingerprints.get(0, {})
   camera = fingerprints.get(2, {})
-  if any(camera.get(address) != 8 or address in powertrain for address in isolated_messages):
+  if any(camera.get(address) != 8 for address in SCC_CAN_MESSAGES):
+    return not settings.use_scc
+  confirm_after_relay = check_routing_after_relay and (settings.use_scc or selected_car is not None)
+  if not confirm_after_relay and any(address in powertrain for address in SCC_CAN_MESSAGES):
     return not settings.use_scc
   if len(CP.safetyConfigs) != 1 or CP.safetyConfigs[0].safetyModel != structs.CarParams.SafetyModel.hyundai:
     return not settings.use_scc
