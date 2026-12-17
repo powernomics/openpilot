@@ -13,19 +13,22 @@ from openpilot.common.params import Params
 from openpilot.common.realtime import config_realtime_process, Priority, Ratekeeper
 from openpilot.common.swaglog import cloudlog, ForwardingHandler
 
+from opendbc.can.parser import MAX_BAD_COUNTER
 from opendbc.car import DT_CTRL, structs
 from opendbc.car.can_definitions import CanData, CanRecvCallable, CanSendCallable
 from opendbc.car.carlog import carlog
 from opendbc.car.fw_versions import ObdCallback
 from opendbc.car.car_helpers import get_car, interfaces
+from opendbc.car.hyundai.values import CAR as HYUNDAI, HyundaiFlags
 from opendbc.car.interfaces import CarInterfaceBase, RadarInterfaceBase
 from openpilot.selfdrive.pandad import can_capnp_to_list, can_list_to_can_capnp
 from openpilot.selfdrive.car.cruise import VCruiseHelper
-from openpilot.selfdrive.car.scc_following import configure_stinger_scc, read_scc_settings
+from openpilot.selfdrive.car.scc_following import configure_stinger_scc, read_scc_settings, uses_scc_following
 
 REPLAY = "REPLAY" in os.environ
 
 EventName = log.OnroadEvent.EventName
+SCC_CAN_MESSAGES = {0x420: "SCC11", 0x421: "SCC12", 0x38D: "FCA11"}
 
 # forward
 carlog.addHandler(ForwardingHandler(cloudlog))
@@ -79,6 +82,7 @@ class Car:
     self.last_actuators_output = structs.CarControl.Actuators()
 
     self.params = Params()
+    self.stinger_scc_boot_detail: str | None = None
 
     self.can_callbacks = can_comm_callbacks(self.can_sock, self.pm.sock['sendcan'])
 
@@ -101,7 +105,7 @@ class Car:
           cached_params = _cached_params
 
       scc_settings = read_scc_settings(self.params)
-      configure = partial(configure_stinger_scc, settings=scc_settings) if not is_release else None
+      configure = partial(self._configure_stinger_scc, settings=scc_settings) if not is_release else None
       self.CI = get_car(*self.can_callbacks, obd_callback(self.params), alpha_long_allowed, is_release, cached_params, configure=configure)
       self.RI = interfaces[self.CI.CP.carFingerprint].RadarInterface(self.CI.CP)
       self.CP = self.CI.CP
@@ -162,6 +166,38 @@ class Car:
     # card is driven by can recv, expected at 100Hz
     self.rk = Ratekeeper(100, print_delay_threshold=None)
 
+  def _configure_stinger_scc(self, CP, fingerprints, settings):
+    configured = configure_stinger_scc(CP, fingerprints, settings)
+    if CP.carFingerprint == HYUNDAI.KIA_STINGER:
+      if CP.flags & HyundaiFlags.CAMERA_SCC:
+        self.stinger_scc_boot_detail = ""
+      elif CP.fuzzyFingerprint or CP.fingerprintSource == car.CarParams.FingerprintSource.fixed:
+        self.stinger_scc_boot_detail = "Stinger firmware match incomplete"
+      else:
+        bus_messages = []
+        for bus in (0, 2):
+          observed = fingerprints.get(bus, {})
+          names = "/".join(name for address, name in SCC_CAN_MESSAGES.items() if observed.get(address) == 8)
+          bus_messages.append(f"CAN{bus}: {names or '-'}")
+        self.stinger_scc_boot_detail = "  |  ".join(bus_messages)
+    return configured
+
+  def _stinger_can_error_detail(self, CS, RD, can_list) -> str:
+    if not CS.canValid and can_list:
+      timestamp = can_list[-1][0]
+      invalid_messages = [
+        (parser.bus, message.address, message.name)
+        for parser in self.CI.can_parsers.values()
+        for message in parser.message_states.values()
+        if message.counter_fail >= MAX_BAD_COUNTER or not message.valid(timestamp, parser.bus_timeout)
+      ]
+      if self.stinger_scc_boot_detail and any(address in SCC_CAN_MESSAGES for _, address, _ in invalid_messages):
+        return self.stinger_scc_boot_detail
+      return "  |  ".join(f"CAN{bus}: {name}" for bus, _, name in invalid_messages[:2])
+    if RD is not None and RD.errors.canError and uses_scc_following(self.CP):
+      return "CAN2: SCC11 radar data"
+    return ""
+
   def state_update(self) -> tuple[car.CarState, structs.RadarDataT | None]:
     """carState update loop, driven by can"""
 
@@ -173,6 +209,8 @@ class Car:
 
     # Update radar tracks from CAN
     RD: structs.RadarDataT | None = self.RI.update(can_list)
+    if self.stinger_scc_boot_detail is not None:
+      CS.canErrorDetail = self._stinger_can_error_detail(CS, RD, can_list)
 
     self.sm.update(0)
 
