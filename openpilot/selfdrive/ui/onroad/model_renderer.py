@@ -12,6 +12,7 @@ from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.lib.polygon import Gradient, draw_polygon
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.widgets import Widget
+from opendbc.car.hyundai.values import CAR as HYUNDAI
 
 CLIP_MARGIN = 500
 MIN_DRAW_DISTANCE = 10.0
@@ -82,7 +83,8 @@ class ModelRenderer(Widget):
     self._render_model(rect)
 
     sm = ui_state.sm
-    if (not ui_state.has_longitudinal_control and sm.valid['carState'] and sm.alive['carState']
+    redline_hud = ui_state.CP is not None and ui_state.CP.carFingerprint == HYUNDAI.KIA_STINGER
+    if (not redline_hud and not ui_state.has_longitudinal_control and sm.valid['carState'] and sm.alive['carState']
         and ui_state.received_since_started('carState')):
       car_state = sm['carState']
       distance = car_state.cruiseState.stockLeadDistance
@@ -138,7 +140,7 @@ class ModelRenderer(Widget):
 
     if render_lead_indicator:
       self._draw_lead_indicator(scc_mode)
-      if scc_mode and leads:
+      if scc_mode and leads and ui_state.CP.carFingerprint != HYUNDAI.KIA_STINGER:
         self._draw_lead_distances(rect, [(lead.dRel, lead.radar) for lead in leads])
 
   def _update_raw_points(self, model):
