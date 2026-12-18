@@ -1,8 +1,11 @@
 from opendbc.car import DT_CTRL, structs
+from opendbc.car.hyundai.interface import CarInterface
 from opendbc.car.hyundai.values import CAR, HyundaiFlags, HyundaiSafetyFlags
 
 SafetyModel = structs.CarParams.SafetyModel
 ButtonType = structs.CarState.ButtonEvent.Type
+GearShifter = structs.CarState.GearShifter
+DRIVABLE_GEARS = (GearShifter.drive, *CarInterface.DRIVABLE_GEARS)
 # Allow time for the Panda request window and the next pandaStates message.
 ENABLE_FRAMES = round(1.7 / DT_CTRL)
 
@@ -18,7 +21,7 @@ def uses_stinger_mads(CP):
 
 def stinger_mads_ready(CS):
   return (CS.canValid and CS.cruiseState.available and not CS.cruiseState.enabled
-          and not CS.cruiseState.nonAdaptive and not CS.brakePressed and not CS.brakeHoldActive
+          and not CS.cruiseState.nonAdaptive and CS.gearShifter in DRIVABLE_GEARS and not CS.brakeHoldActive and not CS.parkingBrake
           and not CS.accFaulted and not CS.steerFaultTemporary and not CS.steerFaultPermanent)
 
 
@@ -37,7 +40,8 @@ class StingerMads:
     main_pressed = any(event.type == ButtonType.mainCruise and event.pressed for event in CS.buttonEvents)
     cruise_pressed = any(event.pressed and event.type in (ButtonType.cancel, ButtonType.accelCruise, ButtonType.decelCruise)
                          for event in CS.buttonEvents)
-    if not CS.canValid or CS.brakePressed or CS.brakeHoldActive or CS.buttonEnable or cruise_pressed or (enabled and main_pressed):
+    if (not CS.canValid or CS.gearShifter not in DRIVABLE_GEARS or CS.brakeHoldActive or CS.parkingBrake
+        or CS.buttonEnable or cruise_pressed or (enabled and main_pressed)):
       self.enable_until = -1
       return False, mads_active or (enabled and main_pressed)
 
