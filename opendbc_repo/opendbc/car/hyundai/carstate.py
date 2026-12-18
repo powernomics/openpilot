@@ -119,6 +119,8 @@ class CarState(CarStateBase):
     ret.steerFaultTemporary = cp.vl["MDPS12"]["CF_Mdps_ToiUnavail"] != 0 or cp.vl["MDPS12"]["CF_Mdps_ToiFlt"] != 0
 
     # cruise state
+    stinger_mads = (self.CP.carFingerprint == CAR.KIA_STINGER and len(self.CP.safetyConfigs) == 1 and
+                    bool(self.CP.safetyConfigs[0].safetyParam & HyundaiSafetyFlags.STINGER_MADS))
     if self.CP.openpilotLongitudinalControl:
       # openpilot tracks engagement using the cruise buttons.
       ret.cruiseState.available = cp.vl["TCS13"]["ACCEnable"] == 0
@@ -128,9 +130,10 @@ class CarState(CarStateBase):
       if self.CP.carFingerprint == CAR.KIA_STINGER and self.CP.flags & HyundaiFlags.CAMERA_SCC:
         scc11 = cp_cam.vl["SCC11"]
         self.stinger_scc_mode = {signal: int(scc11[signal]) for signal in ("MainMode_ACC", "SCCInfoDisplay")}
-        # The main button changes modes. Disengage even before the radar reports the new mode.
-        ret.cruiseState.available = (ret.cruiseState.available and scc11["MainMode_ACC"] == 1 and
-                                     cp.vl["CLU11"]["CF_Clu_CruiseSwMain"] == 0)
+        ret.cruiseState.available = ret.cruiseState.available and scc11["MainMode_ACC"] == 1
+        if not stinger_mads:
+          # Disengage longitudinal before the radar reports the new mode.
+          ret.cruiseState.available = ret.cruiseState.available and cp.vl["CLU11"]["CF_Clu_CruiseSwMain"] == 0
         ret.cruiseState.nonAdaptive = scc11["SCCInfoDisplay"] == 2
       if self.CP.flags & HyundaiFlags.STINGER_SCC_LEAD and cp_cam.can_valid:
         ret.cruiseState.leadDistanceBars = int(cp_cam.vl["SCC11"]["TauGapSet"])
@@ -143,8 +146,6 @@ class CarState(CarStateBase):
       ret.cruiseState.nonAdaptive = scc11["SCCInfoDisplay"] == 2.  # Shows 'Cruise Control' on dash
       ret.cruiseState.speed = scc11["VSetDis"] * speed_conv
 
-      stinger_mads = self.CP.carFingerprint == CAR.KIA_STINGER and len(self.CP.safetyConfigs) == 1 and (
-        self.CP.safetyConfigs[0].safetyParam & HyundaiSafetyFlags.STINGER_MADS)
       if self.CP.carFingerprint == CAR.KIA_STINGER and ret.cruiseState.available and not ret.cruiseState.nonAdaptive:
         distance = scc11["ACC_ObjDist"]
         last_scc_update = min(cp_cruise.ts_nanos["SCC11"]["ACC_ObjDist"], cp_cruise.ts_nanos["SCC12"]["ACCMode"])
