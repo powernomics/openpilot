@@ -3,7 +3,8 @@ from opendbc.car.hyundai.values import CAR, HyundaiFlags, HyundaiSafetyFlags
 
 SafetyModel = structs.CarParams.SafetyModel
 ButtonType = structs.CarState.ButtonEvent.Type
-ENABLE_FRAMES = round(1.0 / DT_CTRL)
+# Allow time for the Panda request window and the next pandaStates message.
+ENABLE_FRAMES = round(1.7 / DT_CTRL)
 
 
 def uses_stinger_mads(CP):
