@@ -61,6 +61,7 @@ static const LongitudinalLimits HYUNDAI_LONG_LIMITS = {
   {.msg = {{0x420, (scc_bus), 8, 50U, .ignore_checksum = true, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}}, \
 
 static const uint32_t STINGER_MADS_SCC_TIMEOUT = 200000U;
+static const uint32_t STINGER_MADS_MAIN_ORDER_TIMEOUT = 100000U;
 
 #define HYUNDAI_FCEV_GAS_ADDR_CHECK \
   {.msg = {{0x91,  0, 8, 100U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}}, \
@@ -154,8 +155,14 @@ static bool stinger_mads_uses_scc(void) {
   return !safety_setup.hyundai_longitudinal || safety_setup.hyundai_camera_scc;
 }
 
-static bool stinger_mads_scc_ready(void) {
-  return safety.acc_main_on && safety.stinger_mads_scc_idle &&
+static bool stinger_mads_scc_display_ready(bool steering_only) {
+  const uint8_t display = safety.stinger_mads_scc_display;
+  // The cluster can show a transition or a lost lead while Main stays on and SCC is idle.
+  return (display == 0U) || (steering_only && ((display == 1U) || (display == 3U)));
+}
+
+static bool stinger_mads_scc_ready(bool steering_only) {
+  return safety.acc_main_on && safety.stinger_mads_scc_idle && stinger_mads_scc_display_ready(steering_only) &&
          (safety_get_ts_elapsed(safety_ts, safety.stinger_mads_scc11_ts) <= STINGER_MADS_SCC_TIMEOUT) &&
          (safety_get_ts_elapsed(safety_ts, safety.stinger_mads_scc12_ts) <= STINGER_MADS_SCC_TIMEOUT);
 }
@@ -167,7 +174,9 @@ static void stinger_mads_rx(const CANPacket_t *msg, uint8_t scc_bus) {
     const bool main_pressed = GET_BIT(msg, 3U);
     const uint8_t button = msg->data[0] & 0x7U;
     if (main_pressed && !safety.stinger_mads_main_pressed) {
-      const bool was_inactive = !safety.controls_allowed && (!uses_scc || !safety.acc_main_on);
+      const bool scc_was_off = safety.stinger_mads_scc_off_seen &&
+                               (safety_get_ts_elapsed(safety_ts, safety.stinger_mads_scc_off_ts) <= STINGER_MADS_MAIN_ORDER_TIMEOUT);
+      const bool was_inactive = !safety.controls_allowed && (!uses_scc || !safety.acc_main_on || scc_was_off);
       stinger_mads_cancel();
       if (was_inactive) {
         if (uses_scc) {
@@ -197,25 +206,34 @@ static void stinger_mads_rx(const CANPacket_t *msg, uint8_t scc_bus) {
   }
 
   if (uses_scc && msg_matches(msg, 0x420U, scc_bus)) {
-    // MainMode_ACC=1, SCCInfoDisplay=0 is normal adaptive cruise standby.
-    const bool main_ready = (msg->data[0] & 0xFU) == 1U;
+    const bool main_on = GET_BIT(msg, 0U);
+    safety.stinger_mads_scc_display = (msg->data[0] >> 1U) & 0x7U;
     safety.stinger_mads_scc11_ts = safety_ts;
-    if (!main_ready) {
+    if (!main_on) {
+      safety.stinger_mads_scc_off_seen = true;
+      safety.stinger_mads_scc_off_ts = safety_ts;
       if (safety.acc_main_on) {
         stinger_mads_cancel();
       }
       exit_controls();
+    } else {
+      if (safety_get_ts_elapsed(safety_ts, safety.stinger_mads_scc_off_ts) > STINGER_MADS_MAIN_ORDER_TIMEOUT) {
+        safety.stinger_mads_scc_off_seen = false;
+      }
+      if (!stinger_mads_scc_display_ready(!safety.stinger_mads_long_enabled)) {
+        stinger_mads_cancel();
+      }
     }
-    safety.acc_main_on = main_ready;
+    safety.acc_main_on = main_on;
 
     if (safety.stinger_mads_enable_pending) {
       if (safety_get_ts_elapsed(safety_ts, safety.stinger_mads_main_ts) > STINGER_MADS_BUTTON_TIMEOUT) {
         safety.stinger_mads_enable_pending = false;
-      } else if (stinger_mads_brake_fresh() && stinger_mads_scc_ready()) {
+      } else if (!safety.stinger_mads_main_pressed && stinger_mads_brake_fresh() && stinger_mads_scc_ready(false)) {
         enter_controls();
         safety.stinger_mads_enable_pending = false;
       } else {
-        // Wait for fresh SCC11 standby and SCC12 idle messages.
+        // Confirm standby after Main is released so an OFF press cannot use the preceding state.
       }
     }
   }
@@ -249,7 +267,7 @@ static void hyundai_rx_hook(const CANPacket_t *msg) {
     if (stinger_long_request) {
       safety.stinger_mads_enable_pending = false;
       if (safety.controls_allowed && !main_button && !safety.brake_pressed && stinger_mads_brake_fresh() &&
-          (!stinger_mads_uses_scc() || stinger_mads_scc_ready())) {
+          (!stinger_mads_uses_scc() || stinger_mads_scc_ready(false))) {
         safety.stinger_mads_long_enabled = true;
       } else {
         stinger_mads_cancel();
@@ -299,9 +317,11 @@ static bool hyundai_tx_hook(const CANPacket_t *msg) {
 
   const bool stinger_controls_msg = (msg->addr == 0x340U) || (msg->addr == 0x421U) || (msg->addr == 0x389U);
   // Inactive commands continue while Main is waiting for an SCC standby response.
-  if (safety_setup.hyundai_stinger_mads && stinger_controls_msg &&
-      (!stinger_mads_brake_fresh() || (safety.controls_allowed && stinger_mads_uses_scc() && !stinger_mads_scc_ready()))) {
-    stinger_mads_cancel();
+  if (safety_setup.hyundai_stinger_mads && stinger_controls_msg) {
+    const bool steering_only = !safety.stinger_mads_long_enabled;
+    if (!stinger_mads_brake_fresh() || (safety.controls_allowed && stinger_mads_uses_scc() && !stinger_mads_scc_ready(steering_only))) {
+      stinger_mads_cancel();
+    }
   }
 
   // FCA11: Block any potential actuation
