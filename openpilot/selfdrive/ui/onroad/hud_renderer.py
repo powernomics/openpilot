@@ -136,7 +136,8 @@ class HudRenderer(Widget):
     sm = ui_state.sm
     cruise = car_state.cruiseState
     control_valid = sm.all_checks(["carControl", "selfdriveState"]) and ui_state.received_since_started("carControl")
-    self.mads_active = (uses_stinger_mads(ui_state.CP) and control_valid and sm["carControl"].latActive
+    self.mads_active = (uses_stinger_mads(ui_state.CP) and control_valid and sm["selfdriveState"].stingerMadsActive
+                        and sm["carControl"].latActive and not sm["carControl"].longActive
                         and sm["selfdriveState"].active and sm.all_checks(["pandaStates"])
                         and stinger_mads_panda_allowed(ui_state.CP, sm["pandaStates"]))
 

@@ -25,6 +25,13 @@ BORDER_COLORS = {
   UIStatus.ENGAGED: rl.Color(0x16, 0x7F, 0x40, 0xFF),  # Green for engaged state
 }
 
+MADS_BORDER_LIGHT = (
+  (UI_BORDER_SIZE, rl.Color(78, 17, 39, 255)),
+  (UI_BORDER_SIZE * 0.62, rl.Color(151, 27, 65, 255)),
+  (UI_BORDER_SIZE * 0.30, rl.Color(221, 55, 93, 255)),
+  (UI_BORDER_SIZE * 0.09, rl.Color(255, 155, 177, 255)),
+)
+
 WIDE_CAM_MAX_SPEED = 5.0  # m/s (11 mph)
 ROAD_CAM_MIN_SPEED = 10.0  # m/s (22 mph)
 INF_POINT = np.array([1000.0, 0.0, 0.0])
@@ -107,7 +114,11 @@ class AugmentedRoadView(CameraView):
     border_color = BORDER_COLORS.get(ui_state.status, BORDER_COLORS[UIStatus.DISENGAGED])
     border_rect = rl.Rectangle(rect.x + UI_BORDER_SIZE, rect.y + UI_BORDER_SIZE,
                                rect.width - 2 * UI_BORDER_SIZE, rect.height - 2 * UI_BORDER_SIZE)
-    rl.draw_rectangle_rounded_lines_ex(border_rect, border_roundness, 10, UI_BORDER_SIZE, border_color)
+    if self._hud_renderer.mads_active and ui_state.sm['selfdriveState'].alertStatus == log.SelfdriveState.AlertStatus.normal:
+      for thickness, color in MADS_BORDER_LIGHT:
+        rl.draw_rectangle_rounded_lines_ex(border_rect, border_roundness, 10, thickness, color)
+    else:
+      rl.draw_rectangle_rounded_lines_ex(border_rect, border_roundness, 10, UI_BORDER_SIZE, border_color)
 
   def _switch_stream_if_needed(self, sm):
     if sm['carParams'].openpilotLongitudinalControl and WIDE_CAM in self.available_streams:
