@@ -79,6 +79,17 @@ class ModelRenderer(Widget):
     return np.zeros(2, dtype=np.float32)
 
   def _render(self, rect: rl.Rectangle):
+    self._render_model(rect)
+
+    sm = ui_state.sm
+    if (not ui_state.has_longitudinal_control and sm.valid['carState'] and sm.alive['carState']
+        and ui_state.received_since_started('carState')):
+      car_state = sm['carState']
+      distance = car_state.cruiseState.stockLeadDistance
+      if not (car_state.carNotReady or car_state.accFaulted) and 0 < distance < math.inf:
+        self._draw_lead_distances(rect, [(distance, True)])
+
+  def _render_model(self, rect: rl.Rectangle):
     sm = ui_state.sm
 
     # Check if data is up-to-date
@@ -128,7 +139,7 @@ class ModelRenderer(Widget):
     if render_lead_indicator:
       self._draw_lead_indicator(scc_mode)
       if scc_mode and leads:
-        self._draw_lead_distances(rect, leads)
+        self._draw_lead_distances(rect, [(lead.dRel, lead.radar) for lead in leads])
 
   def _update_raw_points(self, model):
     """Update raw 3D points from model data"""
@@ -297,24 +308,24 @@ class ModelRenderer(Widget):
       rl.draw_triangle_fan(lead.glow, len(lead.glow), color)
       rl.draw_triangle_fan(lead.chevron, len(lead.chevron), rl.Color(201, 34, 49, lead.fill_alpha))
 
-  def _draw_lead_distances(self, rect, leads):
+  def _draw_lead_distances(self, rect, distances):
     width = 350
     row_height = 66
     left = rect.x + 60
     top = rect.y + rect.height * 0.44
-    panel = rl.Rectangle(left, top, width, len(leads) * row_height + 12)
+    panel = rl.Rectangle(left, top, width, len(distances) * row_height + 12)
     rl.draw_rectangle_rounded(panel, 0.24, 10, rl.Color(0, 0, 0, 166))
 
-    for i, lead in enumerate(leads):
-      label = "SCC" if lead.radar else tr("Vision")
-      color = RADAR_LEAD_COLOR if lead.radar else VISION_LEAD_COLOR
-      distance = f"{lead.dRel:.1f} m"
+    for i, (distance, radar) in enumerate(distances):
+      label = "SCC" if radar else tr("Vision")
+      color = RADAR_LEAD_COLOR if radar else VISION_LEAD_COLOR
+      distance_text = f"{distance:.1f} m"
       label_size, distance_size = 32, 46
       label_dim = measure_text_cached(self._lead_font, label, label_size)
-      distance_dim = measure_text_cached(self._lead_font, distance, distance_size)
+      distance_dim = measure_text_cached(self._lead_font, distance_text, distance_size)
       center_y = top + 6 + (i + 0.5) * row_height
       rl.draw_text_ex(self._lead_font, label, rl.Vector2(left + 20, center_y - label_dim.y / 2), label_size, 0, color)
-      rl.draw_text_ex(self._lead_font, distance, rl.Vector2(left + width - 20 - distance_dim.x, center_y - distance_dim.y / 2),
+      rl.draw_text_ex(self._lead_font, distance_text, rl.Vector2(left + width - 20 - distance_dim.x, center_y - distance_dim.y / 2),
                       distance_size, 0, rl.WHITE)
 
   @staticmethod
