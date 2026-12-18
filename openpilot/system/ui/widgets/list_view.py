@@ -425,7 +425,9 @@ class ListItem[A: ItemAction | None](Widget):
     # Clip width to available space, never overlapping this Item's title
     content_width = item_rect.width - (ITEM_PADDING * 2)
     title_width = measure_text_cached(self._font, self.title, ITEM_TEXT_FONT_SIZE).x
-    right_width = min(content_width - title_width, right_width)
+    if self._icon_texture is not None and self.title:
+      title_width += ICON_SIZE + ITEM_PADDING
+    right_width = min(max(0, content_width - title_width), right_width)
 
     right_x = item_rect.x + item_rect.width - right_width
     right_y = item_rect.y
@@ -440,15 +442,15 @@ def toggle_item(title: str | Callable[[], str], description: str | Callable[[], 
 
 
 def button_item(title: str | Callable[[], str], button_text: str | Callable[[], str], description: str | Callable[[], str] | None = None,
-                callback: Callable | None = None, enabled: bool | Callable[[], bool] = True) -> ListItem[ButtonAction]:
+                callback: Callable | None = None, enabled: bool | Callable[[], bool] = True, *, icon: str = "") -> ListItem[ButtonAction]:
   action = ButtonAction(text=button_text, enabled=enabled)
-  return ListItem(title=title, description=description, action_item=action, callback=callback)
+  return ListItem(title=title, description=description, action_item=action, callback=callback, icon=icon)
 
 
 def text_item(title: str | Callable[[], str], value: str | Callable[[], str], description: str | Callable[[], str] | None = None,
-              callback: Callable | None = None, enabled: bool | Callable[[], bool] = True) -> ListItem[TextAction]:
+              callback: Callable | None = None, enabled: bool | Callable[[], bool] = True, *, icon: str = "") -> ListItem[TextAction]:
   action = TextAction(text=value, color=ITEM_TEXT_VALUE_COLOR, enabled=enabled)
-  return ListItem(title=title, description=description, action_item=action, callback=callback)
+  return ListItem(title=title, description=description, action_item=action, callback=callback, icon=icon)
 
 
 def dual_button_item(left_text: str | Callable[[], str], right_text: str | Callable[[], str],
