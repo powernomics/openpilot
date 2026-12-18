@@ -262,7 +262,11 @@ class SelfdriveD:
         self.events.add(EventName.buttonCancel)
 
     if CS.canValid:
+      mads_steering_only = self.stinger_mads_active or self.stinger_mads_requested
       car_events = self.car_events.update(CS, self.CS_prev, self.sm['carControl']).to_msg()
+      # Match sunnypilot's Remain Active mode for the steering-only state.
+      if mads_steering_only:
+        car_events = [event for event in car_events if event.name.raw != EventName.preEnableStandstill]
       self.events.add_from_msg(car_events)
 
       if self.CP.notCar:
@@ -271,11 +275,12 @@ class SelfdriveD:
           # body always wants to enable
           self.events.add(EventName.pcmEnable)
 
-      # Disable on rising edge of accelerator or brake. Also disable on brake when speed > 0
-      mads_manual_accel = self.stinger_mads_active or self.stinger_mads_requested
-      if (CS.gasPressed and not self.CS_prev.gasPressed and self.disengage_on_accelerator and not mads_manual_accel) or \
-        (CS.brakePressed and (not self.CS_prev.brakePressed or not CS.standstill)) or \
-        (CS.regenBraking and (not self.CS_prev.regenBraking or not CS.standstill)):
+      # Pedal presses still cancel cruise when MADS is not controlling only the steering.
+      if not mads_steering_only and (
+        (CS.gasPressed and not self.CS_prev.gasPressed and self.disengage_on_accelerator) or
+        (CS.brakePressed and (not self.CS_prev.brakePressed or not CS.standstill)) or
+        (CS.regenBraking and (not self.CS_prev.regenBraking or not CS.standstill))
+      ):
         self.events.add(EventName.pedalPressed)
 
       # Audible alert when stock cruise was already on at startup, since openpilot will cancel it

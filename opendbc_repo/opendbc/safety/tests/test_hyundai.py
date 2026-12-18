@@ -98,6 +98,19 @@ class TestStingerMadsSafety(common.SafetyTestBase):
     self.assertTrue(self.steer())
     self.assertFalse(self._tx(active_accel))
     self.brake(pressed=True)
+    self.assertTrue(self.steer())
+    self.assertFalse(self._tx(active_accel))
+
+  def test_braking_disengages_active_longitudinal(self):
+    self.set_longitudinal_mads()
+    self.enable_mads(self.SCC_BUS == 2)
+    self.buttons(button=2)
+    self.buttons()
+    active_accel = self.message("SCC12", 0, ACCMode=1, aReqRaw=0.3, aReqValue=0.3)
+    self.assertTrue(self._tx(active_accel))
+    self.brake(pressed=True)
+    self.assertFalse(self.safety.get_controls_allowed())
+    self.assertFalse(self._tx(active_accel))
     self.assertFalse(self.steer())
 
   def test_longitudinal_mads_set_while_braking_cannot_enable(self):
@@ -113,11 +126,36 @@ class TestStingerMadsSafety(common.SafetyTestBase):
     self.assertFalse(self.safety.get_controls_allowed())
 
   def test_no_activation_without_main_request(self):
-    self.brake()
+    self.brake(pressed=True)
     self.stock_acc()
     self.mode(True)
     self.assertFalse(self.safety.get_controls_allowed())
     self.assertFalse(self.steer())
+    self.brake()
+    self.assertFalse(self.safety.get_controls_allowed())
+
+  def test_brake_held_at_main_allows_mads_steering_once_moving(self):
+    for longitudinal in (False, True):
+      with self.subTest(longitudinal=longitudinal):
+        self.setUp()
+        if longitudinal:
+          self.set_longitudinal_mads()
+        stock_scc = not longitudinal or self.SCC_BUS == 2
+        self.receive("WHL_SPD11", 0, "WHL_SPD_AliveCounter_LSB", 4, WHL_SPD_FL=0, WHL_SPD_RR=0)
+        self.brake(pressed=True)
+        self.buttons(main=1)
+        self.buttons()
+        if stock_scc:
+          self.stock_acc()
+          self.mode(True)
+        self.assertTrue(self.safety.get_controls_allowed())
+        self.assertFalse(self.steer())
+        self.receive("WHL_SPD11", 0, "WHL_SPD_AliveCounter_LSB", 4, WHL_SPD_FL=3, WHL_SPD_RR=3)
+        self.assertTrue(self.steer())
+        self.assertFalse(self._tx(self.message("SCC12", 0, aReqRaw=0.3, aReqValue=0)))
+        self.assertFalse(self._tx(self.message("SCC12", 0, aReqRaw=0, aReqValue=-0.3)))
+        self.brake()
+        self.assertTrue(self.steer())
 
   def test_main_request_survives_inactive_commands_during_scc_transition(self):
     longitudinal_options = (False, True) if self.SCC_BUS == 2 else (False,)
@@ -158,7 +196,7 @@ class TestStingerMadsSafety(common.SafetyTestBase):
           self.assertFalse(self._tx(self.message("SCC12", 0, ACCMode=1, aReqRaw=0.3, aReqValue=0.3)))
 
   def test_aborted_main_request_cannot_activate_on_later_scc_standby(self):
-    for reason in ("brake", "cancel", "timeout"):
+    for reason in ("cancel", "timeout"):
       with self.subTest(reason=reason):
         self.setUp()
         self.mode(False)
@@ -166,9 +204,7 @@ class TestStingerMadsSafety(common.SafetyTestBase):
         self.stock_acc()
         self.buttons(main=1)
         self.buttons()
-        if reason == "brake":
-          self.brake(pressed=True)
-        elif reason == "cancel":
+        if reason == "cancel":
           self.buttons(button=4)
           self.buttons()
         else:
@@ -178,9 +214,9 @@ class TestStingerMadsSafety(common.SafetyTestBase):
         self.mode(True)
         self.assertFalse(self.safety.get_controls_allowed())
 
-  def test_main_off_cancel_brake_and_oem_acc_end_lateral(self):
+  def test_main_off_cancel_and_oem_acc_end_lateral(self):
     for disengage in (lambda: self.buttons(main=1), lambda: self.buttons(button=4),
-                     lambda: self.brake(pressed=True), lambda: self.stock_acc(active=True)):
+                     lambda: self.stock_acc(active=True)):
       with self.subTest(disengage=disengage):
         self.setUp()
         self.enable_mads()
@@ -188,9 +224,10 @@ class TestStingerMadsSafety(common.SafetyTestBase):
         self.assertFalse(self.safety.get_controls_allowed())
         self.assertFalse(self.steer())
 
-  def test_brake_release_does_not_resume_lateral(self):
+  def test_brake_release_does_not_resume_canceled_lateral(self):
     self.enable_mads()
     self.brake(pressed=True)
+    self.buttons(button=4)
     self.brake()
     self.mode(True)
     self.assertFalse(self.safety.get_controls_allowed())

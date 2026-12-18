@@ -23,8 +23,8 @@ def stinger_params(*, longitudinal=False, camera_scc=False):
 class TestStingerMads(unittest.TestCase):
   def setUp(self):
     self.mads = StingerMads(stinger_params())
-    self.off = CarState.new_message(canValid=True)
-    self.ready = CarState.new_message(canValid=True)
+    self.off = CarState.new_message(canValid=True, gearShifter=CarState.GearShifter.drive)
+    self.ready = self.off.copy()
     self.ready.cruiseState.available = True
 
   @staticmethod
@@ -55,16 +55,35 @@ class TestStingerMads(unittest.TestCase):
         self.assertEqual(mads.update(116, self.ready, self.ready, False, False, True), (True, False))
         self.assertEqual(mads.update(117, self.ready, self.ready, False, False, True), (False, False))
 
-  def test_manual_accelerator_and_brake_disengagement(self):
+  def test_manual_pedals_keep_steering_only_engaged(self):
     self.ready.gasPressed = True
     self.assertEqual(self.mads.update(0, self.ready, self.off, True, True, True), (False, False))
+    self.ready.gasPressed = False
     self.ready.brakePressed = True
-    self.assertEqual(self.mads.update(1, self.ready, self.ready, True, True, True), (False, True))
+    self.assertEqual(self.mads.update(1, self.ready, self.ready, True, True, True), (False, False))
+
+  def test_engage_while_brake_is_held_in_drive(self):
+    for longitudinal, camera_scc in ((False, False), (True, True), (True, False)):
+      with self.subTest(longitudinal=longitudinal, camera_scc=camera_scc):
+        mads = StingerMads(stinger_params(longitudinal=longitudinal, camera_scc=camera_scc))
+        self.off.brakePressed = self.ready.brakePressed = True
+        self.off.standstill = self.ready.standstill = True
+        self.assertEqual(mads.update(0, self.press(self.off), self.off, False, False, False), (False, False))
+        self.assertEqual(mads.update(1, self.ready, self.off, False, False, True), (True, False))
+        self.assertEqual(mads.update(2, self.ready, self.ready, True, True, True), (False, False))
+
+  def test_main_pressed_in_park_does_not_engage_when_shifting_to_drive(self):
+    parked = self.off.copy()
+    parked.gearShifter = CarState.GearShifter.park
+    self.assertEqual(self.mads.update(0, self.press(parked), parked, False, False, True), (False, False))
+    self.assertEqual(self.mads.update(1, self.ready, parked, False, False, True), (False, False))
 
   def test_mode_fault_or_cruise_control_disengages(self):
     for change in (
       {"canValid": False},
       {"brakeHoldActive": True},
+      {"parkingBrake": True},
+      {"gearShifter": CarState.GearShifter.reverse},
       {"steerFaultTemporary": True},
     ):
       with self.subTest(change=change):

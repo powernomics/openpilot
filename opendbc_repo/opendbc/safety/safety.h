@@ -317,7 +317,12 @@ static void disengage_on_press(bool pressed, bool *pressed_prev, bool while_held
 static void generic_rx_checks(void) {
   safety.gas_pressed_prev = safety.gas_pressed;
   // brake and regen also exit controls while held and moving
-  disengage_on_press(safety.brake_pressed, &safety.brake_pressed_prev, safety.vehicle_moving);
+  if (safety_setup.hyundai_stinger_mads && !safety.stinger_mads_long_enabled) {
+    // As in sunnypilot's Remain Active mode, allow only lateral control during pedal braking.
+    safety.brake_pressed_prev = safety.brake_pressed;
+  } else {
+    disengage_on_press(safety.brake_pressed, &safety.brake_pressed_prev, safety.vehicle_moving);
+  }
   disengage_on_press(safety.regen_braking, &safety.regen_braking_prev, safety.vehicle_moving);
   disengage_on_press(safety.steering_disengage, &safety.steering_disengage_prev, false);
 }
