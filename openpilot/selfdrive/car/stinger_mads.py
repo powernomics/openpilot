@@ -24,7 +24,7 @@ def uses_stinger_mads(CP):
 def stinger_mads_ready(CS, *, allow_standstill_hold=False):
   brake_hold_ok = not CS.brakeHoldActive or (allow_standstill_hold and CS.standstill)
   return (CS.canValid and CS.cruiseState.available and not CS.cruiseState.enabled
-          and not CS.cruiseState.nonAdaptive and CS.gearShifter in DRIVABLE_GEARS and brake_hold_ok and not CS.parkingBrake
+          and CS.gearShifter in DRIVABLE_GEARS and brake_hold_ok and not CS.parkingBrake
           and not CS.accFaulted and not CS.steerFaultTemporary and not CS.steerFaultPermanent)
 
 
@@ -42,18 +42,20 @@ class StingerMads:
 
   def update(self, frame, CS, prior_CS, enabled, mads_active, panda_allowed):
     main_pressed = any(event.type == ButtonType.mainCruise and event.pressed for event in CS.buttonEvents)
+    # On stock SCC, Main can change the cruise mode while the radar keeps Main on.
+    main_disables = enabled and main_pressed and (not mads_active or not self.uses_stock_main)
     cruise_pressed = any(event.pressed and event.type in (ButtonType.cancel, ButtonType.accelCruise, ButtonType.decelCruise)
                          for event in CS.buttonEvents)
     if (not CS.canValid or CS.gearShifter not in DRIVABLE_GEARS or (CS.brakeHoldActive and not CS.standstill) or CS.parkingBrake
-        or CS.buttonEnable or cruise_pressed or (enabled and main_pressed)):
+        or CS.buttonEnable or cruise_pressed or main_disables):
       self.enable_until = -1
       self.stock_main_on_frame = frame - STOCK_MAIN_ORDER_FRAMES - 1
-      return False, mads_active or (enabled and main_pressed)
+      return False, mads_active or main_disables
 
     if CS.cruiseState.available and not prior_CS.cruiseState.available:
       self.stock_main_on_frame = frame
     stock_main_just_turned_on = frame - self.stock_main_on_frame <= STOCK_MAIN_ORDER_FRAMES
-    if main_pressed and (not self.uses_stock_main or not prior_CS.cruiseState.available or stock_main_just_turned_on):
+    if not enabled and main_pressed and (not self.uses_stock_main or not prior_CS.cruiseState.available or stock_main_just_turned_on):
       self.enable_until = frame + ENABLE_FRAMES
 
     ready = stinger_mads_ready(CS, allow_standstill_hold=True) and panda_allowed
