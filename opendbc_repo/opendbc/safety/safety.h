@@ -516,6 +516,7 @@ static void enter_controls(void) {
 
 static void exit_controls(void) {
   safety.controls_allowed = false;
+  safety.stinger_mads_long_enabled = false;
 }
 
 static void pcm_cruise_check(bool cruise_engaged) {

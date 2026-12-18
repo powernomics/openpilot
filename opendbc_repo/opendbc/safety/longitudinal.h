@@ -4,7 +4,8 @@
 #include "opendbc/safety/declarations.h"
 
 bool get_longitudinal_allowed(void) {
-  return safety.controls_allowed && !safety.gas_pressed_prev;
+  return safety.controls_allowed && !safety.gas_pressed_prev &&
+         (!safety_setup.hyundai_stinger_mads || safety.stinger_mads_long_enabled);
 }
 
 // Safety checks for longitudinal actuation

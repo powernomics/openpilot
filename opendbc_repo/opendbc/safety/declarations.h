@@ -329,6 +329,7 @@ typedef struct {
   uint8_t hyundai_last_button_interaction;  // button messages since the user pressed an enable button
   bool stinger_mads_main_pressed;
   bool stinger_mads_enable_pending;
+  bool stinger_mads_long_enabled;
   bool stinger_mads_scc_idle;
   bool stinger_mads_brake_seen;
   uint32_t stinger_mads_main_ts;
