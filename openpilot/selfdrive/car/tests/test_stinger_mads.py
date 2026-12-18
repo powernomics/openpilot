@@ -46,6 +46,15 @@ class TestStingerMads(unittest.TestCase):
     self.mads.update(0, self.press(self.off), self.off, False, False, False)
     self.assertEqual(self.mads.update(ENABLE_FRAMES + 1, self.ready, self.ready, False, False, True), (False, False))
 
+  def test_waits_for_stock_transition_and_panda_status(self):
+    for longitudinal in (False, True):
+      with self.subTest(longitudinal=longitudinal):
+        mads = StingerMads(stinger_params(longitudinal=longitudinal, camera_scc=True))
+        self.assertEqual(mads.update(0, self.press(self.off), self.off, False, False, False), (False, False))
+        self.assertEqual(mads.update(106, self.ready, self.off, False, False, False), (False, False))
+        self.assertEqual(mads.update(116, self.ready, self.ready, False, False, True), (True, False))
+        self.assertEqual(mads.update(117, self.ready, self.ready, False, False, True), (False, False))
+
   def test_manual_accelerator_and_brake_disengagement(self):
     self.ready.gasPressed = True
     self.assertEqual(self.mads.update(0, self.ready, self.off, True, True, True), (False, False))

@@ -139,7 +139,10 @@ class SelfdriveD:
     self.rk = Ratekeeper(100, print_delay_threshold=None)
 
     # Determine startup event
-    self.startup_event = EventName.startup if build_metadata.openpilot.comma_remote and build_metadata.tested_channel else EventName.startupMaster
+    official_startup = build_metadata.openpilot.comma_remote and build_metadata.tested_channel
+    stinger_startup = (build_metadata.openpilot.git_normalized_origin == "github.com/powernomics/openpilot" and
+                       build_metadata.channel == "stinger-scc-test")
+    self.startup_event = EventName.startup if official_startup or stinger_startup else EventName.startupMaster
     if HARDWARE.get_device_type() == 'mici':
       self.startup_event = None
     if not car_recognized:

@@ -26,10 +26,10 @@ BORDER_COLORS = {
 }
 
 MADS_BORDER_LIGHT = (
-  (UI_BORDER_SIZE, rl.Color(78, 17, 39, 255)),
-  (UI_BORDER_SIZE * 0.62, rl.Color(151, 27, 65, 255)),
-  (UI_BORDER_SIZE * 0.30, rl.Color(221, 55, 93, 255)),
-  (UI_BORDER_SIZE * 0.09, rl.Color(255, 155, 177, 255)),
+  (UI_BORDER_SIZE, rl.Color(16, 67, 37, 255)),
+  (UI_BORDER_SIZE * 0.62, rl.Color(24, 128, 62, 255)),
+  (UI_BORDER_SIZE * 0.30, rl.Color(50, 214, 101, 255)),
+  (UI_BORDER_SIZE * 0.09, rl.Color(160, 255, 185, 255)),
 )
 
 WIDE_CAM_MAX_SPEED = 5.0  # m/s (11 mph)

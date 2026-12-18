@@ -1,12 +1,12 @@
 import raylib_nb as rl
-from dataclasses import dataclass
-from math import isfinite
+from dataclasses import dataclass, replace
+from math import ceil, isfinite
 from opendbc.car.hyundai.values import CAR as HYUNDAI
 from openpilot.common.constants import CV
 from openpilot.selfdrive.car.scc_following import uses_scc_following
 from openpilot.selfdrive.car.stinger_mads import stinger_mads_panda_allowed, uses_stinger_mads
 from openpilot.selfdrive.ui import UI_BORDER_SIZE
-from openpilot.selfdrive.ui.onroad.driver_state import BTN_SIZE, IMG_SIZE
+from openpilot.selfdrive.ui.onroad.driver_state import BTN_SIZE
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
 from openpilot.system.ui.lib.application import gui_app, FontWeight
 from openpilot.system.ui.lib.multilang import tr
@@ -33,6 +33,7 @@ class UIConfig:
   set_speed_width_metric: int = 200
   set_speed_width_imperial: int = 172
   set_speed_height: int = 204
+  set_speed_value_offset: int = 77
 
 
 @dataclass(frozen=True)
@@ -68,6 +69,9 @@ class Colors:
 
 UI_CONFIG = UIConfig()
 FONT_SIZES = FontSizes()
+REDLINE_UI_CONFIG = replace(UI_CONFIG, set_speed_width_metric=244, set_speed_width_imperial=224,
+                            set_speed_height=230, set_speed_value_offset=91)
+REDLINE_FONT_SIZES = replace(FONT_SIZES, speed_unit=58, max_speed=47, set_speed=103)
 COLORS = Colors()
 
 
@@ -95,6 +99,7 @@ class HudRenderer(Widget):
       "images/img_brake_disc.png", UI_CONFIG.brake_icon_size, UI_CONFIG.brake_icon_size, keep_aspect_ratio=False,
     )
     self._redline_digits: rl.Texture | None = None
+    self._redline_units: rl.Texture | None = None
 
   def _update_state(self) -> None:
     """Update HUD state based on car state and controls state."""
@@ -182,8 +187,11 @@ class HudRenderer(Widget):
     if self.brake_active and not self.redline_hud:
       self._draw_brake_indicator(rect)
 
-  def _hud_text(self, text: str, x: float, y: float, size: int, color=rl.WHITE, align="left"):
+  def _hud_text(self, text: str, x: float, y: float, size: int, color=rl.WHITE, align="left", max_width: float | None = None):
     text_width = measure_text_cached(self._font_semi_bold, text, size).x
+    if max_width is not None and text_width > max_width:
+      size = max(1, int(size * max_width / text_width))
+      text_width = measure_text_cached(self._font_semi_bold, text, size).x
     if align == "right":
       x -= text_width
     elif align == "center":
@@ -200,18 +208,28 @@ class HudRenderer(Widget):
       source = rl.Rectangle(int(digit) * REDLINE_DIGIT_WIDTH, 0, REDLINE_DIGIT_WIDTH, REDLINE_DIGIT_HEIGHT)
       destination = rl.Rectangle(start + index * REDLINE_DIGIT_ADVANCE, rect.y + 27, REDLINE_DIGIT_WIDTH, REDLINE_DIGIT_HEIGHT)
       rl.draw_texture_pro(self._redline_digits, source, destination, rl.Vector2(0, 0), 0.0, COLORS.WHITE)
-    self._hud_text(tr("km/h") if ui_state.is_metric else tr("mph"), center, rect.y + 214, 40,
-                   COLORS.WHITE, align="center")
-    rl.draw_rectangle_rounded(rl.Rectangle(center - 85, rect.y + 269, 170, 6), 1.0, 8, COLORS.MADS_RED)
+    unit = tr("km/h") if ui_state.is_metric else tr("mph")
+    if unit in ("km/h", "mph"):
+      if self._redline_units is None:
+        self._redline_units = gui_app.texture("images/redline_speed_units.png")
+      tile_width = self._redline_units.width / 2
+      tile_height = self._redline_units.height
+      source = rl.Rectangle(0 if unit == "km/h" else tile_width, 0, tile_width, tile_height)
+      width = tile_width / 2
+      destination = rl.Rectangle(center - width / 2, rect.y + 213, width, tile_height / 2)
+      rl.draw_texture_pro(self._redline_units, source, destination, rl.Vector2(0, 0), 0.0, COLORS.WHITE)
+    else:
+      self._hud_text(unit, center, rect.y + 213, REDLINE_FONT_SIZES.speed_unit, align="center")
 
   def _draw_redline_info(self, rect: rl.Rectangle):
     # Match the circles drawn from the driver monitoring geometry.
     bottom = rect.y + rect.height - UI_BORDER_SIZE
     if self.speed_control:
-      x, y = rect.x + rect.width - 494, bottom - 227
+      panel_width, panel_height = 570, 262
+      x, y = rect.x + rect.width - panel_width - 34, bottom - panel_height
       if ui_state.sm["driverMonitoringState"].isRHD:
         y -= BTN_SIZE + 24
-      panel = rl.Rectangle(x, y, 460, 227)
+      panel = rl.Rectangle(x, y, panel_width, panel_height)
       rl.draw_rectangle_rounded(panel, 0.24, 10, COLORS.REDLINE_PANEL)
       rl.draw_rectangle_rounded_lines_ex(panel, 0.24, 10, 2, COLORS.REDLINE_BORDER)
       relative_speed = self.leads[0][2] if self.leads else None
@@ -223,28 +241,40 @@ class HudRenderer(Widget):
         relative_text += " " + (tr("km/h") if ui_state.is_metric else tr("mph"))
       rows = ((tr("Relative Speed"), relative_text), (tr("Gap Setting"), self.following_gap),
               (tr("Speed Control"), self.speed_control))
+      content_width = panel_width - 54
+      value_size = 47
       for index, (title, value) in enumerate(rows):
-        row_y = y + 21 + index * 67
-        self._hud_text(title, x + 27, row_y + 5, 34, COLORS.REDLINE_MUTED)
-        self._hud_text(value, x + 433, row_y, 39, align="right")
+        row_y = y + 20 + index * 80
+        value_width = min(measure_text_cached(self._font_semi_bold, value, value_size).x, content_width * 0.55)
+        self._hud_text(title, x + 27, row_y + 4, 40, COLORS.REDLINE_MUTED, max_width=content_width - value_width - 18)
+        self._hud_text(value, x + panel_width - 27, row_y, value_size, align="right", max_width=value_width)
         if index < len(rows) - 1:
-          line_y = int(row_y + 63)
-          rl.draw_line(int(x + 27), line_y, int(x + 433), line_y, COLORS.REDLINE_BORDER)
+          line_y = int(row_y + 72)
+          rl.draw_line(int(x + 27), line_y, int(x + panel_width - 27), line_y, COLORS.REDLINE_BORDER)
 
-    for i, (distance, is_radar, _) in enumerate(self.leads):
-      x, y = rect.x + 34, bottom - BTN_SIZE - 184 - i * 176
-      panel = rl.Rectangle(x, y, 293, 160)
-      rl.draw_rectangle_rounded(panel, 0.34, 10, COLORS.REDLINE_PANEL)
-      rl.draw_rectangle_rounded_lines_ex(panel, 0.34, 10, 2, COLORS.REDLINE_BORDER)
-      source, color = ("SCC", COLORS.REDLINE_SCC) if is_radar else (tr("Vision"), COLORS.REDLINE_VISION)
-      self._hud_text(source, x + 25, y + 28, 32, color)
-      self._hud_text(tr("Lead Distance"), x + 270, y + 31, 28, COLORS.REDLINE_MUTED, align="right")
-      self._hud_text(f"{distance:.1f} m", x + 25, y + 73, 58)
+    if self.leads:
+      vision = tr("Vision")
+      label = tr("Lead Distance")
+      source_size, label_size = 39, 34
+      source_width = max(measure_text_cached(self._font_semi_bold, source, source_size).x for source in ("SCC", vision))
+      label_width = measure_text_cached(self._font_semi_bold, label, label_size).x
+      panel_width, panel_height = max(348, min(460, ceil(66 + source_width + label_width))), 182
+      source_width = min(source_width, (panel_width - 66) / 2)
+      for i, (distance, is_radar, _) in enumerate(self.leads):
+        x, y = rect.x + 34, bottom - BTN_SIZE - panel_height - 24 - i * (panel_height + 16)
+        panel = rl.Rectangle(x, y, panel_width, panel_height)
+        rl.draw_rectangle_rounded(panel, 0.34, 10, COLORS.REDLINE_PANEL)
+        rl.draw_rectangle_rounded_lines_ex(panel, 0.34, 10, 2, COLORS.REDLINE_BORDER)
+        source, color = ("SCC", COLORS.REDLINE_SCC) if is_radar else (vision, COLORS.REDLINE_VISION)
+        self._hud_text(source, x + 25, y + 19, source_size, color, max_width=source_width)
+        self._hud_text(label, x + panel_width - 25, y + 24, label_size, COLORS.REDLINE_MUTED,
+                       align="right", max_width=panel_width - 66 - source_width)
+        self._hud_text(f"{distance:.1f} m", x + 25, y + 72, 69, max_width=panel_width - 50)
 
     if self.mads_active:
       x, y = rect.x + rect.width - 274, rect.y + 27
       rl.draw_rectangle_rounded(rl.Rectangle(x, y, 240, 88), 0.55, 10, COLORS.MADS_RED)
-      self._hud_text("MADS", x + 120, y + 17, 49, align="center")
+      self._hud_text("MADS", x + 120, y + 9, 57, align="center")
 
   def _draw_redline_status(self, rect: rl.Rectangle):
     radius = BTN_SIZE // 2
@@ -262,9 +292,9 @@ class HudRenderer(Widget):
     if self.hold_active:
       center = rl.Vector2(x + 2 * step, y)
       rl.draw_circle_v(center, radius, COLORS.REDLINE_PANEL)
-      rl.draw_ring(center, IMG_SIZE / 2 - 10, IMG_SIZE / 2 - 6, 0, 360, 48, COLORS.HOLD_GREEN)
-      self._hud_text("AUTO", center.x, y - 42, 35, COLORS.HOLD_GREEN, align="center")
-      self._hud_text("HOLD", center.x, y - 6, 35, COLORS.HOLD_GREEN, align="center")
+      rl.draw_ring(center, radius - 24, radius - 20, 0, 360, 48, COLORS.HOLD_GREEN)
+      self._hud_text("AUTO", center.x, y - 52, 40, COLORS.HOLD_GREEN, align="center")
+      self._hud_text("HOLD", center.x, y - 2, 40, COLORS.HOLD_GREEN, align="center")
 
   def _draw_brake_indicator(self, rect: rl.Rectangle) -> None:
     # Match the nPilot footer's brake disc position and size.
@@ -277,11 +307,13 @@ class HudRenderer(Widget):
 
   def _draw_set_speed(self, rect: rl.Rectangle) -> None:
     """Draw the MAX speed indicator box."""
-    set_speed_width = UI_CONFIG.set_speed_width_metric if ui_state.is_metric else UI_CONFIG.set_speed_width_imperial
+    config = REDLINE_UI_CONFIG if self.redline_hud else UI_CONFIG
+    sizes = REDLINE_FONT_SIZES if self.redline_hud else FONT_SIZES
+    set_speed_width = config.set_speed_width_metric if ui_state.is_metric else config.set_speed_width_imperial
     x = rect.x + 60 + (UI_CONFIG.set_speed_width_imperial - set_speed_width) // 2
     y = rect.y + 45
 
-    set_speed_rect = rl.Rectangle(x, y, set_speed_width, UI_CONFIG.set_speed_height)
+    set_speed_rect = rl.Rectangle(x, y, set_speed_width, config.set_speed_height)
     rl.draw_rectangle_rounded(set_speed_rect, 0.35, 10, COLORS.BLACK_TRANSLUCENT)
     rl.draw_rectangle_rounded_lines_ex(set_speed_rect, 0.35, 10, 6, COLORS.BORDER_TRANSLUCENT)
 
@@ -297,23 +329,23 @@ class HudRenderer(Widget):
         max_color = COLORS.OVERRIDE
 
     max_text = tr("MAX")
-    max_text_width = measure_text_cached(self._font_semi_bold, max_text, FONT_SIZES.max_speed).x
+    max_text_width = measure_text_cached(self._font_semi_bold, max_text, sizes.max_speed).x
     rl.draw_text_ex(
       self._font_semi_bold,
       max_text,
       rl.Vector2(x + (set_speed_width - max_text_width) / 2, y + 27),
-      FONT_SIZES.max_speed,
+      sizes.max_speed,
       0,
       max_color,
     )
 
     set_speed_text = CRUISE_DISABLED_CHAR if not self.is_cruise_set else str(round(self.set_speed))
-    speed_text_width = measure_text_cached(self._font_bold, set_speed_text, FONT_SIZES.set_speed).x
+    speed_text_width = measure_text_cached(self._font_bold, set_speed_text, sizes.set_speed).x
     rl.draw_text_ex(
       self._font_bold,
       set_speed_text,
-      rl.Vector2(x + (set_speed_width - speed_text_width) / 2, y + 77),
-      FONT_SIZES.set_speed,
+      rl.Vector2(x + (set_speed_width - speed_text_width) / 2, y + config.set_speed_value_offset),
+      sizes.set_speed,
       0,
       set_speed_color,
     )

@@ -119,6 +119,65 @@ class TestStingerMadsSafety(common.SafetyTestBase):
     self.assertFalse(self.safety.get_controls_allowed())
     self.assertFalse(self.steer())
 
+  def test_main_request_survives_inactive_commands_during_scc_transition(self):
+    longitudinal_options = (False, True) if self.SCC_BUS == 2 else (False,)
+    for longitudinal in longitudinal_options:
+      for delay_us, late_scc12 in ((40_000, False), (1_060_000, False), (40_000, True)):
+        with self.subTest(longitudinal=longitudinal, delay_us=delay_us, late_scc12=late_scc12):
+          self.setUp()
+          if longitudinal:
+            self.set_longitudinal_mads()
+          self.receive("WHL_SPD11", 0, "WHL_SPD_AliveCounter_LSB", 4, WHL_SPD_FL=32, WHL_SPD_RR=32)
+          self.mode(False)
+          self.brake()
+          self.buttons(main=1)
+          self.buttons()
+          inactive_steering = self.message("LKAS11", 0, CR_Lkas_StrToqReq=0, CF_Lkas_ActToi=0)
+          for elapsed_us in range(20_000, delay_us, 20_000):
+            self.safety.set_timer(1_000_000 + elapsed_us)
+            self.brake()
+            if not late_scc12:
+              self.stock_acc()
+            self.mode(True, display=1)
+            self.assertTrue(self._tx(inactive_steering))
+            self.assertFalse(self.steer())
+            if longitudinal:
+              self.assertTrue(self._tx(self.message("SCC12", 0, aReqRaw=0, aReqValue=0)))
+              self.assertTrue(self._tx(self.message("SCC14", 0, ACCMode=4)))
+
+          self.safety.set_timer(1_000_000 + delay_us)
+          self.brake()
+          self.mode(True)
+          if late_scc12:
+            self.assertFalse(self.safety.get_controls_allowed())
+            self.assertTrue(self._tx(inactive_steering))
+            self.stock_acc()
+            self.mode(True)
+          self.assertTrue(self.safety.get_controls_allowed())
+          self.assertTrue(self.steer())
+          self.assertFalse(self._tx(self.message("SCC12", 0, ACCMode=1, aReqRaw=0.3, aReqValue=0.3)))
+
+  def test_aborted_main_request_cannot_activate_on_later_scc_standby(self):
+    for reason in ("brake", "cancel", "timeout"):
+      with self.subTest(reason=reason):
+        self.setUp()
+        self.mode(False)
+        self.brake()
+        self.stock_acc()
+        self.buttons(main=1)
+        self.buttons()
+        if reason == "brake":
+          self.brake(pressed=True)
+        elif reason == "cancel":
+          self.buttons(button=4)
+          self.buttons()
+        else:
+          self.safety.set_timer(2_501_000)
+        self.brake()
+        self.stock_acc()
+        self.mode(True)
+        self.assertFalse(self.safety.get_controls_allowed())
+
   def test_main_off_cancel_brake_and_oem_acc_end_lateral(self):
     for disengage in (lambda: self.buttons(main=1), lambda: self.buttons(button=4),
                      lambda: self.brake(pressed=True), lambda: self.stock_acc(active=True)):
