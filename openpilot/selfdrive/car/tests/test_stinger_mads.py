@@ -2,8 +2,10 @@ import unittest
 from collections import defaultdict
 from types import SimpleNamespace
 
+from opendbc.can import CANPacker
 from opendbc.car import Bus
 from opendbc.car.hyundai.carcontroller import CarController
+from opendbc.car.hyundai.carstate import CarState as HyundaiCarState
 from opendbc.car.hyundai.values import CAR, DBC, HyundaiFlags, HyundaiSafetyFlags
 from opendbc.car.structs import CarControl, CarParams, CarState
 from openpilot.selfdrive.car.stinger_mads import ENABLE_FRAMES, StingerMads, stinger_mads_panda_allowed, stinger_mads_ready, uses_stinger_mads
@@ -86,6 +88,34 @@ class TestStingerMads(unittest.TestCase):
   def test_unexplained_loss_of_scc_main_ends_mads(self):
     self.assertEqual(self.mads.update(0, self.off, self.ready, True, True, True), (False, False))
     self.assertEqual(self.mads.update(11, self.off, self.off, True, True, True), (False, True))
+
+  def test_limiter_switch_reaches_mads_via_the_can_parser(self):
+    cp = stinger_params()
+    state = HyundaiCarState(cp)
+    parsers = state.get_can_parsers(cp)
+    state.update(parsers)
+    packer = CANPacker(DBC[cp.carFingerprint][Bus.pt])
+
+    def switch(frame, cruise, limiter):
+      can = packer.make_can_msg("CLU11", 0, {"CF_Clu_CruiseSwMain": cruise, "CF_Clu_SldMainSW": limiter})
+      parsers[Bus.pt].update([(frame * 10_000_000, [can])])
+      return list(state.update(parsers).buttonEvents)
+
+    limit_press = self.off.copy()
+    limit_press.buttonEvents = switch(1, 0, 1)
+    self.assertEqual([(str(button.type), button.pressed) for button in limit_press.buttonEvents], [("speedLimiter", True)])
+    self.assertFalse(switch(2, 0, 1))
+    self.assertFalse(switch(3, 1, 1))
+    self.assertFalse(switch(4, 1, 0))
+
+    self.assertEqual(self.mads.update(0, limit_press, self.off, False, False, True), (False, False))
+    self.assertEqual(self.mads.update(1, self.ready, self.off, False, False, True), (False, False))
+    self.assertEqual(self.mads.update(5, limit_press, self.ready, True, True, True), (False, False))
+    self.assertEqual(self.mads.update(100, self.off, self.off, True, True, True), (False, False))
+    self.assertEqual(switch(101, 0, 0)[0].pressed, False)
+    off_press = self.off.copy()
+    off_press.buttonEvents = switch(102, 1, 0)
+    self.assertEqual(self.mads.update(102, off_press, self.off, True, True, True), (False, True))
 
   def test_two_main_edges_in_one_update_end_mads(self):
     state = self.ready.copy()

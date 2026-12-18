@@ -28,8 +28,8 @@ class TestStingerMadsSafety(common.SafetyTestBase):
     self.counters[name] = (count + 1) % modulo
     self.assertTrue(self._rx(self.message(name, bus, **{counter: count}, **values)))
 
-  def buttons(self, main=0, button=0):
-    self.receive("CLU11", 0, "CF_Clu_AliveCnt1", 16, CF_Clu_CruiseSwMain=main, CF_Clu_CruiseSwState=button)
+  def buttons(self, main=0, button=0, *, limiter=0):
+    self.receive("CLU11", 0, "CF_Clu_AliveCnt1", 16, CF_Clu_CruiseSwMain=main, CF_Clu_SldMainSW=limiter, CF_Clu_CruiseSwState=button)
 
   def brake(self, pressed=False):
     self.receive("TCS13", 0, "AliveCounterTCS", 8, DriverOverride=2 if pressed else 0)
@@ -341,6 +341,48 @@ class TestStingerMadsSafety(common.SafetyTestBase):
     self.buttons()
     self.mode(True, display=2)
     self.assertTrue(self.steer())
+
+  def test_limiter_switch_keeps_lateral_until_the_next_press(self):
+    longitudinal_options = (False, True) if self.SCC_BUS == 2 else (False,)
+    for longitudinal in longitudinal_options:
+      for mode_before_switch in (False, True):
+        with self.subTest(longitudinal=longitudinal, mode_before_switch=mode_before_switch):
+          self.setUp()
+          if longitudinal:
+            self.set_longitudinal_mads()
+          self.enable_mads()
+          if mode_before_switch:
+            self.mode(False)
+          self.buttons(limiter=1)
+          if not mode_before_switch:
+            self.mode(False)
+          self.buttons(main=1, limiter=1)
+
+          for elapsed in range(20_000, 160_000, 20_000):
+            self.safety.set_timer(1_000_000 + elapsed)
+            self.buttons(limiter=1)
+            self.brake(pressed=True)
+            self.stock_acc()
+            self.mode(False)
+          self.buttons()
+          self.assertTrue(self.steer())
+          self.assertFalse(self._tx(self.message("SCC12", 0, ACCMode=1, aReqRaw=0.3, aReqValue=0.3)))
+          self.receive("WHL_SPD11", 0, "WHL_SPD_AliveCounter_LSB", 4, WHL_SPD_FL=0, WHL_SPD_RR=0)
+          self.assertTrue(self.safety.get_controls_allowed())
+          self.assertFalse(self.steer())
+
+          self.buttons(main=1)
+          self.assertFalse(self.safety.get_controls_allowed())
+          self.assertFalse(self.steer())
+
+  def test_limiter_switch_does_not_arm_mads_from_off(self):
+    self.brake()
+    self.stock_acc()
+    self.mode(False)
+    self.buttons(limiter=1)
+    self.buttons()
+    self.mode(True)
+    self.assertFalse(self.safety.get_controls_allowed())
 
   def test_unexplained_scc_main_loss_ends_lateral(self):
     self.enable_mads()

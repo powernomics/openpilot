@@ -20,6 +20,7 @@ STOCK_LEAD_TIMEOUT_NS = 100_000_000
 ENABLE_BUTTONS = (Buttons.RES_ACCEL, Buttons.SET_DECEL, Buttons.CANCEL)
 BUTTONS_DICT = {Buttons.RES_ACCEL: ButtonType.accelCruise, Buttons.SET_DECEL: ButtonType.decelCruise,
                 Buttons.GAP_DIST: ButtonType.gapAdjustCruise, Buttons.CANCEL: ButtonType.cancel}
+MAIN_BUTTONS_DICT = {1: ButtonType.mainCruise, 2: ButtonType.speedLimiter}
 
 
 class CarState(CarStateBase):
@@ -29,6 +30,7 @@ class CarState(CarStateBase):
 
     self.cruise_buttons: deque = deque([Buttons.NONE] * PREV_BUTTON_SAMPLES, maxlen=PREV_BUTTON_SAMPLES)
     self.main_buttons: deque = deque([Buttons.NONE] * PREV_BUTTON_SAMPLES, maxlen=PREV_BUTTON_SAMPLES)
+    self.stinger_main_button = 0
     self.lda_button = 0
 
     self.gear_msg_canfd = "ACCELERATOR" if CP.flags & HyundaiFlags.EV else \
@@ -216,14 +218,21 @@ class CarState(CarStateBase):
     self.cruise_buttons.extend(cp.vl_all["CLU11"]["CF_Clu_CruiseSwState"])
     main_samples = cp.vl_all["CLU11"]["CF_Clu_CruiseSwMain"]
     self.main_buttons.extend(main_samples)
-    main_button_types = {1: ButtonType.mainCruise}
     if stinger_mads:
+      stock_switch = not self.CP.openpilotLongitudinalControl or self.CP.flags & HyundaiFlags.CAMERA_SCC
+      limiter_samples = cp.vl_all["CLU11"]["CF_Clu_SldMainSW"] if stock_switch else [0] * len(main_samples)
       main_events = []
-      for main_sample in main_samples:
-        main_events.extend(create_button_events(main_sample, prev_main_buttons, main_button_types))
-        prev_main_buttons = main_sample
+      for cruise_pressed, limiter_pressed in zip(main_samples, limiter_samples, strict=True):
+        button = self.stinger_main_button
+        if not (cruise_pressed or limiter_pressed):
+          button = 0
+        elif not button:
+          # Treat both bits as one held switch and retain its initial button type.
+          button = 1 if cruise_pressed else 2
+        main_events.extend(create_button_events(button, self.stinger_main_button, MAIN_BUTTONS_DICT))
+        self.stinger_main_button = button
     else:
-      main_events = create_button_events(self.main_buttons[-1], prev_main_buttons, main_button_types)
+      main_events = create_button_events(self.main_buttons[-1], prev_main_buttons, MAIN_BUTTONS_DICT)
     if self.CP.flags & HyundaiFlags.HAS_LDA_BUTTON:
       self.lda_button = cp.vl["BCM_PO_11"]["LDA_BTN"]
 

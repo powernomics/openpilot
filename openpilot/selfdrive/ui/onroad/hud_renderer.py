@@ -21,7 +21,6 @@ REDLINE_DIGIT_WIDTH = 208
 REDLINE_DIGIT_HEIGHT = 174
 REDLINE_DIGIT_ADVANCE = 193
 REDLINE_SPEED_TOP = 87
-REDLINE_TEMPERATURE_HEIGHT = 64
 
 
 @dataclass(frozen=True)
@@ -191,15 +190,18 @@ class HudRenderer(Widget):
     if self.brake_active and not self.redline_hud:
       self._draw_brake_indicator(rect)
 
-  def _hud_text(self, text: str, x: float, y: float, size: int, color=rl.WHITE, align="left", max_width: float | None = None):
-    text_width = measure_text_cached(self._font_semi_bold, text, size).x
-    if max_width is not None and text_width > max_width:
-      size = max(1, int(size * max_width / text_width))
-      text_width = measure_text_cached(self._font_semi_bold, text, size).x
+  def _hud_text(self, text: str, x: float, y: float, size: int, color=rl.WHITE, align="left", max_width: float | None = None,
+                *, center_y: bool = False):
+    text_size = measure_text_cached(self._font_semi_bold, text, size)
+    if max_width is not None and text_size.x > max_width:
+      size = max(1, int(size * max_width / text_size.x))
+      text_size = measure_text_cached(self._font_semi_bold, text, size)
     if align == "right":
-      x -= text_width
+      x -= text_size.x
     elif align == "center":
-      x -= text_width / 2
+      x -= text_size.x / 2
+    if center_y:
+      y -= text_size.y / 2
     rl.draw_text_ex(self._font_semi_bold, text, rl.Vector2(x, y), size, 0, color)
 
   def _draw_redline_speed(self, rect: rl.Rectangle):
@@ -233,18 +235,26 @@ class HudRenderer(Widget):
     if self.device_temperature is None:
       return
 
-    width = 220
-    x, y = rect.x + rect.width - width - 34, rect.y + 27
-    panel = rl.Rectangle(x, y, width, REDLINE_TEMPERATURE_HEIGHT)
-    rl.draw_rectangle_rounded(panel, 0.42, 10, COLORS.REDLINE_PANEL)
-    chip = rl.Rectangle(x + 23, y + 18, 29, 28)
-    rl.draw_rectangle_rounded_lines_ex(chip, 0.2, 4, 2.5, COLORS.WHITE)
-    for offset in (7, 14, 21):
-      pin_y = chip.y + offset
-      rl.draw_line_ex(rl.Vector2(chip.x - 6, pin_y), rl.Vector2(chip.x, pin_y), 2.5, COLORS.WHITE)
-      right = chip.x + chip.width
-      rl.draw_line_ex(rl.Vector2(right, pin_y), rl.Vector2(right + 6, pin_y), 2.5, COLORS.WHITE)
-    self._hud_text(f"{self.device_temperature:.0f}°C", x + width - 16, y + 8, 40, align="right", max_width=132)
+    size, pin_length, stroke = 164, 20, 5
+    x = rect.x + rect.width - size - pin_length - 34
+    y = rect.y + 27 + pin_length
+    chip = rl.Rectangle(x, y, size, size)
+    rl.draw_rectangle_rounded(chip, 0.15, 8, COLORS.BLACK_TRANSLUCENT)
+    for pin in range(1, 7):
+      offset = size * pin / 7
+      pin_x, pin_y = x + offset, y + offset
+      for inner, outer in (
+        ((x, pin_y), (x - pin_length, pin_y)),
+        ((x + size, pin_y), (x + size + pin_length, pin_y)),
+        ((pin_x, y), (pin_x, y - pin_length)),
+        ((pin_x, y + size), (pin_x, y + size + pin_length)),
+      ):
+        end = rl.Vector2(*outer)
+        rl.draw_line_ex(rl.Vector2(*inner), end, stroke, COLORS.WHITE)
+        rl.draw_circle_v(end, stroke / 2, COLORS.WHITE)
+    rl.draw_rectangle_rounded_lines_ex(chip, 0.15, 8, stroke, COLORS.WHITE)
+    self._hud_text(f"{self.device_temperature:.0f}°C", x + size / 2, y + size / 2, 48,
+                   align="center", max_width=size - 20, center_y=True)
 
   def _draw_redline_info(self, rect: rl.Rectangle):
     # Match the circles drawn from the driver monitoring geometry.
