@@ -152,8 +152,7 @@ def get_RadarState_from_vision(lead_msg: capnp._DynamicStructReader, v_ego: floa
 
 
 def get_lead(v_ego: float, ready: bool, tracks: dict[int, Track], lead_msg: capnp._DynamicStructReader,
-             model_v_ego: float, lead_prob: float, low_speed_override: bool = True,
-             use_scc: bool = False) -> dict[str, Any]:
+             model_v_ego: float, lead_prob: float, low_speed_override: bool = True) -> dict[str, Any]:
   # Determine leads, this is where the essential logic happens
   if len(tracks) > 0 and ready and lead_prob > .5:
     track = match_vision_to_track(v_ego, lead_msg, tracks)
@@ -165,12 +164,6 @@ def get_lead(v_ego: float, ready: bool, tracks: dict[int, Track], lead_msg: capn
     lead_dict = track.get_RadarState(lead_prob)
   elif (track is None) and ready and (lead_prob > .5):
     lead_dict = get_RadarState_from_vision(lead_msg, v_ego, model_v_ego, lead_prob)
-
-  if use_scc and ready and track is None and len(tracks) == 1:
-    # Keep a closer vision lead when the SCC and vision targets do not match.
-    stock_track = next(iter(tracks.values()))
-    if not lead_dict['present'] or stock_track.dRel < lead_dict['dRel']:
-      lead_dict = stock_track.get_RadarState()
 
   if low_speed_override:
     low_speed_tracks = [c for c in tracks.values() if c.potential_low_speed_lead(v_ego)]
@@ -251,9 +244,17 @@ class RadarD:
         else:
           self.lead_prob_filters[i].update(lead_prob)
 
-      self.radar_state.leadOne = get_lead(self.v_ego, self.ready, self.tracks, leads_v3[0], model_v_ego, self.lead_prob_filters[0].x,
-                                        low_speed_override=True, use_scc=self.use_scc)
-      self.radar_state.leadTwo = get_lead(self.v_ego, self.ready, {} if self.use_scc else self.tracks, leads_v3[1],
+    if self.use_scc and self.tracks:
+      # The Stinger SCC interface reports one measured lead. Vision can confirm its identity.
+      stock_track = next(iter(self.tracks.values()))
+      lead_prob = self.lead_prob_filters[0].x
+      vision_matches = (self.ready and len(leads_v3) > 0 and lead_prob > 0.5
+                        and match_vision_to_track(self.v_ego, leads_v3[0], self.tracks) is stock_track)
+      self.radar_state.leadOne = stock_track.get_RadarState(lead_prob if vision_matches else 0.0)
+    elif len(leads_v3) > 1 and not scc_fault:
+      self.radar_state.leadOne = get_lead(self.v_ego, self.ready, self.tracks, leads_v3[0], model_v_ego,
+                                         self.lead_prob_filters[0].x)
+      self.radar_state.leadTwo = get_lead(self.v_ego, self.ready, self.tracks, leads_v3[1],
                                         model_v_ego, self.lead_prob_filters[1].x, low_speed_override=False)
 
   def publish(self, pm: messaging.PubMaster):
