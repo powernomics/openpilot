@@ -171,13 +171,9 @@ class Car:
 
   def _configure_stinger_scc(self, CP, fingerprints, settings):
     configured = configure_stinger_scc(CP, fingerprints, settings, check_routing_after_relay=True)
-    if settings.mads_enabled and CP.carFingerprint == HYUNDAI.KIA_STINGER:
-      if CP.openpilotLongitudinalControl:
-        # Rebuild CarParams and the interface using the factory longitudinal configuration.
-        return False
-      if supports_stinger_mads(CP, fingerprints):
-        CP.safetyConfigs[0].safetyParam |= HyundaiSafetyFlags.STINGER_MADS.value
-        configured = True
+    if settings.mads_enabled and (configured or not CP.openpilotLongitudinalControl) and supports_stinger_mads(CP, fingerprints):
+      CP.safetyConfigs[0].safetyParam |= HyundaiSafetyFlags.STINGER_MADS.value
+      configured = True
     if CP.carFingerprint == HYUNDAI.KIA_STINGER:
       if CP.flags & HyundaiFlags.CAMERA_SCC:
         self.stinger_scc_boot_detail = ""
