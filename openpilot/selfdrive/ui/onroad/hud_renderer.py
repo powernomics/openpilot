@@ -60,6 +60,8 @@ class Colors:
   HEADER_GRADIENT_START = rl.Color(0, 0, 0, 114)
   HEADER_GRADIENT_END = rl.BLANK
   REDLINE_PANEL = rl.Color(8, 17, 27, 140)
+  REDLINE_STATUS_DIM_BACKGROUND = rl.Color(8, 17, 27, 76)
+  REDLINE_STATUS_DIM = rl.Color(255, 255, 255, 76)
   REDLINE_BORDER = rl.Color(184, 204, 229, 82)
   REDLINE_MUTED = rl.Color(195, 206, 222, 255)
   REDLINE_SCC = rl.Color(145, 206, 255, 255)
@@ -85,6 +87,7 @@ class HudRenderer(Widget):
     self.speed: float = 0.0
     self.brake_active: bool = False
     self.hold_active = False
+    self.fan_active = False
     self.redline_hud = False
     self.device_temperature: float | None = None
     self.mads_enabled = False
@@ -99,6 +102,7 @@ class HudRenderer(Widget):
     self._brake_icon: rl.Texture = gui_app.texture(
       "images/img_brake_disc.png", UI_CONFIG.brake_icon_size, UI_CONFIG.brake_icon_size, keep_aspect_ratio=False,
     )
+    self._fan_icon: rl.Texture = gui_app.texture("icons/cooling_fan.png", 128, 128)
     self._redline_digits: rl.Texture | None = None
     self._redline_units: rl.Texture | None = None
 
@@ -108,6 +112,8 @@ class HudRenderer(Widget):
     self.redline_hud = ui_state.CP is not None and ui_state.CP.carFingerprint == HYUNDAI.KIA_STINGER
     temperature = sm["deviceState"].maxTempC
     self.device_temperature = temperature if self.redline_hud and sm.all_checks(["deviceState"]) and isfinite(temperature) else None
+    self.fan_active = (self.redline_hud and ui_state.received_since_started("peripheralState")
+                       and sm.all_checks(["peripheralState"]) and sm["peripheralState"].fanSpeedRpm > 0)
     self.mads_enabled = False
     self.hold_active = False
     self.leads = []
@@ -316,17 +322,23 @@ class HudRenderer(Widget):
     right_hand_drive = ui_state.sm["driverMonitoringState"].isRHD
     x = rect.x + (rect.width - dm_offset if right_hand_drive else dm_offset)
     step = -(BTN_SIZE + 32) if right_hand_drive else BTN_SIZE + 32
-    if self.brake_active:
-      center = rl.Vector2(x + step, y)
-      rl.draw_circle_v(center, radius, COLORS.REDLINE_PANEL)
-      icon_pos = rl.Vector2(center.x - self._brake_icon.width / 2, y - self._brake_icon.height / 2)
-      rl.draw_texture_v(self._brake_icon, icon_pos, COLORS.WHITE)
-    if self.hold_active:
-      center = rl.Vector2(x + 2 * step, y)
-      rl.draw_circle_v(center, radius, COLORS.REDLINE_PANEL)
-      rl.draw_ring(center, radius - 24, radius - 20, 0, 360, 48, COLORS.HOLD_GREEN)
-      self._hud_text("AUTO", center.x, y - 52, 40, COLORS.HOLD_GREEN, align="center")
-      self._hud_text("HOLD", center.x, y - 2, 40, COLORS.HOLD_GREEN, align="center")
+    brake_center = rl.Vector2(x + step, y)
+    hold_center = rl.Vector2(x + 2 * step, y)
+    fan_center = rl.Vector2(x + 3 * step, y)
+    for center, active in ((brake_center, self.brake_active), (hold_center, self.hold_active), (fan_center, self.fan_active)):
+      background = COLORS.REDLINE_PANEL if active else COLORS.REDLINE_STATUS_DIM_BACKGROUND
+      rl.draw_circle_v(center, radius, background)
+
+    brake_color = COLORS.WHITE if self.brake_active else COLORS.REDLINE_STATUS_DIM
+    fan_color = COLORS.REDLINE_SCC if self.fan_active else COLORS.REDLINE_STATUS_DIM
+    for icon, center, color in ((self._brake_icon, brake_center, brake_color), (self._fan_icon, fan_center, fan_color)):
+      icon_pos = rl.Vector2(center.x - icon.width / 2, center.y - icon.height / 2)
+      rl.draw_texture_v(icon, icon_pos, color)
+
+    hold_color = COLORS.HOLD_GREEN if self.hold_active else COLORS.REDLINE_STATUS_DIM
+    rl.draw_ring(hold_center, radius - 24, radius - 20, 0, 360, 48, hold_color)
+    self._hud_text("AUTO", hold_center.x, y - 52, 40, hold_color, align="center")
+    self._hud_text("HOLD", hold_center.x, y - 2, 40, hold_color, align="center")
 
   def _draw_brake_indicator(self, rect: rl.Rectangle) -> None:
     # Match the nPilot footer's brake disc position and size.
