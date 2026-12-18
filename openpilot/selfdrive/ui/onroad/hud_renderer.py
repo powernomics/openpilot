@@ -102,7 +102,8 @@ class HudRenderer(Widget):
     self._brake_icon: rl.Texture = gui_app.texture(
       "images/img_brake_disc.png", UI_CONFIG.brake_icon_size, UI_CONFIG.brake_icon_size, keep_aspect_ratio=False,
     )
-    self._fan_icon: rl.Texture = gui_app.texture("icons/cooling_fan.png", 128, 128)
+    # Account for the transparent padding so the fan rim matches the Auto Hold ring.
+    self._fan_icon: rl.Texture = gui_app.texture("icons/cooling_fan.png", 174, 174)
     self._redline_digits: rl.Texture | None = None
     self._redline_units: rl.Texture | None = None
 
