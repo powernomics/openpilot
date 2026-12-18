@@ -799,6 +799,38 @@ msgid "Following Distance Source"
 msgstr "차간거리 기준"
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "MADS with Cruise Main"
+msgstr "크루즈 버튼으로 MADS 사용"
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "On Stinger, Cruise Main starts lane centering while you control acceleration and braking. Applies next drive."
+msgstr "스팅어에서 크루즈 메인 버튼을 켜면 차로 중앙 유지가 시작됩니다. 가속과 제동은 운전자가 조작합니다. 다음 주행부터 적용됩니다."
+
+#: openpilot/selfdrive/ui/onroad/hud_renderer.py
+msgid "Relative Speed"
+msgstr "상대 속도"
+
+#: openpilot/selfdrive/ui/onroad/hud_renderer.py
+msgid "Gap Setting"
+msgstr "차간 설정"
+
+#: openpilot/selfdrive/ui/onroad/hud_renderer.py
+msgid "Speed Control"
+msgstr "가감속 제어"
+
+#: openpilot/selfdrive/ui/onroad/hud_renderer.py
+msgid "Driver"
+msgstr "운전자"
+
+#: openpilot/selfdrive/ui/onroad/hud_renderer.py
+msgid "Factory SCC"
+msgstr "순정 SCC"
+
+#: openpilot/selfdrive/ui/onroad/hud_renderer.py
+msgid "Lead Distance"
+msgstr "앞차 거리"
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
 msgid "Vision"
 msgstr "비전"
 

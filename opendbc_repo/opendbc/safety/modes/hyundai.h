@@ -57,6 +57,12 @@ static const LongitudinalLimits HYUNDAI_LONG_LIMITS = {
 #define HYUNDAI_SCC12_ADDR_CHECK(scc_bus)                                                                            \
   {.msg = {{0x421, (scc_bus), 8, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}}, \
 
+#define HYUNDAI_SCC11_ADDR_CHECK(scc_bus) \
+  {.msg = {{0x420, (scc_bus), 8, 50U, .ignore_checksum = true, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}}, \
+
+static const uint32_t STINGER_MADS_BUTTON_TIMEOUT = 750000U;
+static const uint32_t STINGER_MADS_SCC_TIMEOUT = 200000U;
+
 #define HYUNDAI_FCEV_GAS_ADDR_CHECK \
   {.msg = {{0x91,  0, 8, 100U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}}, \
 
@@ -77,6 +83,9 @@ static uint8_t hyundai_get_counter(const CANPacket_t *msg) {
   }
   if (msg->addr == 0x421U) {
     cnt = msg->data[7] & 0xFU;
+  }
+  if (msg->addr == 0x420U) {
+    cnt = msg->data[0] >> 4;
   }
   if (msg->addr == 0x4F1U) {
     cnt = (msg->data[3] >> 4) & 0xFU;
@@ -132,9 +141,71 @@ static uint32_t hyundai_compute_checksum(const CANPacket_t *msg) {
   return chksum;
 }
 
+static void stinger_mads_cancel(void) {
+  safety.stinger_mads_enable_pending = false;
+  exit_controls();
+}
+
+static bool stinger_mads_brake_fresh(void) {
+  return safety.stinger_mads_brake_seen &&
+         (safety_get_ts_elapsed(safety_ts, safety.stinger_mads_brake_ts) <= STINGER_MADS_SCC_TIMEOUT);
+}
+
+static void stinger_mads_rx(const CANPacket_t *msg, uint8_t scc_bus) {
+  if (msg_matches(msg, 0x4F1U, 0U)) {
+    const bool main_pressed = GET_BIT(msg, 3U);
+    const uint8_t button = msg->data[0] & 0x7U;
+    if (main_pressed && !safety.stinger_mads_main_pressed) {
+      const bool was_inactive = !safety.controls_allowed && !safety.acc_main_on;
+      stinger_mads_cancel();
+      safety.stinger_mads_enable_pending = was_inactive && !safety.brake_pressed;
+      safety.stinger_mads_main_ts = safety_ts;
+    }
+    safety.stinger_mads_main_pressed = main_pressed;
+    if ((button == HYUNDAI_BTN_CANCEL) || (button == HYUNDAI_BTN_SET) || (button == HYUNDAI_BTN_RESUME)) {
+      stinger_mads_cancel();
+    }
+  }
+
+  if (msg_matches(msg, 0x421U, scc_bus)) {
+    safety.stinger_mads_scc_idle = ((GET_BYTES_LE(msg, 0, 4) >> 13) & 0x3U) == 0U;
+    safety.stinger_mads_scc12_ts = safety_ts;
+    if (!safety.stinger_mads_scc_idle) {
+      stinger_mads_cancel();
+    }
+  }
+
+  if (msg_matches(msg, 0x420U, scc_bus)) {
+    // MainMode_ACC=1, SCCInfoDisplay=0 is normal adaptive cruise standby.
+    const bool main_ready = (msg->data[0] & 0xFU) == 1U;
+    safety.stinger_mads_scc11_ts = safety_ts;
+    if (!main_ready) {
+      if (safety.acc_main_on) {
+        stinger_mads_cancel();
+      }
+      exit_controls();
+    } else if (!safety.acc_main_on) {
+      if (safety.stinger_mads_enable_pending && stinger_mads_brake_fresh() &&
+          !safety.brake_pressed && safety.stinger_mads_scc_idle &&
+          (safety_get_ts_elapsed(safety_ts, safety.stinger_mads_main_ts) <= STINGER_MADS_BUTTON_TIMEOUT) &&
+          (safety_get_ts_elapsed(safety_ts, safety.stinger_mads_scc12_ts) <= STINGER_MADS_SCC_TIMEOUT)) {
+        enter_controls();
+      }
+      safety.stinger_mads_enable_pending = false;
+    } else {
+      // A steady main-on status cannot initiate engagement.
+    }
+    safety.acc_main_on = main_ready;
+  }
+  if (safety.brake_pressed) {
+    stinger_mads_cancel();
+  }
+}
+
 static void hyundai_rx_hook(const CANPacket_t *msg) {
   // SCC12 is on bus 2 for camera-based SCC cars, bus 0 on all others
-  if (!safety_setup.hyundai_longitudinal && msg_matches(msg, 0x421U, safety_setup.hyundai_camera_scc ? 2U : 0U)) {
+  const uint8_t scc_bus = safety_setup.hyundai_camera_scc ? 2U : 0U;
+  if (!safety_setup.hyundai_stinger_mads && !safety_setup.hyundai_longitudinal && msg_matches(msg, 0x421U, scc_bus)) {
     // 2 bits: 13-14
     bool cruise_engaged = ((GET_BYTES_LE(msg, 0, 4) >> 13) & 0x3U) != 0U;
     hyundai_common_cruise_state_check(cruise_engaged);
@@ -176,6 +247,13 @@ static void hyundai_rx_hook(const CANPacket_t *msg) {
 
   if (msg_matches(msg, 0x394U, 0U)) {
     safety.brake_pressed = ((msg->data[5] >> 5U) & 0x3U) == 0x2U;
+    if (safety_setup.hyundai_stinger_mads) {
+      safety.stinger_mads_brake_seen = true;
+      safety.stinger_mads_brake_ts = safety_ts;
+    }
+  }
+  if (safety_setup.hyundai_stinger_mads) {
+    stinger_mads_rx(msg, scc_bus);
   }
 }
 
@@ -185,6 +263,13 @@ static bool hyundai_tx_hook(const CANPacket_t *msg) {
   const TorqueSteeringLimits HYUNDAI_STEERING_LIMITS_ALT_2 = HYUNDAI_LIMITS(170, 2, 3);
 
   bool tx = true;
+
+  if (safety_setup.hyundai_stinger_mads && msg->addr == 0x340U &&
+      (!safety.acc_main_on || !safety.stinger_mads_scc_idle || !stinger_mads_brake_fresh() ||
+       (safety_get_ts_elapsed(safety_ts, safety.stinger_mads_scc11_ts) > STINGER_MADS_SCC_TIMEOUT) ||
+       (safety_get_ts_elapsed(safety_ts, safety.stinger_mads_scc12_ts) > STINGER_MADS_SCC_TIMEOUT))) {
+    stinger_mads_cancel();
+  }
 
   // FCA11: Block any potential actuation
   if (msg->addr == 0x38DU) {
@@ -229,6 +314,9 @@ static bool hyundai_tx_hook(const CANPacket_t *msg) {
     if (steer_torque_cmd_checks(desired_torque, steer_req, limits)) {
       tx = false;
     }
+    if (safety_setup.hyundai_stinger_mads && !safety.vehicle_moving && (desired_torque != 0 || steer_req)) {
+      tx = false;
+    }
   }
 
   // UDS: Only tester present ("\x02\x3E\x80\x00\x00\x00\x00\x00") allowed on diagnostics address
@@ -270,6 +358,31 @@ static safety_config hyundai_init(uint16_t param) {
 
   hyundai_common_init(param);
   safety_setup.hyundai_legacy = false;
+
+  const uint16_t HYUNDAI_PARAM_STINGER_MADS = 1024U;
+  if (GET_FLAG(param, HYUNDAI_PARAM_STINGER_MADS)) {
+    static const CanMsg STINGER_MADS_TX_MSGS[] = {
+      {0x340, 0, 8, .check_relay = true},  // LKAS11
+      {0x485, 0, 4, .check_relay = true},  // LFAHDA_MFC cluster status
+    };
+    static const RxCheck stinger_mads_radar_rx_checks[] = {
+      HYUNDAI_COMMON_RX_CHECKS
+      HYUNDAI_WHL_SPD_TCS_RX_CHECKS
+      HYUNDAI_SCC11_ADDR_CHECK(0)
+      HYUNDAI_SCC12_ADDR_CHECK(0)
+    };
+    static const RxCheck stinger_mads_camera_rx_checks[] = {
+      HYUNDAI_COMMON_RX_CHECKS
+      HYUNDAI_WHL_SPD_TCS_RX_CHECKS
+      HYUNDAI_SCC11_ADDR_CHECK(2)
+      HYUNDAI_SCC12_ADDR_CHECK(2)
+    };
+    // This configuration has no cruise, throttle, brake, or diagnostic TX.
+    safety_setup.hyundai_longitudinal = false;
+    safety_setup.hyundai_stinger_mads = true;
+    return safety_setup.hyundai_camera_scc ? BUILD_SAFETY_CFG(stinger_mads_camera_rx_checks, STINGER_MADS_TX_MSGS) :
+                                            BUILD_SAFETY_CFG(stinger_mads_radar_rx_checks, STINGER_MADS_TX_MSGS);
+  }
 
   safety_config ret;
   if (safety_setup.hyundai_longitudinal) {

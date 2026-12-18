@@ -6,7 +6,7 @@ from opendbc.can import CANDefine, CANParser
 from opendbc.car import Bus, create_button_events, structs
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.hyundai.hyundaicanfd import CanBus
-from opendbc.car.hyundai.values import HyundaiFlags, CAR, DBC, Buttons, CarControllerParams
+from opendbc.car.hyundai.values import HyundaiFlags, HyundaiSafetyFlags, CAR, DBC, Buttons, CarControllerParams
 from opendbc.car.interfaces import CarStateBase
 
 ButtonType = structs.CarState.ButtonEvent.Type
@@ -143,14 +143,20 @@ class CarState(CarStateBase):
       ret.cruiseState.nonAdaptive = scc11["SCCInfoDisplay"] == 2.  # Shows 'Cruise Control' on dash
       ret.cruiseState.speed = scc11["VSetDis"] * speed_conv
 
-      if (self.CP.carFingerprint == CAR.KIA_STINGER and ret.cruiseState.available
-          and acc_mode in (1, 2) and not ret.cruiseState.nonAdaptive):
+      stinger_mads = self.CP.carFingerprint == CAR.KIA_STINGER and len(self.CP.safetyConfigs) == 1 and (
+        self.CP.safetyConfigs[0].safetyParam & HyundaiSafetyFlags.STINGER_MADS)
+      if self.CP.carFingerprint == CAR.KIA_STINGER and ret.cruiseState.available and not ret.cruiseState.nonAdaptive:
         distance = scc11["ACC_ObjDist"]
         last_scc_update = min(cp_cruise.ts_nanos["SCC11"]["ACC_ObjDist"], cp_cruise.ts_nanos["SCC12"]["ACCMode"])
         now = max(cp.last_nonempty_nanos, cp_cam.last_nonempty_nanos)
         fresh_scc = last_scc_update > 0 and 0 <= now - last_scc_update <= STOCK_LEAD_TIMEOUT_NS
-        if fresh_scc and scc11["ObjValid"] and scc11["ACC_ObjStatus"] and 0 < distance < 204.7:
+        if fresh_scc and 1 <= scc11["TauGapSet"] <= 4:
+          ret.cruiseState.leadDistanceBars = int(scc11["TauGapSet"])
+        if (fresh_scc and (acc_mode in (1, 2) or (stinger_mads and acc_mode == 0))
+            and scc11["ObjValid"] and scc11["ACC_ObjStatus"] and 0 < distance < 204.7):
           ret.cruiseState.stockLeadDistance = distance
+          ret.cruiseState.stockLeadRelativeSpeed = scc11["ACC_ObjRelSpd"]
+          ret.cruiseState.stockLeadRelativeSpeedValid = True
 
     ret.brakePressed = cp.vl["TCS13"]["DriverOverride"] == 2  # 2 includes regen braking by user on HEV/EV
     # Use the ESC brake lamp for the onroad indicator, including SCC braking.
