@@ -20,6 +20,7 @@ CRUISE_DISABLED_CHAR = '–'
 REDLINE_DIGIT_WIDTH = 208
 REDLINE_DIGIT_HEIGHT = 174
 REDLINE_DIGIT_ADVANCE = 193
+REDLINE_SPEED_TOP = 87
 
 
 @dataclass(frozen=True)
@@ -206,9 +207,11 @@ class HudRenderer(Widget):
     speed = str(round(self.speed))
     center = rect.x + rect.width / 2
     start = center - ((len(speed) - 1) * REDLINE_DIGIT_ADVANCE + REDLINE_DIGIT_WIDTH) / 2
+    speed_y = rect.y + REDLINE_SPEED_TOP
+    unit_y = speed_y + REDLINE_DIGIT_HEIGHT + 12
     for index, digit in enumerate(speed):
       source = rl.Rectangle(int(digit) * REDLINE_DIGIT_WIDTH, 0, REDLINE_DIGIT_WIDTH, REDLINE_DIGIT_HEIGHT)
-      destination = rl.Rectangle(start + index * REDLINE_DIGIT_ADVANCE, rect.y + 27, REDLINE_DIGIT_WIDTH, REDLINE_DIGIT_HEIGHT)
+      destination = rl.Rectangle(start + index * REDLINE_DIGIT_ADVANCE, speed_y, REDLINE_DIGIT_WIDTH, REDLINE_DIGIT_HEIGHT)
       rl.draw_texture_pro(self._redline_digits, source, destination, rl.Vector2(0, 0), 0.0, COLORS.WHITE)
     unit = tr("km/h") if ui_state.is_metric else tr("mph")
     unit_scale = 0.7 if ui_state.is_metric else 1.0
@@ -220,10 +223,10 @@ class HudRenderer(Widget):
       source = rl.Rectangle(0 if unit == "km/h" else tile_width, 0, tile_width, tile_height)
       width = tile_width / 2 * unit_scale
       height = tile_height / 2 * unit_scale
-      destination = rl.Rectangle(center - width / 2, rect.y + 213, width, height)
+      destination = rl.Rectangle(center - width / 2, unit_y, width, height)
       rl.draw_texture_pro(self._redline_units, source, destination, rl.Vector2(0, 0), 0.0, COLORS.WHITE)
     else:
-      self._hud_text(unit, center, rect.y + 213, round(REDLINE_FONT_SIZES.speed_unit * unit_scale), align="center")
+      self._hud_text(unit, center, unit_y, round(REDLINE_FONT_SIZES.speed_unit * unit_scale), align="center")
 
   def _draw_redline_info(self, rect: rl.Rectangle):
     # Match the circles drawn from the driver monitoring geometry.
