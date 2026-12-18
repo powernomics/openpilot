@@ -318,7 +318,7 @@ static void generic_rx_checks(void) {
   safety.gas_pressed_prev = safety.gas_pressed;
   // brake and regen also exit controls while held and moving
   if (safety_setup.hyundai_stinger_mads && !safety.stinger_mads_long_enabled &&
-      (safety_setup.hyundai_longitudinal || !safety.cruise_engaged_prev)) {
+      (safety_setup.hyundai_longitudinal || safety.stinger_mads_lateral_enabled || !safety.cruise_engaged_prev)) {
     // As in sunnypilot's Remain Active mode, allow only lateral control during pedal braking.
     safety.brake_pressed_prev = safety.brake_pressed;
   } else {
@@ -523,6 +523,8 @@ static void enter_controls(void) {
 static void exit_controls(void) {
   safety.controls_allowed = false;
   safety.stinger_mads_long_enabled = false;
+  safety.stinger_mads_lateral_enabled = false;
+  safety.stinger_mads_limit = false;
 }
 
 static void pcm_cruise_check(bool cruise_engaged) {
