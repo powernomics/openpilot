@@ -43,13 +43,15 @@ class TestStingerMadsSafety(common.SafetyTestBase):
   def steer(self):
     return self._tx(self.message("LKAS11", 0, CR_Lkas_StrToqReq=1, CF_Lkas_ActToi=1))
 
-  def enable_mads(self):
-    self.receive("WHL_SPD11", 0, "WHL_SPD_AliveCounterLSB", 4, WHL_SPD_FL=32, WHL_SPD_RR=32)
+  def enable_mads(self, stock_scc=True):
+    self.receive("WHL_SPD11", 0, "WHL_SPD_AliveCounter_LSB", 4, WHL_SPD_FL=32, WHL_SPD_RR=32)
     self.brake()
-    self.mode(False)
+    if stock_scc:
+      self.mode(False)
     self.buttons(main=1)
-    self.stock_acc()
-    self.mode(True)
+    if stock_scc:
+      self.stock_acc()
+      self.mode(True)
     self.buttons()
     self.assertTrue(self.safety.get_controls_allowed())
 
@@ -58,6 +60,57 @@ class TestStingerMadsSafety(common.SafetyTestBase):
     self.assertTrue(self.steer())
     self.assertFalse(self._tx(self.message("SCC12", 0, ACCMode=1, aReqRaw=0.3, aReqValue=0.3)))
     self.assertFalse(self._tx(self.message("CLU11", self.SCC_BUS, CF_Clu_CruiseSwState=1)))
+
+  def set_longitudinal_mads(self):
+    param = self.SAFETY_PARAM | HyundaiSafetyFlags.LONG
+    self.assertEqual(self.safety.set_safety_hooks(self.SAFETY_MODEL, param), 0)
+    self.safety.init_tests()
+    self.counters.clear()
+    self.safety.set_timer(1_000_000)
+
+  def test_longitudinal_mads_main_allows_steering_but_set_allows_acceleration(self):
+    self.set_longitudinal_mads()
+    stock_scc = self.SCC_BUS == 2
+    self.enable_mads(stock_scc)
+    self.assertTrue(self.steer())
+    active_accel = self.message("SCC12", 0, ACCMode=1, aReqRaw=0.3, aReqValue=0.3)
+    neutral = {"aReqRaw": 0, "aReqValue": 0}
+    self.assertFalse(self._tx(active_accel))
+    for accel in (-0.3, 0.3):
+      self.assertFalse(self._tx(self.message("SCC12", 0, aReqRaw=accel, aReqValue=accel)))
+    self.assertFalse(self._tx(self.message("SCC12", 0, ACCMode=1, **neutral)))
+    self.assertFalse(self._tx(self.message("SCC12", 0, StopReq=1, **neutral)))
+    self.assertFalse(self._tx(self.message("SCC14", 0, ACCMode=1)))
+    self.assertTrue(self._tx(self.message("SCC12", 0, **neutral)))
+    self.assertTrue(self._tx(self.message("SCC14", 0, ACCMode=4)))
+
+    self.buttons(button=2)
+    self.assertFalse(self._tx(active_accel))
+    self.buttons()
+    self.assertTrue(self.safety.get_controls_allowed())
+    self.assertTrue(self._tx(active_accel))
+    self.buttons(button=2)
+    self.assertTrue(self._tx(active_accel))
+    self.buttons(button=4)
+    self.assertFalse(self._tx(active_accel))
+
+    self.enable_mads(stock_scc)
+    self.assertTrue(self.steer())
+    self.assertFalse(self._tx(active_accel))
+    self.brake(pressed=True)
+    self.assertFalse(self.steer())
+
+  def test_longitudinal_mads_set_while_braking_cannot_enable(self):
+    self.set_longitudinal_mads()
+    self.brake(pressed=True)
+    if self.SCC_BUS == 2:
+      self.stock_acc()
+      self.mode(True)
+    self.buttons(button=2)
+    self.buttons()
+    self.assertFalse(self.safety.get_controls_allowed())
+    self.brake()
+    self.assertFalse(self.safety.get_controls_allowed())
 
   def test_no_activation_without_main_request(self):
     self.brake()
