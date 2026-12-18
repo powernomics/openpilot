@@ -54,6 +54,12 @@ static void hyundai_common_cruise_state_check(const bool cruise_engaged) {
   safety.cruise_engaged_prev = cruise_engaged;
 }
 
+static bool hyundai_longitudinal_button_released(const uint8_t cruise_button) {
+  const bool set = (cruise_button != HYUNDAI_BTN_SET) && (safety.cruise_button_prev == HYUNDAI_BTN_SET);
+  const bool res = (cruise_button != HYUNDAI_BTN_RESUME) && (safety.cruise_button_prev == HYUNDAI_BTN_RESUME);
+  return set || res;
+}
+
 static void hyundai_common_cruise_buttons_check(const uint8_t cruise_button, const bool main_button) {
   if ((cruise_button == HYUNDAI_BTN_RESUME) || (cruise_button == HYUNDAI_BTN_SET) || (cruise_button == HYUNDAI_BTN_CANCEL) || main_button) {
     safety.hyundai_last_button_interaction = 0U;
@@ -63,9 +69,7 @@ static void hyundai_common_cruise_buttons_check(const uint8_t cruise_button, con
 
   if (safety_setup.hyundai_longitudinal) {
     // enter controls on falling edge of resume or set
-    bool set = (cruise_button != HYUNDAI_BTN_SET) && (safety.cruise_button_prev == HYUNDAI_BTN_SET);
-    bool res = (cruise_button != HYUNDAI_BTN_RESUME) && (safety.cruise_button_prev == HYUNDAI_BTN_RESUME);
-    if (set || res) {
+    if (hyundai_longitudinal_button_released(cruise_button)) {
       enter_controls();
     }
 

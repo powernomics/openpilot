@@ -151,7 +151,7 @@ class CarEvents:
       events.add(EventName.invalidLkasSetting)
     if CS.lowSpeedAlert:
       events.add(EventName.belowSteerSpeed)
-    if CS.buttonEnable and not self.stinger_mads:
+    if CS.buttonEnable and (not self.stinger_mads or self.CP.openpilotLongitudinalControl):
       events.add(EventName.buttonEnable)
 
     # Handle cancel button presses

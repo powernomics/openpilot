@@ -1,42 +1,56 @@
 import unittest
+from collections import defaultdict
 from types import SimpleNamespace
 
-from opendbc.car.hyundai.values import CAR, HyundaiSafetyFlags
-from opendbc.car.structs import CarParams, CarState
+from opendbc.car import Bus
+from opendbc.car.hyundai.carcontroller import CarController
+from opendbc.car.hyundai.values import CAR, DBC, HyundaiFlags, HyundaiSafetyFlags
+from opendbc.car.structs import CarControl, CarParams, CarState
 from openpilot.selfdrive.car.stinger_mads import ENABLE_FRAMES, StingerMads, stinger_mads_panda_allowed, uses_stinger_mads
+
+
+def stinger_params(*, longitudinal=False, camera_scc=False):
+  safety_param = HyundaiSafetyFlags.STINGER_MADS
+  if longitudinal:
+    safety_param |= HyundaiSafetyFlags.LONG
+  if camera_scc:
+    safety_param |= HyundaiSafetyFlags.CAMERA_SCC
+  return CarParams.new_message(carFingerprint=CAR.KIA_STINGER, openpilotLongitudinalControl=longitudinal,
+                               flags=HyundaiFlags.CAMERA_SCC.value if camera_scc else 0,
+                               safetyConfigs=[{"safetyModel": CarParams.SafetyModel.hyundai, "safetyParam": int(safety_param)}])
 
 
 class TestStingerMads(unittest.TestCase):
   def setUp(self):
-    self.mads = StingerMads()
+    self.mads = StingerMads(stinger_params())
     self.off = CarState.new_message(canValid=True)
     self.ready = CarState.new_message(canValid=True)
     self.ready.cruiseState.available = True
 
   @staticmethod
-  def main_pressed(state):
+  def press(state, button=CarState.ButtonEvent.Type.mainCruise):
     state = state.copy()
     ev = state.init("buttonEvents", 1)[0]
-    ev.type = CarState.ButtonEvent.Type.mainCruise
+    ev.type = button
     ev.pressed = True
     return state
 
   def test_waits_for_panda_and_requires_new_main_press(self):
-    self.assertEqual(self.mads.update(0, self.ready, self.off, False, True), (False, False))
-    self.assertEqual(self.mads.update(1, self.main_pressed(self.off), self.off, False, False), (False, False))
-    self.assertEqual(self.mads.update(2, self.ready, self.off, False, False), (False, False))
-    self.assertEqual(self.mads.update(3, self.ready, self.ready, False, True), (True, False))
-    self.assertEqual(self.mads.update(4, self.ready, self.ready, False, True), (False, False))
+    self.assertEqual(self.mads.update(0, self.ready, self.off, False, False, True), (False, False))
+    self.assertEqual(self.mads.update(1, self.press(self.off), self.off, False, False, False), (False, False))
+    self.assertEqual(self.mads.update(2, self.ready, self.off, False, False, False), (False, False))
+    self.assertEqual(self.mads.update(3, self.ready, self.ready, False, False, True), (True, False))
+    self.assertEqual(self.mads.update(4, self.ready, self.ready, False, False, True), (False, False))
 
   def test_expired_button_request_cannot_enable(self):
-    self.mads.update(0, self.main_pressed(self.off), self.off, False, False)
-    self.assertEqual(self.mads.update(ENABLE_FRAMES + 1, self.ready, self.ready, False, True), (False, False))
+    self.mads.update(0, self.press(self.off), self.off, False, False, False)
+    self.assertEqual(self.mads.update(ENABLE_FRAMES + 1, self.ready, self.ready, False, False, True), (False, False))
 
   def test_manual_accelerator_and_brake_disengagement(self):
     self.ready.gasPressed = True
-    self.assertEqual(self.mads.update(0, self.ready, self.off, True, True), (False, False))
+    self.assertEqual(self.mads.update(0, self.ready, self.off, True, True, True), (False, False))
     self.ready.brakePressed = True
-    self.assertEqual(self.mads.update(1, self.ready, self.ready, True, True), (False, True))
+    self.assertEqual(self.mads.update(1, self.ready, self.ready, True, True, True), (False, True))
 
   def test_mode_fault_or_cruise_control_disengages(self):
     for change in (
@@ -48,19 +62,51 @@ class TestStingerMads(unittest.TestCase):
         state = self.ready.copy()
         for key, value in change.items():
           setattr(state, key, value)
-        self.assertEqual(self.mads.update(0, state, self.ready, True, True), (False, True))
+        self.assertEqual(self.mads.update(0, state, self.ready, True, True, True), (False, True))
     self.ready.cruiseState.enabled = True
-    self.assertEqual(self.mads.update(0, self.ready, self.ready, True, True), (False, True))
+    self.assertEqual(self.mads.update(0, self.ready, self.ready, True, True, True), (False, True))
 
-  def test_rejects_wrong_panda_config_or_longitudinal_mode(self):
-    param = HyundaiSafetyFlags.STINGER_MADS.value
-    cp = CarParams.new_message(carFingerprint=CAR.KIA_STINGER,
-                               safetyConfigs=[{"safetyModel": CarParams.SafetyModel.hyundai, "safetyParam": param}])
+  def test_panda_config_must_match_longitudinal_setting(self):
+    cp = stinger_params(longitudinal=True)
+    param = cp.safetyConfigs[0].safetyParam
     panda = SimpleNamespace(controlsAllowed=True, safetyRxChecksInvalid=False,
                             safetyModel=cp.safetyConfigs[0].safetyModel, safetyParam=param)
     self.assertTrue(uses_stinger_mads(cp))
     self.assertTrue(stinger_mads_panda_allowed(cp, [panda]))
     panda.safetyParam = 0
     self.assertFalse(stinger_mads_panda_allowed(cp, [panda]))
-    cp.openpilotLongitudinalControl = True
+    cp.openpilotLongitudinalControl = False
     self.assertFalse(uses_stinger_mads(cp))
+
+  def test_longitudinal_main_then_normal_cruise(self):
+    for camera_scc in (False, True):
+      with self.subTest(camera_scc=camera_scc):
+        mads = StingerMads(stinger_params(longitudinal=True, camera_scc=camera_scc))
+        prior = self.off if camera_scc else self.ready
+        self.assertEqual(mads.update(0, self.press(prior), prior, False, False, False), (False, False))
+        self.assertEqual(mads.update(1, self.ready, prior, False, False, True), (True, False))
+        set_pressed = self.press(self.ready, CarState.ButtonEvent.Type.decelCruise)
+        self.assertEqual(mads.update(2, set_pressed, self.ready, True, True, True), (False, True))
+        cruising = self.ready.copy()
+        cruising.cruiseState.enabled = True
+        self.assertEqual(mads.update(3, cruising, set_pressed, True, False, True), (False, False))
+        self.assertEqual(mads.update(4, self.press(cruising), cruising, True, False, True), (False, True))
+
+  def test_controller_sends_neutral_acc_commands_while_steering_only(self):
+    cp = stinger_params(longitudinal=True, camera_scc=True)
+    state = SimpleNamespace(out=self.ready, is_metric=True, lkas11=defaultdict(float), stinger_scc_mode=None)
+    for long_active, override, expected_mode in ((False, False, 0), (True, False, 1), (False, True, 2)):
+      with self.subTest(long_active=long_active, override=override):
+        controller = CarController({Bus.pt: DBC[CAR.KIA_STINGER][Bus.pt]}, cp)
+        cc = CarControl.new_message(enabled=True, latActive=True, longActive=long_active)
+        cc.cruiseControl.override = override
+        cc.actuators.accel = 0.0 if override else 0.3
+        cc.actuators.longControlState = CarControl.Actuators.LongControlState.stopping
+        output, sends = controller.update(cc.as_reader(), state, 0)
+        scc12 = next(data for addr, data, bus in sends if addr == 0x421 and bus == 0)
+        self.assertEqual((scc12[1] >> 5) & 3, expected_mode)
+        if expected_mode == 0:
+          self.assertEqual(output.accel, 0.0)
+          self.assertEqual(scc12[1] >> 7, 0)
+          self.assertEqual(int.from_bytes(scc12[3:5], "little") & 0x7FF, 1023)
+          self.assertEqual(int.from_bytes(scc12[4:6], "little") >> 5, 1023)

@@ -63,7 +63,8 @@ class SelfdriveD:
       self.CP = CP
 
     self.car_events = CarEvents(self.CP)
-    self.stinger_mads = StingerMads() if uses_stinger_mads(self.CP) else None
+    self.stinger_mads = StingerMads(self.CP) if uses_stinger_mads(self.CP) else None
+    self.stinger_mads_active = False
 
     self.pose_calibrator = PoseCalibrator()
     self.calibrated_pose: Pose | None = None
@@ -158,6 +159,7 @@ class SelfdriveD:
     """Compute onroadEvents from carState"""
 
     self.events.clear()
+    self.stinger_mads_requested = False
 
     if self.sm['controlsState'].lateralControlState.which() == 'debugState':
       self.events.add(EventName.joystickDebug)
@@ -248,8 +250,10 @@ class SelfdriveD:
     # Add car events, ignore if CAN isn't valid
     if self.stinger_mads is not None:
       panda_allowed = self.sm.all_checks(['pandaStates']) and stinger_mads_panda_allowed(self.CP, self.sm['pandaStates'])
-      enable, disable = self.stinger_mads.update(self.sm.frame, CS, self.CS_prev, self.enabled, panda_allowed)
-      if enable:
+      self.stinger_mads_requested, disable = self.stinger_mads.update(
+        self.sm.frame, CS, self.CS_prev, self.enabled, self.stinger_mads_active, panda_allowed,
+      )
+      if self.stinger_mads_requested:
         self.events.add(EventName.buttonEnable)
       if disable:
         self.events.add(EventName.buttonCancel)
@@ -265,7 +269,8 @@ class SelfdriveD:
           self.events.add(EventName.pcmEnable)
 
       # Disable on rising edge of accelerator or brake. Also disable on brake when speed > 0
-      if (CS.gasPressed and not self.CS_prev.gasPressed and self.disengage_on_accelerator and self.stinger_mads is None) or \
+      mads_manual_accel = self.stinger_mads_active or self.stinger_mads_requested
+      if (CS.gasPressed and not self.CS_prev.gasPressed and self.disengage_on_accelerator and not mads_manual_accel) or \
         (CS.brakePressed and (not self.CS_prev.brakePressed or not CS.standstill)) or \
         (CS.regenBraking and (not self.CS_prev.regenBraking or not CS.standstill)):
         self.events.add(EventName.pedalPressed)
@@ -273,7 +278,8 @@ class SelfdriveD:
       # Audible alert when stock cruise was already on at startup, since openpilot will cancel it
       if not self.startup_cruise_checked:
         self.startup_cruise_checked = True
-        if CS.cruiseState.enabled and not self.events.contains(ET.ENABLE) and not REPLAY and self.stinger_mads is None:
+        if (CS.cruiseState.enabled and not self.events.contains(ET.ENABLE) and not REPLAY
+            and (self.stinger_mads is None or self.CP.openpilotLongitudinalControl)):
           self.events.add(EventName.startupCruiseCanceled)
 
     # Create events for temperature, disk space, and memory
@@ -554,6 +560,7 @@ class SelfdriveD:
     ss.active = self.active
     ss.state = self.state_machine.state
     ss.engageable = not self.events.contains(ET.NO_ENTRY)
+    ss.stingerMadsActive = self.stinger_mads_active
     ss.personality = self.personality
 
     ss.alertText1 = self.AM.current_alert.alert_text_1
@@ -581,7 +588,12 @@ class SelfdriveD:
     CS = self.data_sample()
     self.update_events(CS)
     if not self.CP.passive and self.initialized:
+      was_enabled = self.enabled
       self.enabled, self.active = self.state_machine.update(self.events)
+      if not self.enabled:
+        self.stinger_mads_active = False
+      elif not was_enabled:
+        self.stinger_mads_active = self.stinger_mads_requested
     self.update_alerts(CS)
 
     self.publish_selfdriveState(CS)

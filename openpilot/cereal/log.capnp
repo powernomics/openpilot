@@ -817,6 +817,7 @@ struct SelfdriveState {
   enabled @1 :Bool;
   active @2 :Bool;
   engageable @9 :Bool;  # can OP be engaged?
+  stingerMadsActive @14 :Bool;
 
   # UI alerts
   alertText1 @3 :Text;

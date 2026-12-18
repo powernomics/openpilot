@@ -1,5 +1,5 @@
 from opendbc.car import DT_CTRL, structs
-from opendbc.car.hyundai.values import CAR, HyundaiSafetyFlags
+from opendbc.car.hyundai.values import CAR, HyundaiFlags, HyundaiSafetyFlags
 
 SafetyModel = structs.CarParams.SafetyModel
 ButtonType = structs.CarState.ButtonEvent.Type
@@ -7,10 +7,12 @@ ENABLE_FRAMES = round(1.0 / DT_CTRL)
 
 
 def uses_stinger_mads(CP):
-  return (CP is not None and CP.carFingerprint == CAR.KIA_STINGER
-          and not CP.openpilotLongitudinalControl and len(CP.safetyConfigs) == 1
-          and CP.safetyConfigs[0].safetyModel == SafetyModel.hyundai
-          and bool(CP.safetyConfigs[0].safetyParam & HyundaiSafetyFlags.STINGER_MADS))
+  if CP is None or CP.carFingerprint != CAR.KIA_STINGER or len(CP.safetyConfigs) != 1:
+    return False
+  safety = CP.safetyConfigs[0]
+  return (safety.safetyModel == SafetyModel.hyundai
+          and bool(safety.safetyParam & HyundaiSafetyFlags.STINGER_MADS)
+          and bool(safety.safetyParam & HyundaiSafetyFlags.LONG) == CP.openpilotLongitudinalControl)
 
 
 def stinger_mads_ready(CS):
@@ -26,22 +28,23 @@ def stinger_mads_panda_allowed(CP, pandas):
 
 
 class StingerMads:
-  def __init__(self):
+  def __init__(self, CP):
+    self.uses_stock_main = not CP.openpilotLongitudinalControl or bool(CP.flags & HyundaiFlags.CAMERA_SCC)
     self.enable_until = -1
 
-  def update(self, frame, CS, prior_CS, enabled, panda_allowed):
+  def update(self, frame, CS, prior_CS, enabled, mads_active, panda_allowed):
     main_pressed = any(event.type == ButtonType.mainCruise and event.pressed for event in CS.buttonEvents)
     cruise_pressed = any(event.pressed and event.type in (ButtonType.cancel, ButtonType.accelCruise, ButtonType.decelCruise)
                          for event in CS.buttonEvents)
-    if not CS.canValid or CS.brakePressed or CS.brakeHoldActive or cruise_pressed or (enabled and main_pressed):
+    if not CS.canValid or CS.brakePressed or CS.brakeHoldActive or CS.buttonEnable or cruise_pressed or (enabled and main_pressed):
       self.enable_until = -1
-      return False, enabled
+      return False, mads_active or (enabled and main_pressed)
 
-    if main_pressed and not prior_CS.cruiseState.available:
+    if main_pressed and (not self.uses_stock_main or not prior_CS.cruiseState.available):
       self.enable_until = frame + ENABLE_FRAMES
 
     ready = stinger_mads_ready(CS) and panda_allowed
     if not enabled and frame <= self.enable_until and ready:
       self.enable_until = -1
       return True, False
-    return False, enabled and not ready
+    return False, mads_active and not ready
