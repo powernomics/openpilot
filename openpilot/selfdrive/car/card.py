@@ -19,12 +19,12 @@ from opendbc.car.can_definitions import CanData, CanRecvCallable, CanSendCallabl
 from opendbc.car.carlog import carlog
 from opendbc.car.fw_versions import ObdCallback
 from opendbc.car.car_helpers import get_car, interfaces
-from opendbc.car.hyundai.values import CAR as HYUNDAI, HyundaiFlags, HyundaiSafetyFlags
+from opendbc.car.hyundai.values import CAR as HYUNDAI, HyundaiFlags
 from opendbc.car.interfaces import CarInterfaceBase, RadarInterfaceBase
 from openpilot.selfdrive.pandad import can_capnp_to_list, can_list_to_can_capnp
 from openpilot.selfdrive.car.cruise import VCruiseHelper
 from openpilot.selfdrive.car.scc_following import (SCC_CAN_MESSAGES, StingerSccBusCheck, configure_stinger_scc, read_scc_settings,
-                                                scc_following_bars, stinger_firmware_matches, supports_stinger_mads, uses_scc_following)
+                                                scc_following_bars, stinger_firmware_matches, uses_scc_following)
 
 REPLAY = "REPLAY" in os.environ
 
@@ -171,13 +171,6 @@ class Car:
 
   def _configure_stinger_scc(self, CP, fingerprints, settings):
     configured = configure_stinger_scc(CP, fingerprints, settings, check_routing_after_relay=True)
-    if settings.mads_enabled and CP.carFingerprint == HYUNDAI.KIA_STINGER:
-      if CP.openpilotLongitudinalControl:
-        # Rebuild CarParams and the interface using the factory longitudinal configuration.
-        return False
-      if supports_stinger_mads(CP, fingerprints):
-        CP.safetyConfigs[0].safetyParam |= HyundaiSafetyFlags.STINGER_MADS.value
-        configured = True
     if CP.carFingerprint == HYUNDAI.KIA_STINGER:
       if CP.flags & HyundaiFlags.CAMERA_SCC:
         self.stinger_scc_boot_detail = ""

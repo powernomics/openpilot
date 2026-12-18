@@ -327,14 +327,6 @@ typedef struct {
   bool honda_fwd_brake;
 
   uint8_t hyundai_last_button_interaction;  // button messages since the user pressed an enable button
-  bool stinger_mads_main_pressed;
-  bool stinger_mads_enable_pending;
-  bool stinger_mads_scc_idle;
-  bool stinger_mads_brake_seen;
-  uint32_t stinger_mads_main_ts;
-  uint32_t stinger_mads_scc11_ts;
-  uint32_t stinger_mads_scc12_ts;
-  uint32_t stinger_mads_brake_ts;
 
   bool tesla_stock_aeb;
   // Only rising edges while controls are not allowed are considered for these systems:
@@ -373,7 +365,6 @@ typedef struct {
   bool hyundai_ev_gas_signal;
   bool hyundai_hybrid_gas_signal;
   bool hyundai_longitudinal;
-  bool hyundai_stinger_mads;
   bool hyundai_camera_scc;
   bool hyundai_canfd_lka_steer_msg;
   bool hyundai_alt_limits;

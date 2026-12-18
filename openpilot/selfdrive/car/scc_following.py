@@ -20,7 +20,6 @@ SCC_IDLE_CHECK_NS = 120_000_000
 class SccFollowingSettings:
   use_scc: bool = False
   vehicle: str = "auto"
-  mads_enabled: bool = False
 
 
 class StingerSccBusCheck:
@@ -84,7 +83,7 @@ def read_scc_settings(params: Params) -> SccFollowingSettings:
     use_scc = settings["use_scc"]
     vehicle = settings["vehicle"]
     if type(use_scc) is bool and vehicle in SCC_VEHICLES:
-      return SccFollowingSettings(use_scc, vehicle, settings.get("mads_enabled") is True)
+      return SccFollowingSettings(use_scc, vehicle)
   except (OSError, ValueError, KeyError, TypeError):
     pass
   return SccFollowingSettings()
@@ -93,7 +92,7 @@ def read_scc_settings(params: Params) -> SccFollowingSettings:
 def write_scc_settings(params: Params, settings: SccFollowingSettings) -> None:
   # Store this profile next to Params so the prebuilt release needs no new native parameter key.
   with atomic_write(str(_settings_path(params)), overwrite=True) as f:
-    json.dump({"use_scc": settings.use_scc, "vehicle": settings.vehicle, "mads_enabled": settings.mads_enabled}, f)
+    json.dump({"use_scc": settings.use_scc, "vehicle": settings.vehicle}, f)
 
 
 def stinger_firmware_matches(CP: structs.CarParamsT) -> bool:
@@ -111,15 +110,6 @@ def stinger_firmware_matches(CP: structs.CarParamsT) -> bool:
   from opendbc.car.hyundai.fingerprints import FW_VERSIONS
   firmware = build_fw_dict(CP.carFw, filter_brand="hyundai")
   return match_fw_to_car_fuzzy(firmware, CP.carVin, FW_VERSIONS) == {CAR.KIA_STINGER}
-
-
-def supports_stinger_mads(CP, fingerprints):
-  if not stinger_firmware_matches(CP) or CP.dashcamOnly or len(CP.safetyConfigs) != 1:
-    return False
-  if CP.safetyConfigs[0].safetyModel != structs.CarParams.SafetyModel.hyundai:
-    return False
-  bus = 2 if CP.flags & HyundaiFlags.CAMERA_SCC else 0
-  return all(fingerprints.get(bus, {}).get(address) == 8 for address in (0x420, 0x421))
 
 
 def configure_stinger_scc(CP: structs.CarParamsT, fingerprints: dict[int, dict[int, int]], settings: SccFollowingSettings,

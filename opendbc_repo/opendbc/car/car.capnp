@@ -247,8 +247,6 @@ struct CarState {
     nonAdaptive @5 :Bool;
     leadDistanceBars @7 :UInt8;  # Factory following gap, 1-4. Zero when unavailable.
     stockLeadDistance @8 :Float32;  # Factory SCC lead distance in meters for display. Zero when unavailable.
-    stockLeadRelativeSpeed @9 :Float32;  # Factory SCC lead relative speed in m/s.
-    stockLeadRelativeSpeedValid @10 :Bool;
 
     deprecated :group {
       speedOffset @3 :Float32;
