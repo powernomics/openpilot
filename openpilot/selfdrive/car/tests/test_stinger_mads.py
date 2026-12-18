@@ -96,6 +96,13 @@ class TestStingerMads(unittest.TestCase):
     self.ready.brakePressed = True
     self.assertEqual(self.mads.update(1, self.ready, self.ready, True, True, True), (False, False))
 
+  def test_stock_set_and_resume_do_not_cancel_steering_before_cruise_engages(self):
+    for button in (CarState.ButtonEvent.Type.accelCruise, CarState.ButtonEvent.Type.decelCruise):
+      with self.subTest(button=button):
+        self.assertEqual(self.mads.update(0, self.press(self.ready, button), self.ready, True, True, True), (False, False))
+    cancel = self.press(self.ready, CarState.ButtonEvent.Type.cancel)
+    self.assertEqual(self.mads.update(1, cancel, self.ready, True, True, True), (False, True))
+
   def test_engage_while_brake_is_held_in_drive(self):
     for longitudinal, camera_scc in ((False, False), (True, True), (True, False)):
       with self.subTest(longitudinal=longitudinal, camera_scc=camera_scc):

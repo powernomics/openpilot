@@ -313,15 +313,41 @@ class TestStingerMadsSafety(common.SafetyTestBase):
     self.mode(True, display=2)
     self.assertTrue(self.steer())
 
-  def test_main_off_cancel_and_oem_acc_end_lateral(self):
-    for disengage in (lambda: self.mode(False), lambda: self.buttons(button=4),
-                     lambda: self.stock_acc(active=True)):
+  def test_main_off_and_cancel_end_lateral(self):
+    for disengage in (lambda: self.mode(False), lambda: self.buttons(button=4)):
       with self.subTest(disengage=disengage):
         self.setUp()
         self.enable_mads()
         disengage()
         self.assertFalse(self.safety.get_controls_allowed())
         self.assertFalse(self.steer())
+
+  def test_stock_acc_engages_after_set_and_disengages_on_cancel(self):
+    self.receive("WHL_SPD11", 0, "WHL_SPD_AliveCounter_LSB", 4, WHL_SPD_FL=32, WHL_SPD_RR=32)
+    self.brake()
+    self.mode(True)
+    self.stock_acc(active=True)
+    self.assertFalse(self.safety.get_controls_allowed())
+    self.stock_acc()
+
+    self.buttons(button=2)
+    self.stock_acc(active=True)
+    self.assertTrue(self.steer())
+    self.assertFalse(self._tx(self.message("SCC12", 0, ACCMode=1, aReqRaw=0.3, aReqValue=0.3)))
+
+    self.buttons(button=4)
+    self.stock_acc()
+    self.stock_acc(active=True)
+    self.assertFalse(self.steer())
+
+  def test_mads_hands_off_to_stock_acc(self):
+    self.enable_mads()
+    self.buttons(button=2)
+    self.assertTrue(self.steer())
+    self.stock_acc(active=True)
+    self.assertTrue(self.steer())
+    self.stock_acc()
+    self.assertFalse(self.steer())
 
   def test_brake_release_does_not_resume_canceled_lateral(self):
     self.enable_mads()
@@ -365,6 +391,13 @@ class TestStingerMadsSafety(common.SafetyTestBase):
 class TestStingerMadsCameraSccSafety(TestStingerMadsSafety):
   SAFETY_PARAM = HyundaiSafetyFlags.STINGER_MADS | HyundaiSafetyFlags.CAMERA_SCC
   SCC_BUS = 2
+
+  def test_oem_acc_still_cancels_mads_in_longitudinal_configuration(self):
+    self.set_longitudinal_mads()
+    self.enable_mads()
+    self.stock_acc(active=True)
+    self.assertFalse(self.safety.get_controls_allowed())
+    self.assertFalse(self.steer())
 
   def test_nonadaptive_standby_blocks_longitudinal_after_set_or_resume(self):
     for button in (1, 2):

@@ -141,7 +141,7 @@ class SelfdriveD:
     # Determine startup event
     official_startup = build_metadata.openpilot.comma_remote and build_metadata.tested_channel
     stinger_startup = (build_metadata.openpilot.git_normalized_origin == "github.com/powernomics/openpilot" and
-                       build_metadata.channel == "stinger-scc-test")
+                       build_metadata.channel == "stinger-scc-dev")
     self.startup_event = EventName.startup if official_startup or stinger_startup else EventName.startupMaster
     if HARDWARE.get_device_type() == 'mici':
       self.startup_event = None
@@ -253,6 +253,9 @@ class SelfdriveD:
     # Add car events, ignore if CAN isn't valid
     if self.stinger_mads is not None:
       panda_allowed = self.sm.all_checks(['pandaStates']) and stinger_mads_panda_allowed(self.CP, self.sm['pandaStates'])
+      if (self.stinger_mads_active and self.CP.pcmCruise and panda_allowed and CS.canValid
+          and CS.cruiseState.available and CS.cruiseState.enabled):
+        self.stinger_mads_active = False
       self.stinger_mads_requested, disable = self.stinger_mads.update(
         self.sm.frame, CS, self.CS_prev, self.enabled, self.stinger_mads_active, panda_allowed,
       )
@@ -267,7 +270,7 @@ class SelfdriveD:
       # Match sunnypilot's Remain Active mode for the steering-only state.
       if mads_steering_only:
         car_events = [event for event in car_events
-                      if event.name.raw not in (EventName.preEnableStandstill, EventName.brakeHold, EventName.wrongCruiseMode)]
+                      if event.name.raw not in (EventName.preEnableStandstill, EventName.brakeHold, EventName.wrongCruiseMode, EventName.pcmDisable)]
       self.events.add_from_msg(car_events)
 
       if self.CP.notCar:

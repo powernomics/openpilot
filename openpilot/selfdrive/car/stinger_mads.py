@@ -37,6 +37,9 @@ def stinger_mads_panda_allowed(CP, pandas):
 class StingerMads:
   def __init__(self, CP):
     self.uses_stock_main = not CP.openpilotLongitudinalControl or bool(CP.flags & HyundaiFlags.CAMERA_SCC)
+    self.disengage_buttons = (ButtonType.cancel,)
+    if CP.openpilotLongitudinalControl:
+      self.disengage_buttons += (ButtonType.accelCruise, ButtonType.decelCruise)
     self.enable_until = -1
     self.stock_main_on_frame = -STOCK_MAIN_ORDER_FRAMES - 1
 
@@ -44,8 +47,7 @@ class StingerMads:
     main_pressed = any(event.type == ButtonType.mainCruise and event.pressed for event in CS.buttonEvents)
     # On stock SCC, Main can change the cruise mode while the radar keeps Main on.
     main_disables = enabled and main_pressed and (not mads_active or not self.uses_stock_main)
-    cruise_pressed = any(event.pressed and event.type in (ButtonType.cancel, ButtonType.accelCruise, ButtonType.decelCruise)
-                         for event in CS.buttonEvents)
+    cruise_pressed = any(event.pressed and event.type in self.disengage_buttons for event in CS.buttonEvents)
     if (not CS.canValid or CS.gearShifter not in DRIVABLE_GEARS or (CS.brakeHoldActive and not CS.standstill) or CS.parkingBrake
         or CS.buttonEnable or cruise_pressed or main_disables):
       self.enable_until = -1

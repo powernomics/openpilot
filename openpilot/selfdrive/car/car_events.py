@@ -6,7 +6,6 @@ from opendbc.car.interfaces import MAX_CTRL_SPEED
 from opendbc.car.toyota.values import ToyotaFlags
 
 from openpilot.selfdrive.selfdrived.events import Events
-from openpilot.selfdrive.car.stinger_mads import uses_stinger_mads
 
 ButtonType = structs.CarState.ButtonEvent.Type
 GearShifter = structs.CarState.GearShifter
@@ -17,7 +16,6 @@ NetworkLocation = structs.CarParams.NetworkLocation
 class CarEvents:
   def __init__(self, CP: structs.CarParams):
     self.CP = CP
-    self.stinger_mads = uses_stinger_mads(CP)
 
     self.steering_unpressed = 0
     self.low_speed_alert = False
@@ -100,7 +98,7 @@ class CarEvents:
 
     CI = interfaces[self.CP.carFingerprint]
     # TODO: cleanup the honda-specific logic
-    pcm_enable = self.CP.pcmCruise and self.CP.brand != 'honda' and not self.stinger_mads
+    pcm_enable = self.CP.pcmCruise and self.CP.brand != 'honda'
     # TODO: on some hyundai cars, the cancel button is also the pause/resume button,
     # so only use it for cancel when running openpilot longitudinal
     allow_button_cancel = self.CP.brand != 'hyundai'
