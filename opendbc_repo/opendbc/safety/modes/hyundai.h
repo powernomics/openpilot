@@ -161,8 +161,14 @@ static bool stinger_mads_scc_display_ready(bool steering_only) {
   return (display == 0U) || (steering_only && (display <= 3U));
 }
 
+static bool stinger_mads_stock_cruise_engaged(void) {
+  return !safety_setup.hyundai_longitudinal && safety.cruise_engaged_prev;
+}
+
 static bool stinger_mads_scc_ready(bool steering_only) {
-  return safety.acc_main_on && safety.stinger_mads_scc_idle && stinger_mads_scc_display_ready(steering_only) &&
+  const bool cruise_ready = stinger_mads_stock_cruise_engaged() ||
+                            (safety.stinger_mads_scc_idle && stinger_mads_scc_display_ready(steering_only));
+  return safety.acc_main_on && cruise_ready &&
          (safety_get_ts_elapsed(safety_ts, safety.stinger_mads_scc11_ts) <= STINGER_MADS_SCC_TIMEOUT) &&
          (safety_get_ts_elapsed(safety_ts, safety.stinger_mads_scc12_ts) <= STINGER_MADS_SCC_TIMEOUT);
 }
@@ -192,16 +198,26 @@ static void stinger_mads_rx(const CANPacket_t *msg, uint8_t scc_bus) {
       }
     }
     safety.stinger_mads_main_pressed = main_pressed;
-    if ((button == HYUNDAI_BTN_CANCEL) ||
-        (!safety.stinger_mads_long_enabled && ((button == HYUNDAI_BTN_SET) || (button == HYUNDAI_BTN_RESUME)))) {
+    if (button == HYUNDAI_BTN_CANCEL) {
+      safety.hyundai_last_button_interaction = HYUNDAI_PREV_BUTTON_SAMPLES;
+      stinger_mads_cancel();
+    } else if (safety_setup.hyundai_longitudinal && !safety.stinger_mads_long_enabled &&
+               ((button == HYUNDAI_BTN_SET) || (button == HYUNDAI_BTN_RESUME))) {
       stinger_mads_cancel();
     }
   }
 
   if (uses_scc && msg_matches(msg, 0x421U, scc_bus)) {
-    safety.stinger_mads_scc_idle = ((GET_BYTES_LE(msg, 0, 4) >> 13) & 0x3U) == 0U;
+    const bool cruise_engaged = ((GET_BYTES_LE(msg, 0, 4) >> 13) & 0x3U) != 0U;
+    safety.stinger_mads_scc_idle = !cruise_engaged;
     safety.stinger_mads_scc12_ts = safety_ts;
-    if (!safety.stinger_mads_scc_idle) {
+    if (!safety_setup.hyundai_longitudinal) {
+      if (cruise_engaged || safety.cruise_engaged_prev) {
+        // Hand off to stock cruise on engagement. Idle frames alone leave Main-button MADS armed.
+        safety.stinger_mads_enable_pending = false;
+        hyundai_common_cruise_state_check(cruise_engaged);
+      }
+    } else if (cruise_engaged) {
       stinger_mads_cancel();
     }
   }
@@ -221,7 +237,7 @@ static void stinger_mads_rx(const CANPacket_t *msg, uint8_t scc_bus) {
       if (safety_get_ts_elapsed(safety_ts, safety.stinger_mads_scc_off_ts) > STINGER_MADS_MAIN_ORDER_TIMEOUT) {
         safety.stinger_mads_scc_off_seen = false;
       }
-      if (!stinger_mads_scc_display_ready(!safety.stinger_mads_long_enabled)) {
+      if (!stinger_mads_stock_cruise_engaged() && !stinger_mads_scc_display_ready(!safety.stinger_mads_long_enabled)) {
         stinger_mads_cancel();
       }
     }
