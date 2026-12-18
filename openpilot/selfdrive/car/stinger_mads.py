@@ -45,7 +45,11 @@ class StingerMads:
     self.limit_selected = False
 
   def update(self, frame, CS, prior_CS, enabled, mads_active, panda_allowed):
-    main_presses = sum(event.type == ButtonType.mainCruise and event.pressed for event in CS.buttonEvents)
+    cruise_presses = sum(event.type == ButtonType.mainCruise and event.pressed for event in CS.buttonEvents)
+    limiter_presses = 0
+    if self.uses_stock_main:
+      limiter_presses = sum(event.type == ButtonType.speedLimiter and event.pressed for event in CS.buttonEvents)
+    main_presses = cruise_presses + limiter_presses
     if not mads_active:
       self.limit_selected = False
       self.stock_main_loss_frame = None
@@ -57,7 +61,7 @@ class StingerMads:
     cruise_pressed = any(event.pressed and event.type in self.disengage_buttons for event in CS.buttonEvents)
     longitudinal_request = CS.buttonEnable and not (mads_active and self.uses_stock_main)
     if (not CS.canValid or CS.gearShifter not in DRIVABLE_GEARS or (CS.brakeHoldActive and not CS.standstill) or CS.parkingBrake
-        or longitudinal_request or cruise_pressed or main_disables):
+        or longitudinal_request or cruise_pressed or main_disables or (limiter_presses > 0 and not mads_active)):
       self.enable_until = -1
       self.stock_main_on_frame = frame - STOCK_MAIN_ORDER_FRAMES - 1
       self.stock_main_loss_frame = None
@@ -85,7 +89,7 @@ class StingerMads:
     if CS.cruiseState.available and not prior_CS.cruiseState.available:
       self.stock_main_on_frame = frame
     stock_main_just_turned_on = frame - self.stock_main_on_frame <= STOCK_MAIN_ORDER_FRAMES
-    if not enabled and main_presses == 1 and (not self.uses_stock_main or not prior_CS.cruiseState.available or stock_main_just_turned_on):
+    if not enabled and cruise_presses == 1 and (not self.uses_stock_main or not prior_CS.cruiseState.available or stock_main_just_turned_on):
       self.enable_until = frame + ENABLE_FRAMES
 
     if not enabled and frame <= self.enable_until and ready and CS.cruiseState.available and not CS.cruiseState.enabled:
