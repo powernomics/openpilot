@@ -86,6 +86,7 @@ class HudRenderer(Widget):
     self.brake_active: bool = False
     self.hold_active = False
     self.redline_hud = False
+    self.mads_enabled = False
     self.mads_active = False
     self.leads: list[tuple[float, bool, float | None]] = []
     self.following_gap = CRUISE_DISABLED_CHAR
@@ -105,6 +106,7 @@ class HudRenderer(Widget):
     """Update HUD state based on car state and controls state."""
     sm = ui_state.sm
     self.redline_hud = ui_state.CP is not None and ui_state.CP.carFingerprint == HYUNDAI.KIA_STINGER
+    self.mads_enabled = False
     self.mads_active = False
     self.hold_active = False
     self.leads = []
@@ -141,10 +143,10 @@ class HudRenderer(Widget):
     sm = ui_state.sm
     cruise = car_state.cruiseState
     control_valid = sm.all_checks(["carControl", "selfdriveState"]) and ui_state.received_since_started("carControl")
-    self.mads_active = (uses_stinger_mads(ui_state.CP) and control_valid and sm["selfdriveState"].stingerMadsActive
-                        and sm["carControl"].latActive and not sm["carControl"].longActive
-                        and sm["selfdriveState"].active and sm.all_checks(["pandaStates"])
-                        and stinger_mads_panda_allowed(ui_state.CP, sm["pandaStates"]))
+    self.mads_enabled = (uses_stinger_mads(ui_state.CP) and control_valid and sm["selfdriveState"].stingerMadsActive
+                         and not sm["carControl"].longActive and sm["selfdriveState"].active and sm.all_checks(["pandaStates"])
+                         and stinger_mads_panda_allowed(ui_state.CP, sm["pandaStates"]))
+    self.mads_active = self.mads_enabled and sm["carControl"].latActive
 
     if control_valid and sm["carControl"].longActive:
       self.speed_control = "openpilot"
@@ -209,17 +211,19 @@ class HudRenderer(Widget):
       destination = rl.Rectangle(start + index * REDLINE_DIGIT_ADVANCE, rect.y + 27, REDLINE_DIGIT_WIDTH, REDLINE_DIGIT_HEIGHT)
       rl.draw_texture_pro(self._redline_digits, source, destination, rl.Vector2(0, 0), 0.0, COLORS.WHITE)
     unit = tr("km/h") if ui_state.is_metric else tr("mph")
+    unit_scale = 0.7 if ui_state.is_metric else 1.0
     if unit in ("km/h", "mph"):
       if self._redline_units is None:
         self._redline_units = gui_app.texture("images/redline_speed_units.png")
       tile_width = self._redline_units.width / 2
       tile_height = self._redline_units.height
       source = rl.Rectangle(0 if unit == "km/h" else tile_width, 0, tile_width, tile_height)
-      width = tile_width / 2
-      destination = rl.Rectangle(center - width / 2, rect.y + 213, width, tile_height / 2)
+      width = tile_width / 2 * unit_scale
+      height = tile_height / 2 * unit_scale
+      destination = rl.Rectangle(center - width / 2, rect.y + 213, width, height)
       rl.draw_texture_pro(self._redline_units, source, destination, rl.Vector2(0, 0), 0.0, COLORS.WHITE)
     else:
-      self._hud_text(unit, center, rect.y + 213, REDLINE_FONT_SIZES.speed_unit, align="center")
+      self._hud_text(unit, center, rect.y + 213, round(REDLINE_FONT_SIZES.speed_unit * unit_scale), align="center")
 
   def _draw_redline_info(self, rect: rl.Rectangle):
     # Match the circles drawn from the driver monitoring geometry.
@@ -271,9 +275,10 @@ class HudRenderer(Widget):
                        align="right", max_width=panel_width - 66 - source_width)
         self._hud_text(f"{distance:.1f} m", x + 25, y + 72, 69, max_width=panel_width - 50)
 
-    if self.mads_active:
+    if self.mads_enabled:
       x, y = rect.x + rect.width - 274, rect.y + 27
-      rl.draw_rectangle_rounded(rl.Rectangle(x, y, 240, 88), 0.55, 10, COLORS.MADS_RED)
+      badge_color = COLORS.MADS_RED if self.mads_active else COLORS.REDLINE_PANEL
+      rl.draw_rectangle_rounded(rl.Rectangle(x, y, 240, 88), 0.55, 10, badge_color)
       self._hud_text("MADS", x + 120, y + 9, 57, align="center")
 
   def _draw_redline_status(self, rect: rl.Rectangle):
