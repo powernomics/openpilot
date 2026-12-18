@@ -161,7 +161,7 @@ static bool stinger_mads_scc_ready(void) {
 }
 
 static void stinger_mads_rx(const CANPacket_t *msg, uint8_t scc_bus) {
-  const uint32_t STINGER_MADS_BUTTON_TIMEOUT = 750000U;
+  const uint32_t STINGER_MADS_BUTTON_TIMEOUT = 1500000U;  // Allow the SCC display transition to finish.
   const bool uses_scc = stinger_mads_uses_scc();
   if (msg_matches(msg, 0x4F1U, 0U)) {
     const bool main_pressed = GET_BIT(msg, 3U);
@@ -205,18 +205,19 @@ static void stinger_mads_rx(const CANPacket_t *msg, uint8_t scc_bus) {
         stinger_mads_cancel();
       }
       exit_controls();
-    } else if (!safety.acc_main_on) {
-      if (safety.stinger_mads_enable_pending && stinger_mads_brake_fresh() &&
-          !safety.brake_pressed && safety.stinger_mads_scc_idle &&
-          (safety_get_ts_elapsed(safety_ts, safety.stinger_mads_main_ts) <= STINGER_MADS_BUTTON_TIMEOUT) &&
-          (safety_get_ts_elapsed(safety_ts, safety.stinger_mads_scc12_ts) <= STINGER_MADS_SCC_TIMEOUT)) {
-        enter_controls();
-      }
-      safety.stinger_mads_enable_pending = false;
-    } else {
-      // A steady main-on status cannot initiate engagement.
     }
     safety.acc_main_on = main_ready;
+
+    if (safety.stinger_mads_enable_pending) {
+      if (safety_get_ts_elapsed(safety_ts, safety.stinger_mads_main_ts) > STINGER_MADS_BUTTON_TIMEOUT) {
+        safety.stinger_mads_enable_pending = false;
+      } else if (!safety.brake_pressed && stinger_mads_brake_fresh() && stinger_mads_scc_ready()) {
+        enter_controls();
+        safety.stinger_mads_enable_pending = false;
+      } else {
+        // Wait for fresh SCC11 standby and SCC12 idle messages.
+      }
+    }
   }
   if (safety.brake_pressed) {
     stinger_mads_cancel();
@@ -297,8 +298,9 @@ static bool hyundai_tx_hook(const CANPacket_t *msg) {
   bool tx = true;
 
   const bool stinger_controls_msg = (msg->addr == 0x340U) || (msg->addr == 0x421U) || (msg->addr == 0x389U);
+  // Inactive commands continue while Main is waiting for an SCC standby response.
   if (safety_setup.hyundai_stinger_mads && stinger_controls_msg &&
-      (!stinger_mads_brake_fresh() || (stinger_mads_uses_scc() && !stinger_mads_scc_ready()))) {
+      (!stinger_mads_brake_fresh() || (safety.controls_allowed && stinger_mads_uses_scc() && !stinger_mads_scc_ready()))) {
     stinger_mads_cancel();
   }
 
