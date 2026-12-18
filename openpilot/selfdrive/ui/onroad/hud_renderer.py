@@ -94,7 +94,7 @@ class HudRenderer(Widget):
     self._brake_icon: rl.Texture = gui_app.texture(
       "images/img_brake_disc.png", UI_CONFIG.brake_icon_size, UI_CONFIG.brake_icon_size, keep_aspect_ratio=False,
     )
-    self._redline_digits = gui_app.texture("images/redline_speed_digits.png")
+    self._redline_digits: rl.Texture | None = None
 
   def _update_state(self) -> None:
     """Update HUD state based on car state and controls state."""
@@ -190,13 +190,15 @@ class HudRenderer(Widget):
     rl.draw_text_ex(self._font_semi_bold, text, rl.Vector2(x, y), size, 0, color)
 
   def _draw_redline_speed(self, rect: rl.Rectangle):
+    if self._redline_digits is None:
+      self._redline_digits = gui_app.texture("images/redline_speed_digits.png")
     speed = str(round(self.speed))
     center = rect.x + rect.width / 2
     start = center - ((len(speed) - 1) * REDLINE_DIGIT_ADVANCE + REDLINE_DIGIT_WIDTH) / 2
     for index, digit in enumerate(speed):
       source = rl.Rectangle(int(digit) * REDLINE_DIGIT_WIDTH, 0, REDLINE_DIGIT_WIDTH, REDLINE_DIGIT_HEIGHT)
-      position = rl.Vector2(start + index * REDLINE_DIGIT_ADVANCE, rect.y + 27)
-      rl.draw_texture_rec(self._redline_digits, source, position, COLORS.WHITE)
+      destination = rl.Rectangle(start + index * REDLINE_DIGIT_ADVANCE, rect.y + 27, REDLINE_DIGIT_WIDTH, REDLINE_DIGIT_HEIGHT)
+      rl.draw_texture_pro(self._redline_digits, source, destination, rl.Vector2(0, 0), 0.0, COLORS.WHITE)
     self._hud_text(tr("km/h") if ui_state.is_metric else tr("mph"), center, rect.y + 214, 40,
                    COLORS.WHITE, align="center")
     rl.draw_rectangle_rounded(rl.Rectangle(center - 85, rect.y + 269, 170, 6), 1.0, 8, COLORS.MADS_RED)
