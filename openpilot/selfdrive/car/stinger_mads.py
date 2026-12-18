@@ -8,6 +8,8 @@ GearShifter = structs.CarState.GearShifter
 DRIVABLE_GEARS = (GearShifter.drive, *CarInterface.DRIVABLE_GEARS)
 # Allow time for the Panda request window and the next pandaStates message.
 ENABLE_FRAMES = round(1.7 / DT_CTRL)
+# Match the Panda's allowance for CAN and carState samples arriving out of order.
+STOCK_MAIN_ORDER_FRAMES = round(0.1 / DT_CTRL)
 
 
 def uses_stinger_mads(CP):
@@ -19,9 +21,10 @@ def uses_stinger_mads(CP):
           and bool(safety.safetyParam & HyundaiSafetyFlags.LONG) == CP.openpilotLongitudinalControl)
 
 
-def stinger_mads_ready(CS):
+def stinger_mads_ready(CS, *, allow_standstill_hold=False):
+  brake_hold_ok = not CS.brakeHoldActive or (allow_standstill_hold and CS.standstill)
   return (CS.canValid and CS.cruiseState.available and not CS.cruiseState.enabled
-          and not CS.cruiseState.nonAdaptive and CS.gearShifter in DRIVABLE_GEARS and not CS.brakeHoldActive and not CS.parkingBrake
+          and not CS.cruiseState.nonAdaptive and CS.gearShifter in DRIVABLE_GEARS and brake_hold_ok and not CS.parkingBrake
           and not CS.accFaulted and not CS.steerFaultTemporary and not CS.steerFaultPermanent)
 
 
@@ -35,20 +38,25 @@ class StingerMads:
   def __init__(self, CP):
     self.uses_stock_main = not CP.openpilotLongitudinalControl or bool(CP.flags & HyundaiFlags.CAMERA_SCC)
     self.enable_until = -1
+    self.stock_main_on_frame = -STOCK_MAIN_ORDER_FRAMES - 1
 
   def update(self, frame, CS, prior_CS, enabled, mads_active, panda_allowed):
     main_pressed = any(event.type == ButtonType.mainCruise and event.pressed for event in CS.buttonEvents)
     cruise_pressed = any(event.pressed and event.type in (ButtonType.cancel, ButtonType.accelCruise, ButtonType.decelCruise)
                          for event in CS.buttonEvents)
-    if (not CS.canValid or CS.gearShifter not in DRIVABLE_GEARS or CS.brakeHoldActive or CS.parkingBrake
+    if (not CS.canValid or CS.gearShifter not in DRIVABLE_GEARS or (CS.brakeHoldActive and not CS.standstill) or CS.parkingBrake
         or CS.buttonEnable or cruise_pressed or (enabled and main_pressed)):
       self.enable_until = -1
+      self.stock_main_on_frame = frame - STOCK_MAIN_ORDER_FRAMES - 1
       return False, mads_active or (enabled and main_pressed)
 
-    if main_pressed and (not self.uses_stock_main or not prior_CS.cruiseState.available):
+    if CS.cruiseState.available and not prior_CS.cruiseState.available:
+      self.stock_main_on_frame = frame
+    stock_main_just_turned_on = frame - self.stock_main_on_frame <= STOCK_MAIN_ORDER_FRAMES
+    if main_pressed and (not self.uses_stock_main or not prior_CS.cruiseState.available or stock_main_just_turned_on):
       self.enable_until = frame + ENABLE_FRAMES
 
-    ready = stinger_mads_ready(CS) and panda_allowed
+    ready = stinger_mads_ready(CS, allow_standstill_hold=True) and panda_allowed
     if not enabled and frame <= self.enable_until and ready:
       self.enable_until = -1
       return True, False

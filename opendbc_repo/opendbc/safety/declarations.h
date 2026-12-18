@@ -332,7 +332,10 @@ typedef struct {
   bool stinger_mads_long_enabled;
   bool stinger_mads_scc_idle;
   bool stinger_mads_brake_seen;
+  bool stinger_mads_scc_off_seen;
+  uint8_t stinger_mads_scc_display;
   uint32_t stinger_mads_main_ts;
+  uint32_t stinger_mads_scc_off_ts;
   uint32_t stinger_mads_scc11_ts;
   uint32_t stinger_mads_scc12_ts;
   uint32_t stinger_mads_brake_ts;
