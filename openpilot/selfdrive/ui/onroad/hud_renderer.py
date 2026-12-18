@@ -21,6 +21,7 @@ REDLINE_DIGIT_WIDTH = 208
 REDLINE_DIGIT_HEIGHT = 174
 REDLINE_DIGIT_ADVANCE = 193
 REDLINE_SPEED_TOP = 87
+REDLINE_TEMPERATURE_HEIGHT = 64
 
 
 @dataclass(frozen=True)
@@ -64,7 +65,6 @@ class Colors:
   REDLINE_MUTED = rl.Color(195, 206, 222, 255)
   REDLINE_SCC = rl.Color(145, 206, 255, 255)
   REDLINE_VISION = rl.Color(218, 202, 37, 255)
-  MADS_RED = rl.Color(200, 36, 57, 255)
   HOLD_GREEN = rl.Color(140, 235, 181, 255)
 
 
@@ -87,8 +87,8 @@ class HudRenderer(Widget):
     self.brake_active: bool = False
     self.hold_active = False
     self.redline_hud = False
+    self.device_temperature: float | None = None
     self.mads_enabled = False
-    self.mads_active = False
     self.leads: list[tuple[float, bool, float | None]] = []
     self.following_gap = CRUISE_DISABLED_CHAR
     self.speed_control = ""
@@ -107,8 +107,9 @@ class HudRenderer(Widget):
     """Update HUD state based on car state and controls state."""
     sm = ui_state.sm
     self.redline_hud = ui_state.CP is not None and ui_state.CP.carFingerprint == HYUNDAI.KIA_STINGER
+    temperature = sm["deviceState"].maxTempC
+    self.device_temperature = temperature if self.redline_hud and sm.all_checks(["deviceState"]) and isfinite(temperature) else None
     self.mads_enabled = False
-    self.mads_active = False
     self.hold_active = False
     self.leads = []
     self.following_gap = CRUISE_DISABLED_CHAR
@@ -145,9 +146,8 @@ class HudRenderer(Widget):
     cruise = car_state.cruiseState
     control_valid = sm.all_checks(["carControl", "selfdriveState"]) and ui_state.received_since_started("carControl")
     self.mads_enabled = (uses_stinger_mads(ui_state.CP) and control_valid and sm["selfdriveState"].stingerMadsActive
-                         and not sm["carControl"].longActive and sm["selfdriveState"].active and sm.all_checks(["pandaStates"])
+                         and not sm["carControl"].longActive and sm["selfdriveState"].enabled and sm.all_checks(["pandaStates"])
                          and stinger_mads_panda_allowed(ui_state.CP, sm["pandaStates"]))
-    self.mads_active = self.mads_enabled and sm["carControl"].latActive
 
     if control_valid and sm["carControl"].longActive:
       self.speed_control = "openpilot"
@@ -183,6 +183,7 @@ class HudRenderer(Widget):
 
     if self.redline_hud:
       self._draw_redline_speed(rect)
+      self._draw_device_temperature(rect)
       self._draw_redline_info(rect)
       self._draw_redline_status(rect)
     else:
@@ -227,6 +228,23 @@ class HudRenderer(Widget):
       rl.draw_texture_pro(self._redline_units, source, destination, rl.Vector2(0, 0), 0.0, COLORS.WHITE)
     else:
       self._hud_text(unit, center, unit_y, round(REDLINE_FONT_SIZES.speed_unit * unit_scale), align="center")
+
+  def _draw_device_temperature(self, rect: rl.Rectangle):
+    if self.device_temperature is None:
+      return
+
+    width = 220
+    x, y = rect.x + rect.width - width - 34, rect.y + 27
+    panel = rl.Rectangle(x, y, width, REDLINE_TEMPERATURE_HEIGHT)
+    rl.draw_rectangle_rounded(panel, 0.42, 10, COLORS.REDLINE_PANEL)
+    chip = rl.Rectangle(x + 23, y + 18, 29, 28)
+    rl.draw_rectangle_rounded_lines_ex(chip, 0.2, 4, 2.5, COLORS.WHITE)
+    for offset in (7, 14, 21):
+      pin_y = chip.y + offset
+      rl.draw_line_ex(rl.Vector2(chip.x - 6, pin_y), rl.Vector2(chip.x, pin_y), 2.5, COLORS.WHITE)
+      right = chip.x + chip.width
+      rl.draw_line_ex(rl.Vector2(right, pin_y), rl.Vector2(right + 6, pin_y), 2.5, COLORS.WHITE)
+    self._hud_text(f"{self.device_temperature:.0f}°C", x + width - 16, y + 8, 40, align="right", max_width=132)
 
   def _draw_redline_info(self, rect: rl.Rectangle):
     # Match the circles drawn from the driver monitoring geometry.
@@ -277,12 +295,6 @@ class HudRenderer(Widget):
         self._hud_text(label, x + panel_width - 25, y + 24, label_size, COLORS.REDLINE_MUTED,
                        align="right", max_width=panel_width - 66 - source_width)
         self._hud_text(f"{distance:.1f} m", x + 25, y + 72, 69, max_width=panel_width - 50)
-
-    if self.mads_enabled:
-      x, y = rect.x + rect.width - 274, rect.y + 27
-      badge_color = COLORS.MADS_RED if self.mads_active else COLORS.REDLINE_PANEL
-      rl.draw_rectangle_rounded(rl.Rectangle(x, y, 240, 88), 0.55, 10, badge_color)
-      self._hud_text("MADS", x + 120, y + 9, 57, align="center")
 
   def _draw_redline_status(self, rect: rl.Rectangle):
     radius = BTN_SIZE // 2
