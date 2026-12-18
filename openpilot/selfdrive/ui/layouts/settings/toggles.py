@@ -67,6 +67,13 @@ class TogglesLayout(Widget):
     )
     self._mads_toggle.set_visible(lambda: ui_state.CP is None or ui_state.CP.carFingerprint == HYUNDAI.KIA_STINGER)
     self._mads_toggle.action_item.set_enabled(ui_state.is_offroad)
+    self._rainbow_path_toggle = toggle_item(
+      lambda: tr("Rainbow Driving Path"),
+      lambda: tr("Animate rainbow colors along the driving path."),
+      ui_state.rainbow_path_enabled,
+      callback=self._set_rainbow_path,
+      icon="rainbow_path.png",
+    )
 
     # param, title, desc, icon, needs_restart
     self._toggle_defs = {
@@ -169,6 +176,7 @@ class TogglesLayout(Widget):
           self._toggles["SccVehicle"] = self._scc_vehicle
           self._toggles["SccSource"] = self._scc_source
           self._toggles["StingerMads"] = self._mads_toggle
+        self._toggles["RainbowPath"] = self._rainbow_path_toggle
 
     self._scroller = Scroller(list(self._toggles.values()), line_separator=True, spacing=0)
 
@@ -190,6 +198,7 @@ class TogglesLayout(Widget):
     ui_state.update_params()
     self._scc_settings = read_scc_settings(self._params)
     self._mads_toggle.action_item.set_state(self._scc_settings.mads_enabled)
+    self._rainbow_path_toggle.action_item.set_state(ui_state.rainbow_path_enabled)
     self._initial_cruise_speed.action_item.refresh()
     self._scc_vehicle.action_item.set_value(lambda: tr(SCC_VEHICLE_LABELS[self._scc_settings.vehicle]))
 
@@ -237,6 +246,13 @@ class TogglesLayout(Widget):
 
   def _set_mads_enabled(self, enabled: bool):
     self._save_scc_settings(replace(self._scc_settings, mads_enabled=enabled))
+
+  def _set_rainbow_path(self, enabled: bool) -> None:
+    try:
+      ui_state.set_rainbow_path_enabled(enabled)
+    except OSError:
+      self._rainbow_path_toggle.action_item.set_state(ui_state.rainbow_path_enabled)
+      gui_app.push_widget(ConfirmDialog(tr("Could not save the rainbow path setting."), tr("OK"), cancel_text=""))
 
   def _set_scc_source(self, button_index: int) -> None:
     self._save_scc_settings(replace(self._scc_settings, use_scc=button_index == 1))

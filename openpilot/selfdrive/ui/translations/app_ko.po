@@ -803,6 +803,18 @@ msgid "MADS with Cruise Main"
 msgstr "크루즈 버튼으로 MADS 사용"
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Rainbow Driving Path"
+msgstr "레인보우 주행 경로"
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Animate rainbow colors along the driving path."
+msgstr "주행 화면의 예상 경로에 흐르는 무지개 효과를 표시합니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Could not save the rainbow path setting."
+msgstr "레인보우 주행 경로 설정을 저장하지 못했습니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
 msgid "On Stinger, Cruise Main starts lane centering while you control acceleration and braking. Applies next drive."
 msgstr "스팅어에서 롱컨 설정과 관계없이 크루즈 메인 버튼으로 조향 보조를 켤 수 있습니다. 가속과 제동은 운전자가 합니다. 다음 주행부터 적용됩니다."
 
