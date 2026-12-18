@@ -4,7 +4,7 @@ import datetime
 from openpilot.common.time_helpers import system_time_valid
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app
-from openpilot.system.ui.lib.multilang import tr, trn
+from openpilot.system.ui.lib.multilang import tr, trn, tr_noop
 from openpilot.system.ui.widgets import Widget, DialogResult
 from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
 from openpilot.system.ui.widgets.list_view import button_item, text_item, ListItem
@@ -16,9 +16,9 @@ UPDATED_TIMEOUT = 10  # seconds to wait for updated to respond
 
 # Mapping updater internal states to translated display strings
 STATE_TO_DISPLAY_TEXT = {
-  "checking...": tr("checking..."),
-  "downloading...": tr("downloading..."),
-  "finalizing update...": tr("finalizing update..."),
+  "checking...": tr_noop("checking..."),
+  "downloading...": tr_noop("downloading..."),
+  "finalizing update...": tr_noop("finalizing update..."),
 }
 
 
@@ -27,7 +27,7 @@ def time_ago(date: datetime.datetime | None) -> str:
     return tr("never")
 
   if not system_time_valid():
-    return date.strftime("%a %b %d %Y")
+    return date.strftime(tr("%a %b %d %Y"))
 
   now = datetime.datetime.now(datetime.UTC)
   if date.tzinfo is None:
@@ -45,19 +45,20 @@ def time_ago(date: datetime.datetime | None) -> str:
   if diff_seconds < 604800:
     d = diff_seconds // 86400
     return trn("{} day ago", "{} days ago", d).format(d)
-  return date.strftime("%a %b %d %Y")
+  return date.strftime(tr("%a %b %d %Y"))
 
 
 class SoftwareLayout(Widget):
   def __init__(self):
     super().__init__()
 
-    self._onroad_label = ListItem(lambda: tr("Updates are only downloaded while the car is off."), action_item=None)
-    self._version_item = text_item(lambda: tr("Current Version"), ui_state.params.get("UpdaterCurrentDescription") or "")
-    self._download_btn = button_item(lambda: tr("Download"), lambda: tr("CHECK"), callback=self._on_download_update)
+    self._onroad_label = ListItem(lambda: tr("Updates are only downloaded while the car is off."), action_item=None, icon="warning.png")
+    self._version_item = text_item(lambda: tr("Current Version"), ui_state.params.get("UpdaterCurrentDescription") or "", icon="menu.png")
+    self._download_btn = button_item(lambda: tr("Download"), lambda: tr("CHECK"), callback=self._on_download_update, icon="network.png")
 
     # Install button is initially hidden
-    self._install_btn = button_item(lambda: tr("Install Update"), lambda: tr("INSTALL"), callback=self._on_install_update)
+    self._install_btn = button_item(lambda: tr("Install Update"), lambda: tr("INSTALL"), callback=self._on_install_update,
+                                    icon="circled_check.png")
     self._install_btn.set_visible(False)
 
     # Track waiting-for-updater transition to avoid brief re-enable while still idle
@@ -65,7 +66,7 @@ class SoftwareLayout(Widget):
     self._waiting_start_ts: float = 0.0
 
     # Branch switcher
-    self._branch_btn = button_item(lambda: tr("Target Branch"), lambda: tr("SELECT"), callback=self._on_select_branch)
+    self._branch_btn = button_item(lambda: tr("Target Branch"), lambda: tr("SELECT"), callback=self._on_select_branch, icon="shell.png")
     self._branch_btn.set_visible(not ui_state.params.get_bool("IsTestedBranch"))
     self._branch_btn.action_item.set_value(ui_state.params.get("UpdaterTargetBranch") or "")
     self._branch_dialog: MultiOptionDialog | None = None
@@ -76,7 +77,7 @@ class SoftwareLayout(Widget):
       self._download_btn,
       self._install_btn,
       self._branch_btn,
-      button_item(lambda: tr("Uninstall"), lambda: tr("UNINSTALL"), callback=self._on_uninstall),
+      button_item(lambda: tr("Uninstall"), lambda: tr("UNINSTALL"), callback=self._on_uninstall, icon="circled_slash.png"),
     ], line_separator=True, spacing=0)
 
   def show_event(self):
@@ -109,7 +110,7 @@ class SoftwareLayout(Widget):
       self._waiting_for_updater = False
       self._download_btn.action_item.set_enabled(False)
       # Use the mapping, with a fallback to the original state string
-      display_text = STATE_TO_DISPLAY_TEXT.get(updater_state, updater_state)
+      display_text = tr(STATE_TO_DISPLAY_TEXT.get(updater_state, updater_state))
       self._download_btn.action_item.set_value(display_text)
     else:
       if failed_count > 0:

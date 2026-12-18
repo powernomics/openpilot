@@ -41,6 +41,7 @@ class DeveloperLayout(Widget):
       initial_state=self._params.get_bool("AdbEnabled"),
       callback=self._on_enable_adb,
       enabled=ui_state.is_offroad,
+      icon="shell.png",
     )
 
     # SSH enable toggle + SSH key management
@@ -49,8 +50,10 @@ class DeveloperLayout(Widget):
       description="",
       initial_state=self._params.get_bool("SshEnabled"),
       callback=self._on_enable_ssh,
+      icon="shell.png",
     )
     self._ssh_keys = ssh_key_item(lambda: tr("SSH Keys"), description=lambda: tr(DESCRIPTIONS["ssh_key"]))
+    self._ssh_keys.set_icon("lock_closed.png")
 
     self._joystick_toggle = toggle_item(
       lambda: tr("Joystick Debug Mode"),
@@ -58,6 +61,7 @@ class DeveloperLayout(Widget):
       initial_state=self._params.get_bool("JoystickDebugMode"),
       callback=self._on_joystick_debug_mode,
       enabled=ui_state.is_offroad,
+      icon="chffr_wheel.png",
     )
 
     self._long_maneuver_toggle = toggle_item(
@@ -65,6 +69,7 @@ class DeveloperLayout(Widget):
       description="",
       initial_state=self._params.get_bool("LongitudinalManeuverMode"),
       callback=self._on_long_maneuver_mode,
+      icon="speed_limit.png",
     )
 
     self._lat_maneuver_toggle = toggle_item(
@@ -72,6 +77,7 @@ class DeveloperLayout(Widget):
       description="",
       initial_state=self._params.get_bool("LateralManeuverMode"),
       callback=self._on_lat_maneuver_mode,
+      icon="road.png",
     )
 
     self._alpha_long_toggle = toggle_item(
@@ -80,6 +86,7 @@ class DeveloperLayout(Widget):
       initial_state=self._params.get_bool("AlphaLongitudinalEnabled"),
       callback=self._on_alpha_long_enabled,
       enabled=lambda: not ui_state.engaged,
+      icon="speed_limit.png",
     )
 
     self._ui_debug_toggle = toggle_item(
@@ -87,6 +94,7 @@ class DeveloperLayout(Widget):
       description="",
       initial_state=self._params.get_bool("ShowDebugInfo"),
       callback=self._on_enable_ui_debug,
+      icon="menu.png",
     )
     self._on_enable_ui_debug(self._params.get_bool("ShowDebugInfo"))
 
