@@ -18,6 +18,7 @@ from openpilot.common.gps import get_gps_location_service
 
 from openpilot.selfdrive.car.car_events import CarEvents
 from openpilot.selfdrive.car.scc_following import uses_scc_following
+from openpilot.selfdrive.car.stinger_mads import StingerMads, stinger_mads_panda_allowed, uses_stinger_mads
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 from openpilot.selfdrive.selfdrived.events import Events, ET
 from openpilot.selfdrive.selfdrived.helpers import ExcessiveActuationCheck
@@ -62,6 +63,7 @@ class SelfdriveD:
       self.CP = CP
 
     self.car_events = CarEvents(self.CP)
+    self.stinger_mads = StingerMads() if uses_stinger_mads(self.CP) else None
 
     self.pose_calibrator = PoseCalibrator()
     self.calibrated_pose: Pose | None = None
@@ -244,6 +246,14 @@ class SelfdriveD:
         self.dm_uncertain_alerted = True
 
     # Add car events, ignore if CAN isn't valid
+    if self.stinger_mads is not None:
+      panda_allowed = self.sm.all_checks(['pandaStates']) and stinger_mads_panda_allowed(self.CP, self.sm['pandaStates'])
+      enable, disable = self.stinger_mads.update(self.sm.frame, CS, self.CS_prev, self.enabled, panda_allowed)
+      if enable:
+        self.events.add(EventName.buttonEnable)
+      if disable:
+        self.events.add(EventName.buttonCancel)
+
     if CS.canValid:
       car_events = self.car_events.update(CS, self.CS_prev, self.sm['carControl']).to_msg()
       self.events.add_from_msg(car_events)
@@ -255,7 +265,7 @@ class SelfdriveD:
           self.events.add(EventName.pcmEnable)
 
       # Disable on rising edge of accelerator or brake. Also disable on brake when speed > 0
-      if (CS.gasPressed and not self.CS_prev.gasPressed and self.disengage_on_accelerator) or \
+      if (CS.gasPressed and not self.CS_prev.gasPressed and self.disengage_on_accelerator and self.stinger_mads is None) or \
         (CS.brakePressed and (not self.CS_prev.brakePressed or not CS.standstill)) or \
         (CS.regenBraking and (not self.CS_prev.regenBraking or not CS.standstill)):
         self.events.add(EventName.pedalPressed)
@@ -263,7 +273,7 @@ class SelfdriveD:
       # Audible alert when stock cruise was already on at startup, since openpilot will cancel it
       if not self.startup_cruise_checked:
         self.startup_cruise_checked = True
-        if CS.cruiseState.enabled and not self.events.contains(ET.ENABLE) and not REPLAY:
+        if CS.cruiseState.enabled and not self.events.contains(ET.ENABLE) and not REPLAY and self.stinger_mads is None:
           self.events.add(EventName.startupCruiseCanceled)
 
     # Create events for temperature, disk space, and memory
@@ -425,7 +435,7 @@ class SelfdriveD:
     if any((self.sm.frame - self.sm.recv_frame[s])*DT_CTRL > 10. for s in self.sensor_packets):
       self.events.add(EventName.sensorDataInvalid)
 
-    if not REPLAY:
+    if not REPLAY and self.stinger_mads is None:
       # Check for mismatch between openpilot and car's PCM
       cruise_mismatch = CS.cruiseState.enabled and (not self.enabled or not self.CP.pcmCruise)
       self.cruise_mismatch_counter = self.cruise_mismatch_counter + 1 if cruise_mismatch else 0

@@ -12,6 +12,7 @@ from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.layouts.settings.initial_cruise_speed import InitialCruiseSpeedControl
 from openpilot.selfdrive.car.scc_following import SccFollowingSettings, read_scc_settings, uses_scc_following, write_scc_settings
+from opendbc.car.hyundai.values import CAR as HYUNDAI
 
 PERSONALITY_TO_INT = log.LongitudinalPersonality.schema.enumerants
 SCC_VEHICLE_LABELS = {"auto": tr_noop("Auto detect"), "stinger_2018": tr_noop("Kia Stinger 2018–20")}
@@ -56,6 +57,15 @@ class TogglesLayout(Widget):
                                    description=lambda: tr("The selected profile must match the detected vehicle."))
     self._scc_source.action_item.set_enabled(ui_state.is_offroad)
     self._scc_vehicle.action_item.set_enabled(ui_state.is_offroad)
+    self._mads_toggle = toggle_item(
+      lambda: tr("MADS with Cruise Main"),
+      lambda: tr("On Stinger, Cruise Main starts lane centering while you control acceleration and braking. Applies next drive."),
+      self._scc_settings.mads_enabled,
+      callback=self._set_mads_enabled,
+      icon="chffr_wheel.png",
+    )
+    self._mads_toggle.set_visible(lambda: ui_state.CP is None or ui_state.CP.carFingerprint == HYUNDAI.KIA_STINGER)
+    self._mads_toggle.action_item.set_enabled(ui_state.is_offroad)
 
     # param, title, desc, icon, needs_restart
     self._toggle_defs = {
@@ -157,6 +167,7 @@ class TogglesLayout(Widget):
         if not self._params.get_bool("IsReleaseBranch"):
           self._toggles["SccVehicle"] = self._scc_vehicle
           self._toggles["SccSource"] = self._scc_source
+          self._toggles["StingerMads"] = self._mads_toggle
 
     self._scroller = Scroller(list(self._toggles.values()), line_separator=True, spacing=0)
 
@@ -176,6 +187,8 @@ class TogglesLayout(Widget):
 
   def _update_toggles(self):
     ui_state.update_params()
+    self._scc_settings = read_scc_settings(self._params)
+    self._mads_toggle.action_item.set_state(self._scc_settings.mads_enabled)
     self._initial_cruise_speed.action_item.refresh()
     self._scc_vehicle.action_item.set_value(lambda: tr(SCC_VEHICLE_LABELS[self._scc_settings.vehicle]))
 
@@ -219,6 +232,10 @@ class TogglesLayout(Widget):
       except OSError:
         gui_app.push_widget(ConfirmDialog(tr("Could not save the SCC settings."), tr("OK"), cancel_text=""))
     self._scc_source.action_item.set_selected_button(int(self._scc_settings.use_scc))
+    self._mads_toggle.action_item.set_state(self._scc_settings.mads_enabled)
+
+  def _set_mads_enabled(self, enabled: bool):
+    self._save_scc_settings(replace(self._scc_settings, mads_enabled=enabled))
 
   def _set_scc_source(self, button_index: int) -> None:
     self._save_scc_settings(replace(self._scc_settings, use_scc=button_index == 1))

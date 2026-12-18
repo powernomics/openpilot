@@ -1,6 +1,12 @@
 import raylib_nb as rl
 from dataclasses import dataclass
+from math import isfinite
+from opendbc.car.hyundai.values import CAR as HYUNDAI
 from openpilot.common.constants import CV
+from openpilot.selfdrive.car.scc_following import uses_scc_following
+from openpilot.selfdrive.car.stinger_mads import stinger_mads_panda_allowed, uses_stinger_mads
+from openpilot.selfdrive.ui import UI_BORDER_SIZE
+from openpilot.selfdrive.ui.onroad.driver_state import BTN_SIZE, IMG_SIZE
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
 from openpilot.system.ui.lib.application import gui_app, FontWeight
 from openpilot.system.ui.lib.multilang import tr
@@ -11,6 +17,9 @@ from openpilot.system.ui.widgets import Widget
 SET_SPEED_NA = 255
 KM_TO_MILE = 0.621371
 CRUISE_DISABLED_CHAR = '–'
+REDLINE_DIGIT_WIDTH = 208
+REDLINE_DIGIT_HEIGHT = 174
+REDLINE_DIGIT_ADVANCE = 193
 
 
 @dataclass(frozen=True)
@@ -48,6 +57,13 @@ class Colors:
   BORDER_TRANSLUCENT = rl.Color(255, 255, 255, 75)
   HEADER_GRADIENT_START = rl.Color(0, 0, 0, 114)
   HEADER_GRADIENT_END = rl.BLANK
+  REDLINE_PANEL = rl.Color(8, 17, 27, 140)
+  REDLINE_BORDER = rl.Color(184, 204, 229, 82)
+  REDLINE_MUTED = rl.Color(195, 206, 222, 255)
+  REDLINE_SCC = rl.Color(145, 206, 255, 255)
+  REDLINE_VISION = rl.Color(218, 202, 37, 255)
+  MADS_RED = rl.Color(200, 36, 57, 255)
+  HOLD_GREEN = rl.Color(140, 235, 181, 255)
 
 
 UI_CONFIG = UIConfig()
@@ -64,6 +80,12 @@ class HudRenderer(Widget):
     self.set_speed: float = SET_SPEED_NA
     self.speed: float = 0.0
     self.brake_active: bool = False
+    self.hold_active = False
+    self.redline_hud = False
+    self.mads_active = False
+    self.leads: list[tuple[float, bool, float | None]] = []
+    self.following_gap = CRUISE_DISABLED_CHAR
+    self.speed_control = ""
     self.v_ego_cluster_seen: bool = False
 
     self._font_semi_bold: rl.Font = gui_app.font(FontWeight.SEMI_BOLD)
@@ -72,10 +94,17 @@ class HudRenderer(Widget):
     self._brake_icon: rl.Texture = gui_app.texture(
       "images/img_brake_disc.png", UI_CONFIG.brake_icon_size, UI_CONFIG.brake_icon_size, keep_aspect_ratio=False,
     )
+    self._redline_digits = gui_app.texture("images/redline_speed_digits.png")
 
   def _update_state(self) -> None:
     """Update HUD state based on car state and controls state."""
     sm = ui_state.sm
+    self.redline_hud = ui_state.CP is not None and ui_state.CP.carFingerprint == HYUNDAI.KIA_STINGER
+    self.mads_active = False
+    self.hold_active = False
+    self.leads = []
+    self.following_gap = CRUISE_DISABLED_CHAR
+    self.speed_control = ""
     if not ui_state.received_since_started("carState"):
       self.is_cruise_set = False
       self.set_speed = SET_SPEED_NA
@@ -84,10 +113,11 @@ class HudRenderer(Widget):
       return
 
     car_state = sm['carState']
-    self.brake_active = (
-      sm.alive['carState'] and sm.valid['carState']
-      and (car_state.brakePressed or car_state.deprecated.brakeLights)
-    )
+    car_valid = sm.alive['carState'] and sm.valid['carState'] and car_state.canValid
+    self.brake_active = car_valid and (car_state.brakePressed or car_state.deprecated.brakeLights)
+    self.hold_active = car_valid and car_state.brakeHoldActive
+    if self.redline_hud and car_valid:
+      self._update_redline_info(car_state)
 
     self.set_speed = car_state.vCruiseCluster
     self.is_cruise_set = 0 < self.set_speed < SET_SPEED_NA
@@ -100,7 +130,32 @@ class HudRenderer(Widget):
     self.v_ego_cluster_seen = self.v_ego_cluster_seen or v_ego_cluster != 0.0
     v_ego = v_ego_cluster if self.v_ego_cluster_seen else car_state.vEgo
     speed_conversion = CV.MS_TO_KPH if ui_state.is_metric else CV.MS_TO_MPH
-    self.speed = max(0.0, v_ego * speed_conversion)
+    self.speed = max(0.0, v_ego * speed_conversion) if isfinite(v_ego) else 0.0
+
+  def _update_redline_info(self, car_state):
+    sm = ui_state.sm
+    cruise = car_state.cruiseState
+    control_valid = sm.all_checks(["carControl", "selfdriveState"]) and ui_state.received_since_started("carControl")
+    self.mads_active = (uses_stinger_mads(ui_state.CP) and control_valid and sm["carControl"].latActive
+                        and sm["selfdriveState"].active and sm.all_checks(["pandaStates"])
+                        and stinger_mads_panda_allowed(ui_state.CP, sm["pandaStates"]))
+
+    if control_valid and sm["carControl"].longActive:
+      self.speed_control = "openpilot"
+    else:
+      self.speed_control = tr("Factory SCC") if cruise.enabled and not ui_state.has_longitudinal_control else tr("Driver")
+    if 1 <= cruise.leadDistanceBars <= 4:
+      self.following_gap = f"{cruise.leadDistanceBars}"
+
+    if uses_scc_following(ui_state.CP) and sm.all_checks(["radarState"]) and ui_state.received_since_started("radarState"):
+      radar_state = sm["radarState"]
+      for lead in (radar_state.leadOne, radar_state.leadTwo):
+        if lead.present and 0.0 < lead.dRel < float("inf"):
+          if not self.leads or abs(self.leads[0][0] - lead.dRel) > 2.0:
+            self.leads.append((lead.dRel, lead.radar, lead.vRel if isfinite(lead.vRel) else None))
+    elif not (car_state.carNotReady or car_state.accFaulted) and 0.0 < cruise.stockLeadDistance < float("inf"):
+      relative_speed = cruise.stockLeadRelativeSpeed if cruise.stockLeadRelativeSpeedValid else None
+      self.leads.append((cruise.stockLeadDistance, True, relative_speed))
 
   def _render(self, rect: rl.Rectangle) -> None:
     """Render HUD elements to the screen."""
@@ -117,9 +172,96 @@ class HudRenderer(Widget):
     if self.is_cruise_available:
       self._draw_set_speed(rect)
 
-    self._draw_current_speed(rect)
-    if self.brake_active:
+    if self.redline_hud:
+      self._draw_redline_speed(rect)
+      self._draw_redline_info(rect)
+      self._draw_redline_status(rect)
+    else:
+      self._draw_current_speed(rect)
+    if self.brake_active and not self.redline_hud:
       self._draw_brake_indicator(rect)
+
+  def _hud_text(self, text: str, x: float, y: float, size: int, color=rl.WHITE, align="left"):
+    text_width = measure_text_cached(self._font_semi_bold, text, size).x
+    if align == "right":
+      x -= text_width
+    elif align == "center":
+      x -= text_width / 2
+    rl.draw_text_ex(self._font_semi_bold, text, rl.Vector2(x, y), size, 0, color)
+
+  def _draw_redline_speed(self, rect: rl.Rectangle):
+    speed = str(round(self.speed))
+    center = rect.x + rect.width / 2
+    start = center - ((len(speed) - 1) * REDLINE_DIGIT_ADVANCE + REDLINE_DIGIT_WIDTH) / 2
+    for index, digit in enumerate(speed):
+      source = rl.Rectangle(int(digit) * REDLINE_DIGIT_WIDTH, 0, REDLINE_DIGIT_WIDTH, REDLINE_DIGIT_HEIGHT)
+      position = rl.Vector2(start + index * REDLINE_DIGIT_ADVANCE, rect.y + 27)
+      rl.draw_texture_rec(self._redline_digits, source, position, COLORS.WHITE)
+    self._hud_text(tr("km/h") if ui_state.is_metric else tr("mph"), center, rect.y + 214, 40,
+                   COLORS.WHITE, align="center")
+    rl.draw_rectangle_rounded(rl.Rectangle(center - 85, rect.y + 269, 170, 6), 1.0, 8, COLORS.MADS_RED)
+
+  def _draw_redline_info(self, rect: rl.Rectangle):
+    # Match the circles drawn from the driver monitoring geometry.
+    bottom = rect.y + rect.height - UI_BORDER_SIZE
+    if self.speed_control:
+      x, y = rect.x + rect.width - 494, bottom - 227
+      if ui_state.sm["driverMonitoringState"].isRHD:
+        y -= BTN_SIZE + 24
+      panel = rl.Rectangle(x, y, 460, 227)
+      rl.draw_rectangle_rounded(panel, 0.24, 10, COLORS.REDLINE_PANEL)
+      rl.draw_rectangle_rounded_lines_ex(panel, 0.24, 10, 2, COLORS.REDLINE_BORDER)
+      relative_speed = self.leads[0][2] if self.leads else None
+      relative_text = CRUISE_DISABLED_CHAR
+      if relative_speed is not None and isfinite(relative_speed):
+        conversion = CV.MS_TO_KPH if ui_state.is_metric else CV.MS_TO_MPH
+        relative = round(relative_speed * conversion)
+        relative_text = f"{relative:+d}" if relative else "0"
+        relative_text += " " + (tr("km/h") if ui_state.is_metric else tr("mph"))
+      rows = ((tr("Relative Speed"), relative_text), (tr("Gap Setting"), self.following_gap),
+              (tr("Speed Control"), self.speed_control))
+      for index, (title, value) in enumerate(rows):
+        row_y = y + 21 + index * 67
+        self._hud_text(title, x + 27, row_y + 5, 34, COLORS.REDLINE_MUTED)
+        self._hud_text(value, x + 433, row_y, 39, align="right")
+        if index < len(rows) - 1:
+          line_y = int(row_y + 63)
+          rl.draw_line(int(x + 27), line_y, int(x + 433), line_y, COLORS.REDLINE_BORDER)
+
+    for i, (distance, is_radar, _) in enumerate(self.leads):
+      x, y = rect.x + 34, bottom - BTN_SIZE - 184 - i * 176
+      panel = rl.Rectangle(x, y, 293, 160)
+      rl.draw_rectangle_rounded(panel, 0.34, 10, COLORS.REDLINE_PANEL)
+      rl.draw_rectangle_rounded_lines_ex(panel, 0.34, 10, 2, COLORS.REDLINE_BORDER)
+      source, color = ("SCC", COLORS.REDLINE_SCC) if is_radar else (tr("Vision"), COLORS.REDLINE_VISION)
+      self._hud_text(source, x + 25, y + 28, 32, color)
+      self._hud_text(tr("Lead Distance"), x + 270, y + 31, 28, COLORS.REDLINE_MUTED, align="right")
+      self._hud_text(f"{distance:.1f} m", x + 25, y + 73, 58)
+
+    if self.mads_active:
+      x, y = rect.x + rect.width - 274, rect.y + 27
+      rl.draw_rectangle_rounded(rl.Rectangle(x, y, 240, 88), 0.55, 10, COLORS.MADS_RED)
+      self._hud_text("MADS", x + 120, y + 17, 49, align="center")
+
+  def _draw_redline_status(self, rect: rl.Rectangle):
+    radius = BTN_SIZE // 2
+    dm_offset = UI_BORDER_SIZE + radius
+    y = rect.y + rect.height - dm_offset
+    # Driver monitoring is mirrored on right hand drive cars.
+    right_hand_drive = ui_state.sm["driverMonitoringState"].isRHD
+    x = rect.x + (rect.width - dm_offset if right_hand_drive else dm_offset)
+    step = -(BTN_SIZE + 32) if right_hand_drive else BTN_SIZE + 32
+    if self.brake_active:
+      center = rl.Vector2(x + step, y)
+      rl.draw_circle_v(center, radius, COLORS.REDLINE_PANEL)
+      icon_pos = rl.Vector2(center.x - self._brake_icon.width / 2, y - self._brake_icon.height / 2)
+      rl.draw_texture_v(self._brake_icon, icon_pos, COLORS.WHITE)
+    if self.hold_active:
+      center = rl.Vector2(x + 2 * step, y)
+      rl.draw_circle_v(center, radius, COLORS.REDLINE_PANEL)
+      rl.draw_ring(center, IMG_SIZE / 2 - 10, IMG_SIZE / 2 - 6, 0, 360, 48, COLORS.HOLD_GREEN)
+      self._hud_text("AUTO", center.x, y - 42, 35, COLORS.HOLD_GREEN, align="center")
+      self._hud_text("HOLD", center.x, y - 6, 35, COLORS.HOLD_GREEN, align="center")
 
   def _draw_brake_indicator(self, rect: rl.Rectangle) -> None:
     # Match the nPilot footer's brake disc position and size.
