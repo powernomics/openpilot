@@ -6,7 +6,7 @@ from opendbc.car import Bus
 from opendbc.car.hyundai.carcontroller import CarController
 from opendbc.car.hyundai.values import CAR, DBC, HyundaiFlags, HyundaiSafetyFlags
 from opendbc.car.structs import CarControl, CarParams, CarState
-from openpilot.selfdrive.car.stinger_mads import ENABLE_FRAMES, StingerMads, stinger_mads_panda_allowed, uses_stinger_mads
+from openpilot.selfdrive.car.stinger_mads import ENABLE_FRAMES, StingerMads, stinger_mads_panda_allowed, stinger_mads_ready, uses_stinger_mads
 
 
 def stinger_params(*, longitudinal=False, camera_scc=False):
@@ -46,6 +46,19 @@ class TestStingerMads(unittest.TestCase):
     self.mads.update(0, self.press(self.off), self.off, False, False, False)
     self.assertEqual(self.mads.update(ENABLE_FRAMES + 1, self.ready, self.ready, False, False, True), (False, False))
 
+  def test_stock_confirmation_can_arrive_just_before_the_button(self):
+    for longitudinal in (False, True):
+      with self.subTest(longitudinal=longitudinal):
+        mads = StingerMads(stinger_params(longitudinal=longitudinal, camera_scc=True))
+        self.assertEqual(mads.update(1, self.ready, self.off, False, False, False), (False, False))
+        self.assertEqual(mads.update(2, self.press(self.ready), self.ready, False, False, False), (False, False))
+        self.assertEqual(mads.update(10, self.ready, self.ready, False, False, True), (True, False))
+
+  def test_main_press_in_existing_scc_standby_is_not_an_enable_request(self):
+    self.mads.update(1, self.ready, self.off, False, False, False)
+    self.assertEqual(self.mads.update(100, self.press(self.ready), self.ready, False, False, False), (False, False))
+    self.assertEqual(self.mads.update(110, self.ready, self.ready, False, False, True), (False, False))
+
   def test_waits_for_stock_transition_and_panda_status(self):
     for longitudinal in (False, True):
       with self.subTest(longitudinal=longitudinal):
@@ -77,6 +90,20 @@ class TestStingerMads(unittest.TestCase):
     parked.gearShifter = CarState.GearShifter.park
     self.assertEqual(self.mads.update(0, self.press(parked), parked, False, False, True), (False, False))
     self.assertEqual(self.mads.update(1, self.ready, parked, False, False, True), (False, False))
+
+  def test_standstill_auto_hold_pauses_steering_without_losing_mads(self):
+    for longitudinal, camera_scc in ((False, False), (False, True), (True, True), (True, False)):
+      with self.subTest(longitudinal=longitudinal, camera_scc=camera_scc):
+        mads = StingerMads(stinger_params(longitudinal=longitudinal, camera_scc=camera_scc))
+        held = self.ready.copy()
+        held.brakeHoldActive = True
+        held.standstill = True
+        self.assertFalse(stinger_mads_ready(held))
+        mads.update(10, self.press(self.off), self.off, False, False, False)
+        self.assertEqual(mads.update(11, held, self.off, False, False, True), (True, False))
+        self.assertEqual(mads.update(511, held, held, True, True, True), (False, False))
+        self.assertEqual(mads.update(512, self.ready, held, True, True, True), (False, False))
+        self.assertEqual(mads.update(513, held, held, True, True, False), (False, True))
 
   def test_mode_fault_or_cruise_control_disengages(self):
     for change in (
