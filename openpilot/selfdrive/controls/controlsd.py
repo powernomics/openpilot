@@ -101,9 +101,11 @@ class Controls:
     standstill = abs(CS.vEgo) <= max(self.CP.minSteerSpeed, 0.3) or CS.standstill
     CC.latActive = self.sm['selfdriveState'].active and not CS.steerFaultTemporary and not CS.steerFaultPermanent and \
                    (not standstill or self.CP.steerAtStandstill)
-    if uses_stinger_mads(self.CP):
+    mads_active = self.sm['selfdriveState'].stingerMadsActive
+    if mads_active:
       CC.latActive = CC.latActive and not standstill and stinger_mads_ready(CS)
-    CC.longActive = CC.enabled and not any(e.overrideLongitudinal for e in self.sm['onroadEvents']) and self.CP.openpilotLongitudinalControl
+    CC.longActive = (CC.enabled and self.CP.openpilotLongitudinalControl and not mads_active
+                     and not any(e.overrideLongitudinal for e in self.sm['onroadEvents']))
 
     actuators = CC.actuators
     actuators.longControlState = self.LoC.long_control_state
@@ -162,8 +164,9 @@ class Controls:
       CC.orientationNED = self.calibrated_pose.orientation.xyz.tolist()
       CC.angularVelocity = self.calibrated_pose.angular_velocity.xyz.tolist()
 
-    CC.cruiseControl.override = CC.enabled and not CC.longActive and self.CP.openpilotLongitudinalControl
-    if not uses_stinger_mads(self.CP):
+    mads_active = self.sm['selfdriveState'].stingerMadsActive
+    CC.cruiseControl.override = CC.enabled and self.CP.openpilotLongitudinalControl and not CC.longActive and not mads_active
+    if not uses_stinger_mads(self.CP) or (self.CP.openpilotLongitudinalControl and not mads_active):
       CC.cruiseControl.cancel = CS.cruiseState.enabled and (not CC.enabled or not self.CP.pcmCruise)
       CC.cruiseControl.resume = CC.enabled and CS.cruiseState.standstill and not self.sm['longitudinalPlan'].shouldStop
 
