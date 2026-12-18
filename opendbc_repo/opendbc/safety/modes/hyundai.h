@@ -169,7 +169,7 @@ static void stinger_mads_rx(const CANPacket_t *msg, uint8_t scc_bus) {
     if (main_pressed && !safety.stinger_mads_main_pressed) {
       const bool was_inactive = !safety.controls_allowed && (!uses_scc || !safety.acc_main_on);
       stinger_mads_cancel();
-      if (was_inactive && !safety.brake_pressed) {
+      if (was_inactive) {
         if (uses_scc) {
           safety.stinger_mads_enable_pending = true;
           safety.stinger_mads_main_ts = safety_ts;
@@ -211,7 +211,7 @@ static void stinger_mads_rx(const CANPacket_t *msg, uint8_t scc_bus) {
     if (safety.stinger_mads_enable_pending) {
       if (safety_get_ts_elapsed(safety_ts, safety.stinger_mads_main_ts) > STINGER_MADS_BUTTON_TIMEOUT) {
         safety.stinger_mads_enable_pending = false;
-      } else if (!safety.brake_pressed && stinger_mads_brake_fresh() && stinger_mads_scc_ready()) {
+      } else if (stinger_mads_brake_fresh() && stinger_mads_scc_ready()) {
         enter_controls();
         safety.stinger_mads_enable_pending = false;
       } else {
@@ -219,7 +219,7 @@ static void stinger_mads_rx(const CANPacket_t *msg, uint8_t scc_bus) {
       }
     }
   }
-  if (safety.brake_pressed) {
+  if (safety.brake_pressed && safety.stinger_mads_long_enabled) {
     stinger_mads_cancel();
   }
 }
@@ -330,8 +330,9 @@ static bool hyundai_tx_hook(const CANPacket_t *msg) {
     if ((aeb_decel_cmd != 0U) || aeb_req || aeb_stop_req) {
       violation = true;
     }
-    // Main can permit steering only. SCC12 ACCMode and StopReq must remain inactive until SET/RES.
-    if (safety_setup.hyundai_stinger_mads && !safety.stinger_mads_long_enabled && ((msg->data[1] & 0xE0U) != 0U)) {
+    // Main can permit steering only. SCC12 must remain neutral until SET/RES.
+    if (safety_setup.hyundai_stinger_mads && !safety.stinger_mads_long_enabled &&
+        (((msg->data[1] & 0xE0U) != 0U) || (desired_accel_raw != 0) || (desired_accel_val != 0))) {
       violation = true;
     }
 
