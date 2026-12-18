@@ -214,12 +214,21 @@ class CarState(CarStateBase):
     prev_main_buttons = self.main_buttons[-1]
     prev_lda_button = self.lda_button
     self.cruise_buttons.extend(cp.vl_all["CLU11"]["CF_Clu_CruiseSwState"])
-    self.main_buttons.extend(cp.vl_all["CLU11"]["CF_Clu_CruiseSwMain"])
+    main_samples = cp.vl_all["CLU11"]["CF_Clu_CruiseSwMain"]
+    self.main_buttons.extend(main_samples)
+    main_button_types = {1: ButtonType.mainCruise}
+    if stinger_mads:
+      main_events = []
+      for main_sample in main_samples:
+        main_events.extend(create_button_events(main_sample, prev_main_buttons, main_button_types))
+        prev_main_buttons = main_sample
+    else:
+      main_events = create_button_events(self.main_buttons[-1], prev_main_buttons, main_button_types)
     if self.CP.flags & HyundaiFlags.HAS_LDA_BUTTON:
       self.lda_button = cp.vl["BCM_PO_11"]["LDA_BTN"]
 
     ret.buttonEvents = [*create_button_events(self.cruise_buttons[-1], prev_cruise_buttons, BUTTONS_DICT),
-                        *create_button_events(self.main_buttons[-1], prev_main_buttons, {1: ButtonType.mainCruise}),
+                        *main_events,
                         *create_button_events(self.lda_button, prev_lda_button, {1: ButtonType.lkas})]
 
     ret.blockPcmEnable = not self.recent_button_interaction()
