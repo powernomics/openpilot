@@ -191,7 +191,9 @@ static void stinger_mads_rx(const CANPacket_t *msg, uint8_t scc_bus) {
   const uint32_t STINGER_MADS_BUTTON_TIMEOUT = 1500000U;  // Allow the SCC display transition to finish.
   const bool uses_scc = stinger_mads_uses_scc();
   if (msg_matches(msg, 0x4F1U, 0U)) {
-    const bool main_pressed = GET_BIT(msg, 3U);
+    const bool cruise_main_pressed = GET_BIT(msg, 3U);
+    const bool limiter_main_pressed = uses_scc && GET_BIT(msg, 4U);  // CF_Clu_SldMainSW
+    const bool main_pressed = cruise_main_pressed || limiter_main_pressed;
     const uint8_t button = msg->data[0] & 0x7U;
     const bool button_seen = safety.stinger_mads_button_seen;
     const uint8_t counter = hyundai_get_counter(msg);
@@ -212,7 +214,7 @@ static void stinger_mads_rx(const CANPacket_t *msg, uint8_t scc_bus) {
                                (safety_get_ts_elapsed(safety_ts, safety.stinger_mads_scc_off_ts) <= STINGER_MADS_MAIN_ORDER_TIMEOUT);
       const bool was_inactive = !safety.controls_allowed && (!uses_scc || !safety.acc_main_on || scc_was_off);
       stinger_mads_cancel();
-      if (was_inactive) {
+      if (was_inactive && cruise_main_pressed) {
         if (uses_scc) {
           safety.stinger_mads_enable_pending = true;
           safety.stinger_mads_main_ts = safety_ts;
@@ -324,7 +326,8 @@ static void hyundai_rx_hook(const CANPacket_t *msg) {
     hyundai_common_cruise_buttons_check(cruise_button, main_button);
     if (stinger_long_request && !safety.stinger_mads_lateral_enabled) {
       safety.stinger_mads_enable_pending = false;
-      if (safety.controls_allowed && !main_button && !safety.brake_pressed && stinger_mads_brake_fresh() &&
+      const bool limiter_main_pressed = stinger_mads_uses_scc() && GET_BIT(msg, 4U);
+      if (safety.controls_allowed && !main_button && !limiter_main_pressed && !safety.brake_pressed && stinger_mads_brake_fresh() &&
           (!stinger_mads_uses_scc() || stinger_mads_scc_ready(false))) {
         safety.stinger_mads_long_enabled = true;
       } else {
