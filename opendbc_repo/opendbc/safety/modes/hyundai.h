@@ -60,7 +60,6 @@ static const LongitudinalLimits HYUNDAI_LONG_LIMITS = {
 #define HYUNDAI_SCC11_ADDR_CHECK(scc_bus) \
   {.msg = {{0x420, (scc_bus), 8, 50U, .ignore_checksum = true, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}}, \
 
-static const uint32_t STINGER_MADS_BUTTON_TIMEOUT = 750000U;
 static const uint32_t STINGER_MADS_SCC_TIMEOUT = 200000U;
 
 #define HYUNDAI_FCEV_GAS_ADDR_CHECK \
@@ -151,23 +150,45 @@ static bool stinger_mads_brake_fresh(void) {
          (safety_get_ts_elapsed(safety_ts, safety.stinger_mads_brake_ts) <= STINGER_MADS_SCC_TIMEOUT);
 }
 
+static bool stinger_mads_uses_scc(void) {
+  return !safety_setup.hyundai_longitudinal || safety_setup.hyundai_camera_scc;
+}
+
+static bool stinger_mads_scc_ready(void) {
+  return safety.acc_main_on && safety.stinger_mads_scc_idle &&
+         (safety_get_ts_elapsed(safety_ts, safety.stinger_mads_scc11_ts) <= STINGER_MADS_SCC_TIMEOUT) &&
+         (safety_get_ts_elapsed(safety_ts, safety.stinger_mads_scc12_ts) <= STINGER_MADS_SCC_TIMEOUT);
+}
+
 static void stinger_mads_rx(const CANPacket_t *msg, uint8_t scc_bus) {
+  const uint32_t STINGER_MADS_BUTTON_TIMEOUT = 750000U;
+  const bool uses_scc = stinger_mads_uses_scc();
   if (msg_matches(msg, 0x4F1U, 0U)) {
     const bool main_pressed = GET_BIT(msg, 3U);
     const uint8_t button = msg->data[0] & 0x7U;
     if (main_pressed && !safety.stinger_mads_main_pressed) {
-      const bool was_inactive = !safety.controls_allowed && !safety.acc_main_on;
+      const bool was_inactive = !safety.controls_allowed && (!uses_scc || !safety.acc_main_on);
       stinger_mads_cancel();
-      safety.stinger_mads_enable_pending = was_inactive && !safety.brake_pressed;
-      safety.stinger_mads_main_ts = safety_ts;
+      if (was_inactive && !safety.brake_pressed) {
+        if (uses_scc) {
+          safety.stinger_mads_enable_pending = true;
+          safety.stinger_mads_main_ts = safety_ts;
+        } else if (stinger_mads_brake_fresh()) {
+          // Radar-disabled longitudinal mode has no stock SCC standby message.
+          enter_controls();
+        } else {
+          // Wait for a new Main press after the brake input has been received.
+        }
+      }
     }
     safety.stinger_mads_main_pressed = main_pressed;
-    if ((button == HYUNDAI_BTN_CANCEL) || (button == HYUNDAI_BTN_SET) || (button == HYUNDAI_BTN_RESUME)) {
+    if ((button == HYUNDAI_BTN_CANCEL) ||
+        (!safety.stinger_mads_long_enabled && ((button == HYUNDAI_BTN_SET) || (button == HYUNDAI_BTN_RESUME)))) {
       stinger_mads_cancel();
     }
   }
 
-  if (msg_matches(msg, 0x421U, scc_bus)) {
+  if (uses_scc && msg_matches(msg, 0x421U, scc_bus)) {
     safety.stinger_mads_scc_idle = ((GET_BYTES_LE(msg, 0, 4) >> 13) & 0x3U) == 0U;
     safety.stinger_mads_scc12_ts = safety_ts;
     if (!safety.stinger_mads_scc_idle) {
@@ -175,7 +196,7 @@ static void stinger_mads_rx(const CANPacket_t *msg, uint8_t scc_bus) {
     }
   }
 
-  if (msg_matches(msg, 0x420U, scc_bus)) {
+  if (uses_scc && msg_matches(msg, 0x420U, scc_bus)) {
     // MainMode_ACC=1, SCCInfoDisplay=0 is normal adaptive cruise standby.
     const bool main_ready = (msg->data[0] & 0xFU) == 1U;
     safety.stinger_mads_scc11_ts = safety_ts;
@@ -221,7 +242,18 @@ static void hyundai_rx_hook(const CANPacket_t *msg) {
   if (msg_matches(msg, 0x4F1U, 0U)) {
     uint8_t cruise_button = msg->data[0] & 0x7U;
     bool main_button = GET_BIT(msg, 3U);
+    const bool stinger_long_request = safety_setup.hyundai_stinger_mads && safety_setup.hyundai_longitudinal &&
+                                      hyundai_longitudinal_button_released(cruise_button);
     hyundai_common_cruise_buttons_check(cruise_button, main_button);
+    if (stinger_long_request) {
+      safety.stinger_mads_enable_pending = false;
+      if (safety.controls_allowed && !main_button && !safety.brake_pressed && stinger_mads_brake_fresh() &&
+          (!stinger_mads_uses_scc() || stinger_mads_scc_ready())) {
+        safety.stinger_mads_long_enabled = true;
+      } else {
+        stinger_mads_cancel();
+      }
+    }
   }
 
   // gas press, different for EV, hybrid, and ICE models
@@ -264,10 +296,9 @@ static bool hyundai_tx_hook(const CANPacket_t *msg) {
 
   bool tx = true;
 
-  if (safety_setup.hyundai_stinger_mads && msg->addr == 0x340U &&
-      (!safety.acc_main_on || !safety.stinger_mads_scc_idle || !stinger_mads_brake_fresh() ||
-       (safety_get_ts_elapsed(safety_ts, safety.stinger_mads_scc11_ts) > STINGER_MADS_SCC_TIMEOUT) ||
-       (safety_get_ts_elapsed(safety_ts, safety.stinger_mads_scc12_ts) > STINGER_MADS_SCC_TIMEOUT))) {
+  const bool stinger_controls_msg = (msg->addr == 0x340U) || (msg->addr == 0x421U) || (msg->addr == 0x389U);
+  if (safety_setup.hyundai_stinger_mads && stinger_controls_msg &&
+      (!stinger_mads_brake_fresh() || (stinger_mads_uses_scc() && !stinger_mads_scc_ready()))) {
     stinger_mads_cancel();
   }
 
@@ -297,10 +328,20 @@ static bool hyundai_tx_hook(const CANPacket_t *msg) {
     if ((aeb_decel_cmd != 0U) || aeb_req || aeb_stop_req) {
       violation = true;
     }
+    // Main can permit steering only. SCC12 ACCMode and StopReq must remain inactive until SET/RES.
+    if (safety_setup.hyundai_stinger_mads && !safety.stinger_mads_long_enabled && ((msg->data[1] & 0xE0U) != 0U)) {
+      violation = true;
+    }
 
     if (violation) {
       tx = false;
     }
+  }
+
+  // SCC14 uses ACCMode=4 for the inactive commands sent by the Hyundai controller.
+  if ((msg->addr == 0x389U) && safety_setup.hyundai_stinger_mads && !safety.stinger_mads_long_enabled &&
+      ((msg->data[4] & 0x7U) != 4U)) {
+    tx = false;
   }
 
   // LKA STEER: safety check
@@ -314,7 +355,8 @@ static bool hyundai_tx_hook(const CANPacket_t *msg) {
     if (steer_torque_cmd_checks(desired_torque, steer_req, limits)) {
       tx = false;
     }
-    if (safety_setup.hyundai_stinger_mads && !safety.vehicle_moving && (desired_torque != 0 || steer_req)) {
+    if (safety_setup.hyundai_stinger_mads && !safety.stinger_mads_long_enabled && !safety.vehicle_moving &&
+        ((desired_torque != 0) || steer_req)) {
       tx = false;
     }
   }
@@ -360,7 +402,11 @@ static safety_config hyundai_init(uint16_t param) {
   safety_setup.hyundai_legacy = false;
 
   const uint16_t HYUNDAI_PARAM_STINGER_MADS = 1024U;
-  if (GET_FLAG(param, HYUNDAI_PARAM_STINGER_MADS)) {
+  safety_setup.hyundai_stinger_mads = GET_FLAG(param, HYUNDAI_PARAM_STINGER_MADS);
+
+  safety_config ret;
+  if (safety_setup.hyundai_stinger_mads && stinger_mads_uses_scc()) {
+    // Factory cruise MADS has no cruise, throttle, brake, or diagnostic TX.
     static const CanMsg STINGER_MADS_TX_MSGS[] = {
       {0x340, 0, 8, .check_relay = true},  // LKAS11
       {0x485, 0, 4, .check_relay = true},  // LFAHDA_MFC cluster status
@@ -377,15 +423,17 @@ static safety_config hyundai_init(uint16_t param) {
       HYUNDAI_SCC11_ADDR_CHECK(2)
       HYUNDAI_SCC12_ADDR_CHECK(2)
     };
-    // This configuration has no cruise, throttle, brake, or diagnostic TX.
-    safety_setup.hyundai_longitudinal = false;
-    safety_setup.hyundai_stinger_mads = true;
-    return safety_setup.hyundai_camera_scc ? BUILD_SAFETY_CFG(stinger_mads_camera_rx_checks, STINGER_MADS_TX_MSGS) :
-                                            BUILD_SAFETY_CFG(stinger_mads_radar_rx_checks, STINGER_MADS_TX_MSGS);
-  }
-
-  safety_config ret;
-  if (safety_setup.hyundai_longitudinal) {
+    if (safety_setup.hyundai_camera_scc) {
+      SET_RX_CHECKS(stinger_mads_camera_rx_checks, ret);
+    } else {
+      SET_RX_CHECKS(stinger_mads_radar_rx_checks, ret);
+    }
+    if (safety_setup.hyundai_longitudinal) {
+      SET_TX_MSGS(HYUNDAI_CAMERA_SCC_LONG_TX_MSGS, ret);
+    } else {
+      SET_TX_MSGS(STINGER_MADS_TX_MSGS, ret);
+    }
+  } else if (safety_setup.hyundai_longitudinal) {
     // Use CLU11 (buttons) to manage controls allowed instead of SCC cruise state
     static const RxCheck hyundai_long_rx_checks[] = {
       HYUNDAI_COMMON_RX_CHECKS
