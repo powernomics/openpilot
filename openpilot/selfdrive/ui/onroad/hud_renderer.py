@@ -235,26 +235,28 @@ class HudRenderer(Widget):
     if self.device_temperature is None:
       return
 
-    size, pin_length, stroke = 164, 20, 5
-    x = rect.x + rect.width - size - pin_length - 34
-    y = rect.y + 27 + pin_length
-    chip = rl.Rectangle(x, y, size, size)
-    rl.draw_rectangle_rounded(chip, 0.15, 8, COLORS.BLACK_TRANSLUCENT)
+    width, height = 164, 92
+    pin_length, stroke = 18, 4
+    inset = 42 + pin_length + stroke / 2
+    x = rect.x + rect.width - width - inset
+    y = rect.y + inset
+    chip = rl.Rectangle(x, y, width, height)
+    outline = COLORS.WHITE_TRANSLUCENT
+    rl.draw_rectangle_rounded(chip, 0.27, 8, COLORS.REDLINE_PANEL)
     for pin in range(1, 7):
-      offset = size * pin / 7
-      pin_x, pin_y = x + offset, y + offset
+      pin_x, pin_y = x + width * pin / 7, y + height * pin / 7
       for inner, outer in (
         ((x, pin_y), (x - pin_length, pin_y)),
-        ((x + size, pin_y), (x + size + pin_length, pin_y)),
+        ((x + width, pin_y), (x + width + pin_length, pin_y)),
         ((pin_x, y), (pin_x, y - pin_length)),
-        ((pin_x, y + size), (pin_x, y + size + pin_length)),
+        ((pin_x, y + height), (pin_x, y + height + pin_length)),
       ):
         end = rl.Vector2(*outer)
-        rl.draw_line_ex(rl.Vector2(*inner), end, stroke, COLORS.WHITE)
-        rl.draw_circle_v(end, stroke / 2, COLORS.WHITE)
-    rl.draw_rectangle_rounded_lines_ex(chip, 0.15, 8, stroke, COLORS.WHITE)
-    self._hud_text(f"{self.device_temperature:.0f}°C", x + size / 2, y + size / 2, 48,
-                   align="center", max_width=size - 20, center_y=True)
+        rl.draw_line_ex(rl.Vector2(*inner), end, stroke, outline)
+        rl.draw_circle_v(end, stroke / 2, outline)
+    rl.draw_rectangle_rounded_lines_ex(chip, 0.27, 8, stroke, outline)
+    self._hud_text(f"{self.device_temperature:.0f}°C", x + width / 2, y + height / 2, 48,
+                   align="center", max_width=width - 20, center_y=True)
 
   def _draw_redline_info(self, rect: rl.Rectangle):
     # Match the circles drawn from the driver monitoring geometry.
