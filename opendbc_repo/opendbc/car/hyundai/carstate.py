@@ -14,6 +14,7 @@ ButtonType = structs.CarState.ButtonEvent.Type
 PREV_BUTTON_SAMPLES = 8
 CLUSTER_SAMPLE_RATE = 20  # frames
 STANDSTILL_THRESHOLD = 12 * 0.03125
+STOCK_LEAD_TIMEOUT_NS = 100_000_000
 
 # Cancel button can sometimes be ACC pause/resume button, main button can also enable on some cars
 ENABLE_BUTTONS = (Buttons.RES_ACCEL, Buttons.SET_DECEL, Buttons.CANCEL)
@@ -134,11 +135,22 @@ class CarState(CarStateBase):
       if self.CP.flags & HyundaiFlags.STINGER_SCC_LEAD and cp_cam.can_valid:
         ret.cruiseState.leadDistanceBars = int(cp_cam.vl["SCC11"]["TauGapSet"])
     else:
-      ret.cruiseState.available = cp_cruise.vl["SCC11"]["MainMode_ACC"] == 1
-      ret.cruiseState.enabled = cp_cruise.vl["SCC12"]["ACCMode"] != 0
-      ret.cruiseState.standstill = cp_cruise.vl["SCC11"]["SCCInfoDisplay"] == 4.
-      ret.cruiseState.nonAdaptive = cp_cruise.vl["SCC11"]["SCCInfoDisplay"] == 2.  # Shows 'Cruise Control' on dash
-      ret.cruiseState.speed = cp_cruise.vl["SCC11"]["VSetDis"] * speed_conv
+      scc11 = cp_cruise.vl["SCC11"]
+      acc_mode = cp_cruise.vl["SCC12"]["ACCMode"]
+      ret.cruiseState.available = scc11["MainMode_ACC"] == 1
+      ret.cruiseState.enabled = acc_mode != 0
+      ret.cruiseState.standstill = scc11["SCCInfoDisplay"] == 4.
+      ret.cruiseState.nonAdaptive = scc11["SCCInfoDisplay"] == 2.  # Shows 'Cruise Control' on dash
+      ret.cruiseState.speed = scc11["VSetDis"] * speed_conv
+
+      if (self.CP.carFingerprint == CAR.KIA_STINGER and ret.cruiseState.available
+          and acc_mode in (1, 2) and not ret.cruiseState.nonAdaptive):
+        distance = scc11["ACC_ObjDist"]
+        last_scc_update = min(cp_cruise.ts_nanos["SCC11"]["ACC_ObjDist"], cp_cruise.ts_nanos["SCC12"]["ACCMode"])
+        now = max(cp.last_nonempty_nanos, cp_cam.last_nonempty_nanos)
+        fresh_scc = last_scc_update > 0 and 0 <= now - last_scc_update <= STOCK_LEAD_TIMEOUT_NS
+        if fresh_scc and scc11["ObjValid"] and scc11["ACC_ObjStatus"] and 0 < distance < 204.7:
+          ret.cruiseState.stockLeadDistance = distance
 
     ret.brakePressed = cp.vl["TCS13"]["DriverOverride"] == 2  # 2 includes regen braking by user on HEV/EV
     # Use the ESC brake lamp for the onroad indicator, including SCC braking.
