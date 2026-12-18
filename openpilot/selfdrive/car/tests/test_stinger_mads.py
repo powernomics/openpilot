@@ -68,6 +68,27 @@ class TestStingerMads(unittest.TestCase):
         self.assertEqual(mads.update(116, self.ready, self.ready, False, False, True), (True, False))
         self.assertEqual(mads.update(117, self.ready, self.ready, False, False, True), (False, False))
 
+  def test_main_mode_change_keeps_steering_until_stock_main_turns_off(self):
+    non_adaptive = self.ready.copy()
+    non_adaptive.cruiseState.nonAdaptive = True
+    for longitudinal in (False, True):
+      with self.subTest(longitudinal=longitudinal):
+        mads = StingerMads(stinger_params(longitudinal=longitudinal, camera_scc=longitudinal))
+        self.assertEqual(mads.update(0, self.press(self.off), self.off, False, False, False), (False, False))
+        self.assertEqual(mads.update(6, self.ready, self.off, False, False, True), (True, False))
+        self.assertEqual(mads.update(30, self.press(self.ready), self.ready, True, True, True), (False, False))
+        self.assertEqual(mads.update(32, non_adaptive, self.ready, True, True, True), (False, False))
+        self.assertEqual(mads.update(100, self.press(non_adaptive), non_adaptive, True, True, True), (False, False))
+        self.assertEqual(mads.update(102, self.off, non_adaptive, True, True, False), (False, True))
+        self.assertEqual(mads.update(104, self.ready, self.off, False, False, True), (False, False))
+
+  def test_main_can_confirm_nonadaptive_standby(self):
+    non_adaptive = self.ready.copy()
+    non_adaptive.cruiseState.nonAdaptive = True
+    self.assertEqual(self.mads.update(0, non_adaptive, self.off, False, False, True), (False, False))
+    self.assertEqual(self.mads.update(1, self.press(non_adaptive), non_adaptive, False, False, False), (False, False))
+    self.assertEqual(self.mads.update(6, non_adaptive, non_adaptive, False, False, True), (True, False))
+
   def test_manual_pedals_keep_steering_only_engaged(self):
     self.ready.gasPressed = True
     self.assertEqual(self.mads.update(0, self.ready, self.off, True, True, True), (False, False))

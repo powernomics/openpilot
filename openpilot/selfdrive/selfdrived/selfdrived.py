@@ -266,7 +266,8 @@ class SelfdriveD:
       car_events = self.car_events.update(CS, self.CS_prev, self.sm['carControl']).to_msg()
       # Match sunnypilot's Remain Active mode for the steering-only state.
       if mads_steering_only:
-        car_events = [event for event in car_events if event.name.raw not in (EventName.preEnableStandstill, EventName.brakeHold)]
+        car_events = [event for event in car_events
+                      if event.name.raw not in (EventName.preEnableStandstill, EventName.brakeHold, EventName.wrongCruiseMode)]
       self.events.add_from_msg(car_events)
 
       if self.CP.notCar:

@@ -25,6 +25,7 @@ from openpilot.selfdrive.pandad import can_capnp_to_list, can_list_to_can_capnp
 from openpilot.selfdrive.car.cruise import VCruiseHelper
 from openpilot.selfdrive.car.scc_following import (SCC_CAN_MESSAGES, StingerSccBusCheck, configure_stinger_scc, read_scc_settings,
                                                 scc_following_bars, stinger_firmware_matches, supports_stinger_mads, uses_scc_following)
+from openpilot.selfdrive.car.stinger_mads import stinger_mads_ready, uses_stinger_mads
 
 REPLAY = "REPLAY" in os.environ
 
@@ -70,7 +71,7 @@ class Car:
 
   def __init__(self, CI=None, RI=None) -> None:
     self.can_sock = messaging.sub_sock('can', timeout=20)
-    self.sm = messaging.SubMaster(['pandaStates', 'carControl', 'onroadEvents'])
+    self.sm = messaging.SubMaster(['pandaStates', 'carControl', 'onroadEvents', 'selfdriveState'])
     self.pm = messaging.PubMaster(['sendcan', 'carState', 'carParams', 'carOutput', 'radarTracks'])
 
     self.can_rcv_cum_timeout_counter = 0
@@ -314,7 +315,11 @@ class Car:
       if not CS.canValid:
         return
       cruise_mode_unavailable = self.CP.openpilotLongitudinalControl and (
-        not CS.cruiseState.available or CS.cruiseState.nonAdaptive)
+        not CS.cruiseState.available or CS.cruiseState.nonAdaptive or self.CI.CS.clu11["CF_Clu_CruiseSwMain"] != 0)
+      if cruise_mode_unavailable and uses_stinger_mads(self.CP) and stinger_mads_ready(CS):
+        # Pass confirmed MADS steering through the longitudinal cruise gate.
+        cruise_mode_unavailable = (not CC.enabled or not CC.latActive or CC.longActive or CC.cruiseControl.override or
+                                   not self.sm.all_checks(['selfdriveState']) or not self.sm['selfdriveState'].stingerMadsActive)
       if not check.ready or CS.accFaulted or cruise_mode_unavailable:
         if not (check.idle_ready and self.CP.openpilotLongitudinalControl):
           return
