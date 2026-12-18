@@ -18,6 +18,7 @@ class TestStingerMadsSafety(common.SafetyTestBase):
     super().setUp()
     self.counters = {}
     self.safety.set_timer(1_000_000)
+    self.buttons()
 
   def message(self, name, bus, **values):
     return self.packer.make_can_msg_safety(name, bus, values)
@@ -67,6 +68,7 @@ class TestStingerMadsSafety(common.SafetyTestBase):
     self.safety.init_tests()
     self.counters.clear()
     self.safety.set_timer(1_000_000)
+    self.buttons()
 
   def test_longitudinal_mads_main_allows_steering_but_set_allows_acceleration(self):
     self.set_longitudinal_mads()
@@ -87,6 +89,13 @@ class TestStingerMadsSafety(common.SafetyTestBase):
     self.buttons(button=2)
     self.assertFalse(self._tx(active_accel))
     self.buttons()
+    if stock_scc:
+      self.assertTrue(self.steer())
+      self.assertFalse(self._tx(active_accel))
+      self.buttons(button=4)
+      self.buttons()
+      self.buttons(button=2)
+      self.buttons()
     self.assertTrue(self.safety.get_controls_allowed())
     self.assertTrue(self._tx(active_accel))
     self.buttons(button=2)
@@ -104,6 +113,9 @@ class TestStingerMadsSafety(common.SafetyTestBase):
   def test_braking_disengages_active_longitudinal(self):
     self.set_longitudinal_mads()
     self.enable_mads(self.SCC_BUS == 2)
+    if self.SCC_BUS == 2:
+      self.buttons(button=4)
+      self.buttons()
     self.buttons(button=2)
     self.buttons()
     active_accel = self.message("SCC12", 0, ACCMode=1, aReqRaw=0.3, aReqValue=0.3)
@@ -173,6 +185,7 @@ class TestStingerMadsSafety(common.SafetyTestBase):
           inactive_steering = self.message("LKAS11", 0, CR_Lkas_StrToqReq=0, CF_Lkas_ActToi=0)
           for elapsed_us in range(20_000, delay_us, 20_000):
             self.safety.set_timer(1_000_000 + elapsed_us)
+            self.buttons()
             self.brake()
             if not late_scc12:
               self.stock_acc()
@@ -184,6 +197,7 @@ class TestStingerMadsSafety(common.SafetyTestBase):
               self.assertTrue(self._tx(self.message("SCC14", 0, ACCMode=4)))
 
           self.safety.set_timer(1_000_000 + delay_us)
+          self.buttons()
           self.brake()
           self.mode(True)
           if late_scc12:
@@ -268,6 +282,7 @@ class TestStingerMadsSafety(common.SafetyTestBase):
           self.enable_mads()
           for elapsed in range(20_000, 4_040_000, 20_000):
             self.safety.set_timer(1_000_000 + elapsed)
+            self.buttons()
             self.brake()
             self.stock_acc()
             self.mode(True, display=display)
@@ -275,31 +290,45 @@ class TestStingerMadsSafety(common.SafetyTestBase):
           self.assertTrue(self.steer())
           self.assertFalse(self._tx(self.message("SCC12", 0, ACCMode=1, aReqRaw=0.3, aReqValue=0.3)))
           self.mode(True, display=4)
-          self.assertFalse(self.safety.get_controls_allowed())
+          self.receive("WHL_SPD11", 0, "WHL_SPD_AliveCounter_LSB", 4, WHL_SPD_FL=0, WHL_SPD_RR=0)
+          self.assertTrue(self.safety.get_controls_allowed())
           self.assertFalse(self.steer())
 
-  def test_main_mode_change_keeps_steering_until_stock_main_turns_off(self):
+  def test_main_cycles_from_off_through_cruise_and_limit_back_to_off(self):
     longitudinal_options = (False, True) if self.SCC_BUS == 2 else (False,)
     for longitudinal in longitudinal_options:
-      with self.subTest(longitudinal=longitudinal):
-        self.setUp()
-        if longitudinal:
-          self.set_longitudinal_mads()
-        self.enable_mads()
-        self.buttons(main=1)
-        self.mode(True, display=2)
-        self.buttons()
-        self.mode(True, display=2)
-        self.assertTrue(self.steer())
-        self.assertFalse(self._tx(self.message("SCC12", 0, ACCMode=1, aReqRaw=0.3, aReqValue=0.3)))
-        self.assertFalse(self._tx(self.message("SCC12", 0, StopReq=1, aReqRaw=0, aReqValue=0)))
+      for scc_before_button in (False, True):
+        with self.subTest(longitudinal=longitudinal, scc_before_button=scc_before_button):
+          self.setUp()
+          if longitudinal:
+            self.set_longitudinal_mads()
+          for cycle in range(2):
+            self.safety.set_timer(1_000_000 + cycle * 500_000)
+            self.buttons()
+            self.enable_mads()
+            if scc_before_button:
+              self.mode(False)
+            self.buttons(main=1)
+            self.buttons(main=1)  # Holding the switch must not advance another step.
+            self.buttons()
+            if not scc_before_button:
+              self.mode(False)
+            self.safety.set_timer(1_120_000 + cycle * 500_000)
+            self.buttons(button=2)
+            self.buttons()
+            self.brake()
+            self.stock_acc(active=True)
+            self.mode(False)
+            self.assertTrue(self.steer())
+            self.assertFalse(self._tx(self.message("SCC12", 0, ACCMode=1, aReqRaw=0.3, aReqValue=0.3)))
+            self.assertFalse(self._tx(self.message("SCC12", 0, StopReq=1, aReqRaw=0, aReqValue=0)))
 
-        self.buttons(main=1)
-        self.mode(False)
-        self.buttons()
-        self.assertFalse(self.steer())
-        self.mode(True, display=2)
-        self.assertFalse(self.steer())
+            self.buttons(main=1)
+            self.assertFalse(self.safety.get_controls_allowed())
+            self.assertFalse(self.steer())
+            self.buttons()
+            self.mode(True, display=2)
+            self.assertFalse(self.steer())
 
   def test_main_can_confirm_nonadaptive_standby(self):
     self.receive("WHL_SPD11", 0, "WHL_SPD_AliveCounter_LSB", 4, WHL_SPD_FL=32, WHL_SPD_RR=32)
@@ -313,14 +342,25 @@ class TestStingerMadsSafety(common.SafetyTestBase):
     self.mode(True, display=2)
     self.assertTrue(self.steer())
 
-  def test_main_off_and_cancel_end_lateral(self):
-    for disengage in (lambda: self.mode(False), lambda: self.buttons(button=4)):
-      with self.subTest(disengage=disengage):
-        self.setUp()
-        self.enable_mads()
-        disengage()
-        self.assertFalse(self.safety.get_controls_allowed())
-        self.assertFalse(self.steer())
+  def test_unexplained_scc_main_loss_ends_lateral(self):
+    self.enable_mads()
+    self.mode(False)
+    self.safety.set_timer(1_101_000)
+    self.buttons()
+    self.brake()
+    self.stock_acc()
+    self.mode(False)
+    self.assertFalse(self.steer())
+
+  def test_missing_main_button_frame_ends_lateral_in_limit(self):
+    self.enable_mads()
+    self.buttons(main=1)
+    self.buttons()
+    self.mode(False)
+    self.assertTrue(self.steer())
+    self.counters["CLU11"] = (self.counters["CLU11"] + 1) % 16
+    self.buttons()
+    self.assertFalse(self.steer())
 
   def test_stock_acc_engages_after_set_and_disengages_on_cancel(self):
     self.receive("WHL_SPD11", 0, "WHL_SPD_AliveCounter_LSB", 4, WHL_SPD_FL=32, WHL_SPD_RR=32)
@@ -340,13 +380,15 @@ class TestStingerMadsSafety(common.SafetyTestBase):
     self.stock_acc(active=True)
     self.assertFalse(self.steer())
 
-  def test_mads_hands_off_to_stock_acc(self):
+  def test_mads_remains_selected_when_stock_acc_starts_or_stops(self):
     self.enable_mads()
     self.buttons(button=2)
     self.assertTrue(self.steer())
     self.stock_acc(active=True)
     self.assertTrue(self.steer())
     self.stock_acc()
+    self.assertTrue(self.steer())
+    self.buttons(button=4)
     self.assertFalse(self.steer())
 
   def test_brake_release_does_not_resume_canceled_lateral(self):
@@ -392,12 +434,18 @@ class TestStingerMadsCameraSccSafety(TestStingerMadsSafety):
   SAFETY_PARAM = HyundaiSafetyFlags.STINGER_MADS | HyundaiSafetyFlags.CAMERA_SCC
   SCC_BUS = 2
 
-  def test_oem_acc_still_cancels_mads_in_longitudinal_configuration(self):
+  def test_oem_acc_cancels_active_openpilot_longitudinal(self):
     self.set_longitudinal_mads()
-    self.enable_mads()
+    self.brake()
+    self.mode(True)
+    self.stock_acc()
+    self.buttons(button=2)
+    self.buttons()
+    active_accel = self.message("SCC12", 0, ACCMode=1, aReqRaw=0.3, aReqValue=0.3)
+    self.assertTrue(self._tx(active_accel))
     self.stock_acc(active=True)
     self.assertFalse(self.safety.get_controls_allowed())
-    self.assertFalse(self.steer())
+    self.assertFalse(self._tx(active_accel))
 
   def test_nonadaptive_standby_blocks_longitudinal_after_set_or_resume(self):
     for button in (1, 2):
@@ -409,12 +457,18 @@ class TestStingerMadsCameraSccSafety(TestStingerMadsSafety):
         self.assertTrue(self.steer())
         self.buttons(button=button)
         self.buttons()
-        self.assertFalse(self.safety.get_controls_allowed())
+        self.assertTrue(self.steer())
         self.assertFalse(self._tx(self.message("SCC12", 0, ACCMode=1, aReqRaw=-0.3, aReqValue=-0.3)))
+        self.buttons(button=4)
+        self.buttons(button=button)
+        self.buttons()
+        self.assertFalse(self.safety.get_controls_allowed())
 
   def test_main_press_ends_active_longitudinal_before_stock_mode_changes(self):
     self.set_longitudinal_mads()
     self.enable_mads()
+    self.buttons(button=4)
+    self.buttons()
     self.buttons(button=2)
     self.buttons()
     accel = self.message("SCC12", 0, ACCMode=1, aReqRaw=0.3, aReqValue=0.3)
