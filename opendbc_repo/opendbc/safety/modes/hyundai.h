@@ -157,8 +157,8 @@ static bool stinger_mads_uses_scc(void) {
 
 static bool stinger_mads_scc_display_ready(bool steering_only) {
   const uint8_t display = safety.stinger_mads_scc_display;
-  // The cluster can show a transition or a lost lead while Main stays on and SCC is idle.
-  return (display == 0U) || (steering_only && ((display == 1U) || (display == 3U)));
+  // Steering-only can continue through display changes, including non-adaptive mode.
+  return (display == 0U) || (steering_only && (display <= 3U));
 }
 
 static bool stinger_mads_scc_ready(bool steering_only) {
@@ -173,7 +173,8 @@ static void stinger_mads_rx(const CANPacket_t *msg, uint8_t scc_bus) {
   if (msg_matches(msg, 0x4F1U, 0U)) {
     const bool main_pressed = GET_BIT(msg, 3U);
     const uint8_t button = msg->data[0] & 0x7U;
-    if (main_pressed && !safety.stinger_mads_main_pressed) {
+    const bool keep_stock_mads = uses_scc && safety.controls_allowed && !safety.stinger_mads_long_enabled;
+    if (main_pressed && !safety.stinger_mads_main_pressed && !keep_stock_mads) {
       const bool scc_was_off = safety.stinger_mads_scc_off_seen &&
                                (safety_get_ts_elapsed(safety_ts, safety.stinger_mads_scc_off_ts) <= STINGER_MADS_MAIN_ORDER_TIMEOUT);
       const bool was_inactive = !safety.controls_allowed && (!uses_scc || !safety.acc_main_on || scc_was_off);
@@ -227,9 +228,10 @@ static void stinger_mads_rx(const CANPacket_t *msg, uint8_t scc_bus) {
     safety.acc_main_on = main_on;
 
     if (safety.stinger_mads_enable_pending) {
+      const bool standby_display = (safety.stinger_mads_scc_display == 0U) || (safety.stinger_mads_scc_display == 2U);
       if (safety_get_ts_elapsed(safety_ts, safety.stinger_mads_main_ts) > STINGER_MADS_BUTTON_TIMEOUT) {
         safety.stinger_mads_enable_pending = false;
-      } else if (!safety.stinger_mads_main_pressed && stinger_mads_brake_fresh() && stinger_mads_scc_ready(false)) {
+      } else if (!safety.stinger_mads_main_pressed && standby_display && stinger_mads_brake_fresh() && stinger_mads_scc_ready(true)) {
         enter_controls();
         safety.stinger_mads_enable_pending = false;
       } else {
