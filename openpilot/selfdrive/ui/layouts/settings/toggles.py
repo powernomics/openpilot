@@ -49,12 +49,13 @@ class TogglesLayout(Widget):
       lambda: tr("Following Distance Source"),
       self._scc_source_description,
       buttons=[lambda: tr("Vision"), lambda: tr("SCC")],
-      button_width=170,
+      button_width=216,
       selected_index=int(self._scc_settings.use_scc),
       callback=self._set_scc_source,
+      icon="speed_limit.png",
     )
     self._scc_vehicle = button_item(lambda: tr("SCC Vehicle"), lambda: tr("SELECT"), callback=self._select_scc_vehicle,
-                                   description=lambda: tr("The selected profile must match the detected vehicle."))
+                                   description=lambda: tr("The selected profile must match the detected vehicle."), icon="road.png")
     self._scc_source.action_item.set_enabled(ui_state.is_offroad)
     self._scc_vehicle.action_item.set_enabled(ui_state.is_offroad)
     self._mads_toggle = toggle_item(

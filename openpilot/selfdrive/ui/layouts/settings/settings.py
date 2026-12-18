@@ -19,6 +19,8 @@ SIDEBAR_WIDTH = 500
 CLOSE_BTN_SIZE = 200
 CLOSE_ICON_SIZE = 70
 NAV_BTN_HEIGHT = 110
+NAV_ICON_SIZE = 56
+NAV_ICON_GAP = 24
 PANEL_MARGIN = 50
 
 # Colors
@@ -43,6 +45,7 @@ class PanelType(IntEnum):
 class PanelInfo:
   name: str
   instance: Widget
+  icon: rl.Texture
   button_rect: rl.Rectangle = field(default_factory=lambda: rl.Rectangle(0, 0, 0, 0))
 
 
@@ -56,12 +59,18 @@ class SettingsLayout(Widget):
     wifi_manager.set_active(False)
 
     self._panels = {
-      PanelType.DEVICE: PanelInfo(tr_noop("Device"), DeviceLayout()),
-      PanelType.NETWORK: PanelInfo(tr_noop("Network"), NetworkUI(wifi_manager)),
-      PanelType.TOGGLES: PanelInfo(tr_noop("Toggles"), TogglesLayout()),
-      PanelType.SOFTWARE: PanelInfo(tr_noop("Software"), SoftwareLayout()),
-      PanelType.FIREHOSE: PanelInfo(tr_noop("Firehose"), FirehoseLayout()),
-      PanelType.DEVELOPER: PanelInfo(tr_noop("Developer"), DeveloperLayout()),
+      PanelType.DEVICE: PanelInfo(tr_noop("Device"), DeviceLayout(),
+                                 gui_app.texture("icons_mici/settings/device_icon.png", NAV_ICON_SIZE, NAV_ICON_SIZE)),
+      PanelType.NETWORK: PanelInfo(tr_noop("Network"), NetworkUI(wifi_manager),
+                                  gui_app.texture("icons/network.png", NAV_ICON_SIZE, NAV_ICON_SIZE)),
+      PanelType.TOGGLES: PanelInfo(tr_noop("Toggles"), TogglesLayout(),
+                                  gui_app.texture("icons/settings.png", NAV_ICON_SIZE, NAV_ICON_SIZE)),
+      PanelType.SOFTWARE: PanelInfo(tr_noop("Software"), SoftwareLayout(),
+                                   gui_app.texture("icons_mici/settings/software.png", NAV_ICON_SIZE, NAV_ICON_SIZE)),
+      PanelType.FIREHOSE: PanelInfo(tr_noop("Firehose"), FirehoseLayout(),
+                                   gui_app.texture("icons_mici/settings/firehose.png", NAV_ICON_SIZE, NAV_ICON_SIZE)),
+      PanelType.DEVELOPER: PanelInfo(tr_noop("Developer"), DeveloperLayout(),
+                                    gui_app.texture("icons_mici/settings/developer_icon.png", NAV_ICON_SIZE, NAV_ICON_SIZE)),
     }
 
     self._font_medium = gui_app.font(FontWeight.MEDIUM)
@@ -117,18 +126,23 @@ class SettingsLayout(Widget):
     # Navigation buttons
     y = rect.y + 300
     for panel_type, panel_info in self._panels.items():
-      button_rect = rl.Rectangle(rect.x + 50, y, rect.width - 150, NAV_BTN_HEIGHT)
+      button_rect = rl.Rectangle(rect.x + 50, y, rect.width - 100, NAV_BTN_HEIGHT)
 
       # Button styling
       is_selected = panel_type == self._current_panel
       text_color = TEXT_SELECTED if is_selected else TEXT_NORMAL
-      # Draw button text (right-aligned)
+      icon = panel_info.icon
+      icon_pos = rl.Vector2(button_rect.x + (NAV_ICON_SIZE - icon.width) / 2, y + (NAV_BTN_HEIGHT - icon.height) / 2)
+      rl.draw_texture_v(icon, icon_pos, text_color)
       panel_name = tr(panel_info.name)
-      text_size = measure_text_cached(self._font_medium, panel_name, 65)
-      text_pos = rl.Vector2(
-        button_rect.x + button_rect.width - text_size.x, button_rect.y + (button_rect.height - text_size.y) / 2
-      )
-      rl.draw_text_ex(self._font_medium, panel_name, text_pos, 65, 0, text_color)
+      font_size = 65
+      text_size = measure_text_cached(self._font_medium, panel_name, font_size)
+      max_text_width = button_rect.width - NAV_ICON_SIZE - NAV_ICON_GAP
+      if text_size.x > max_text_width:
+        font_size = int(font_size * max_text_width / text_size.x)
+        text_size = measure_text_cached(self._font_medium, panel_name, font_size)
+      text_pos = rl.Vector2(button_rect.x + NAV_ICON_SIZE + NAV_ICON_GAP, y + (NAV_BTN_HEIGHT - text_size.y) / 2)
+      rl.draw_text_ex(self._font_medium, panel_name, text_pos, font_size, 0, text_color)
 
       # Store button rect for click detection
       panel_info.button_rect = button_rect
