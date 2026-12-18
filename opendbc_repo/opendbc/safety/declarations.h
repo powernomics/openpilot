@@ -330,12 +330,18 @@ typedef struct {
   bool stinger_mads_main_pressed;
   bool stinger_mads_enable_pending;
   bool stinger_mads_long_enabled;
+  bool stinger_mads_lateral_enabled;
+  bool stinger_mads_limit;
   bool stinger_mads_scc_idle;
   bool stinger_mads_brake_seen;
   bool stinger_mads_scc_off_seen;
+  bool stinger_mads_button_seen;
+  uint8_t stinger_mads_button_counter;
   uint8_t stinger_mads_scc_display;
   uint32_t stinger_mads_main_ts;
   uint32_t stinger_mads_scc_off_ts;
+  uint32_t stinger_mads_cruise_loss_ts;
+  uint32_t stinger_mads_button_ts;
   uint32_t stinger_mads_scc11_ts;
   uint32_t stinger_mads_scc12_ts;
   uint32_t stinger_mads_brake_ts;

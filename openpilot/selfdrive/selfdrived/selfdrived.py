@@ -253,9 +253,6 @@ class SelfdriveD:
     # Add car events, ignore if CAN isn't valid
     if self.stinger_mads is not None:
       panda_allowed = self.sm.all_checks(['pandaStates']) and stinger_mads_panda_allowed(self.CP, self.sm['pandaStates'])
-      if (self.stinger_mads_active and self.CP.pcmCruise and panda_allowed and CS.canValid
-          and CS.cruiseState.available and CS.cruiseState.enabled):
-        self.stinger_mads_active = False
       self.stinger_mads_requested, disable = self.stinger_mads.update(
         self.sm.frame, CS, self.CS_prev, self.enabled, self.stinger_mads_active, panda_allowed,
       )
@@ -270,7 +267,8 @@ class SelfdriveD:
       # Match sunnypilot's Remain Active mode for the steering-only state.
       if mads_steering_only:
         car_events = [event for event in car_events
-                      if event.name.raw not in (EventName.preEnableStandstill, EventName.brakeHold, EventName.wrongCruiseMode, EventName.pcmDisable)]
+                      if event.name.raw not in (EventName.preEnableStandstill, EventName.brakeHold, EventName.wrongCruiseMode,
+                                                EventName.wrongCarMode, EventName.pcmDisable)]
       self.events.add_from_msg(car_events)
 
       if self.CP.notCar:

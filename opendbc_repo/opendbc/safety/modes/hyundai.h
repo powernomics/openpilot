@@ -165,12 +165,26 @@ static bool stinger_mads_stock_cruise_engaged(void) {
   return !safety_setup.hyundai_longitudinal && safety.cruise_engaged_prev;
 }
 
+static bool stinger_mads_button_fresh(void) {
+  return safety.stinger_mads_button_seen &&
+         (safety_get_ts_elapsed(safety_ts, safety.stinger_mads_button_ts) <= STINGER_MADS_SCC_TIMEOUT);
+}
+
 static bool stinger_mads_scc_ready(bool steering_only) {
-  const bool cruise_ready = stinger_mads_stock_cruise_engaged() ||
-                            (safety.stinger_mads_scc_idle && stinger_mads_scc_display_ready(steering_only));
-  return safety.acc_main_on && cruise_ready &&
-         (safety_get_ts_elapsed(safety_ts, safety.stinger_mads_scc11_ts) <= STINGER_MADS_SCC_TIMEOUT) &&
-         (safety_get_ts_elapsed(safety_ts, safety.stinger_mads_scc12_ts) <= STINGER_MADS_SCC_TIMEOUT);
+  const bool fresh = (safety_get_ts_elapsed(safety_ts, safety.stinger_mads_scc11_ts) <= STINGER_MADS_SCC_TIMEOUT) &&
+                     (safety_get_ts_elapsed(safety_ts, safety.stinger_mads_scc12_ts) <= STINGER_MADS_SCC_TIMEOUT);
+  bool cruise_ready;
+  if (steering_only && safety.stinger_mads_lateral_enabled) {
+    // A Main press selects LIMIT before the next Main press selects OFF.
+    // The SCC Main signal can fall before the physical button arrives.
+    cruise_ready = safety.stinger_mads_limit || safety.acc_main_on ||
+                   (safety_get_ts_elapsed(safety_ts, safety.stinger_mads_cruise_loss_ts) <= STINGER_MADS_MAIN_ORDER_TIMEOUT);
+    cruise_ready = cruise_ready && stinger_mads_button_fresh();
+  } else {
+    cruise_ready = safety.acc_main_on && (stinger_mads_stock_cruise_engaged() ||
+                  (safety.stinger_mads_scc_idle && stinger_mads_scc_display_ready(steering_only)));
+  }
+  return fresh && cruise_ready;
 }
 
 static void stinger_mads_rx(const CANPacket_t *msg, uint8_t scc_bus) {
@@ -179,8 +193,21 @@ static void stinger_mads_rx(const CANPacket_t *msg, uint8_t scc_bus) {
   if (msg_matches(msg, 0x4F1U, 0U)) {
     const bool main_pressed = GET_BIT(msg, 3U);
     const uint8_t button = msg->data[0] & 0x7U;
-    const bool keep_stock_mads = uses_scc && safety.controls_allowed && !safety.stinger_mads_long_enabled;
-    if (main_pressed && !safety.stinger_mads_main_pressed && !keep_stock_mads) {
+    const bool button_seen = safety.stinger_mads_button_seen;
+    const uint8_t counter = hyundai_get_counter(msg);
+    const bool counter_valid = stinger_mads_button_fresh() &&
+                               (counter == ((safety.stinger_mads_button_counter + 1U) & 0xFU));
+    safety.stinger_mads_button_seen = true;
+    safety.stinger_mads_button_counter = counter;
+    safety.stinger_mads_button_ts = safety_ts;
+    const bool main_edge = main_pressed && !safety.stinger_mads_main_pressed && (!uses_scc || counter_valid);
+    safety.stinger_mads_main_pressed = main_pressed;
+    if (uses_scc && button_seen && !counter_valid && (safety.stinger_mads_lateral_enabled || safety.stinger_mads_enable_pending)) {
+      // A missing switch frame can hide a mode change.
+      stinger_mads_cancel();
+    } else if (main_edge && uses_scc && safety.stinger_mads_lateral_enabled && !safety.stinger_mads_limit) {
+      safety.stinger_mads_limit = true;
+    } else if (main_edge) {
       const bool scc_was_off = safety.stinger_mads_scc_off_seen &&
                                (safety_get_ts_elapsed(safety_ts, safety.stinger_mads_scc_off_ts) <= STINGER_MADS_MAIN_ORDER_TIMEOUT);
       const bool was_inactive = !safety.controls_allowed && (!uses_scc || !safety.acc_main_on || scc_was_off);
@@ -197,11 +224,10 @@ static void stinger_mads_rx(const CANPacket_t *msg, uint8_t scc_bus) {
         }
       }
     }
-    safety.stinger_mads_main_pressed = main_pressed;
     if (button == HYUNDAI_BTN_CANCEL) {
       safety.hyundai_last_button_interaction = HYUNDAI_PREV_BUTTON_SAMPLES;
       stinger_mads_cancel();
-    } else if (safety_setup.hyundai_longitudinal && !safety.stinger_mads_long_enabled &&
+    } else if (safety_setup.hyundai_longitudinal && !safety.stinger_mads_lateral_enabled && !safety.stinger_mads_long_enabled &&
                ((button == HYUNDAI_BTN_SET) || (button == HYUNDAI_BTN_RESUME))) {
       stinger_mads_cancel();
     }
@@ -211,10 +237,13 @@ static void stinger_mads_rx(const CANPacket_t *msg, uint8_t scc_bus) {
     const bool cruise_engaged = ((GET_BYTES_LE(msg, 0, 4) >> 13) & 0x3U) != 0U;
     safety.stinger_mads_scc_idle = !cruise_engaged;
     safety.stinger_mads_scc12_ts = safety_ts;
-    if (!safety_setup.hyundai_longitudinal) {
+    if (safety.stinger_mads_lateral_enabled) {
+      safety.cruise_engaged_prev = cruise_engaged;
+    } else if (!safety_setup.hyundai_longitudinal) {
       if (cruise_engaged || safety.cruise_engaged_prev) {
-        // Hand off to stock cruise on engagement. Idle frames alone leave Main-button MADS armed.
-        safety.stinger_mads_enable_pending = false;
+        if (cruise_engaged && !safety.cruise_engaged_prev) {
+          safety.stinger_mads_enable_pending = false;
+        }
         hyundai_common_cruise_state_check(cruise_engaged);
       }
     } else if (cruise_engaged) {
@@ -230,14 +259,23 @@ static void stinger_mads_rx(const CANPacket_t *msg, uint8_t scc_bus) {
       safety.stinger_mads_scc_off_seen = true;
       safety.stinger_mads_scc_off_ts = safety_ts;
       if (safety.acc_main_on) {
+        safety.stinger_mads_cruise_loss_ts = safety_ts;
+        if (!safety.stinger_mads_lateral_enabled) {
+          stinger_mads_cancel();
+        }
+      }
+      if (!safety.stinger_mads_lateral_enabled) {
+        exit_controls();
+      } else if (!safety.stinger_mads_limit &&
+                 (safety_get_ts_elapsed(safety_ts, safety.stinger_mads_cruise_loss_ts) > STINGER_MADS_MAIN_ORDER_TIMEOUT)) {
         stinger_mads_cancel();
       }
-      exit_controls();
     } else {
       if (safety_get_ts_elapsed(safety_ts, safety.stinger_mads_scc_off_ts) > STINGER_MADS_MAIN_ORDER_TIMEOUT) {
         safety.stinger_mads_scc_off_seen = false;
       }
-      if (!stinger_mads_stock_cruise_engaged() && !stinger_mads_scc_display_ready(!safety.stinger_mads_long_enabled)) {
+      if (!safety.stinger_mads_lateral_enabled && !stinger_mads_stock_cruise_engaged() &&
+          !stinger_mads_scc_display_ready(!safety.stinger_mads_long_enabled)) {
         stinger_mads_cancel();
       }
     }
@@ -247,8 +285,10 @@ static void stinger_mads_rx(const CANPacket_t *msg, uint8_t scc_bus) {
       const bool standby_display = (safety.stinger_mads_scc_display == 0U) || (safety.stinger_mads_scc_display == 2U);
       if (safety_get_ts_elapsed(safety_ts, safety.stinger_mads_main_ts) > STINGER_MADS_BUTTON_TIMEOUT) {
         safety.stinger_mads_enable_pending = false;
-      } else if (!safety.stinger_mads_main_pressed && standby_display && stinger_mads_brake_fresh() && stinger_mads_scc_ready(true)) {
+      } else if (!safety.stinger_mads_main_pressed && standby_display && stinger_mads_button_fresh() &&
+                 stinger_mads_brake_fresh() && stinger_mads_scc_ready(true)) {
         enter_controls();
+        safety.stinger_mads_lateral_enabled = true;
         safety.stinger_mads_enable_pending = false;
       } else {
         // Confirm standby after Main is released so an OFF press cannot use the preceding state.
@@ -282,7 +322,7 @@ static void hyundai_rx_hook(const CANPacket_t *msg) {
     const bool stinger_long_request = safety_setup.hyundai_stinger_mads && safety_setup.hyundai_longitudinal &&
                                       hyundai_longitudinal_button_released(cruise_button);
     hyundai_common_cruise_buttons_check(cruise_button, main_button);
-    if (stinger_long_request) {
+    if (stinger_long_request && !safety.stinger_mads_lateral_enabled) {
       safety.stinger_mads_enable_pending = false;
       if (safety.controls_allowed && !main_button && !safety.brake_pressed && stinger_mads_brake_fresh() &&
           (!stinger_mads_uses_scc() || stinger_mads_scc_ready(false))) {

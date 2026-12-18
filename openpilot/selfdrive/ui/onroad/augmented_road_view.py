@@ -26,10 +26,10 @@ BORDER_COLORS = {
 }
 
 MADS_BORDER_LIGHT = (
-  (UI_BORDER_SIZE, rl.Color(16, 67, 37, 255)),
-  (UI_BORDER_SIZE * 0.62, rl.Color(24, 128, 62, 255)),
-  (UI_BORDER_SIZE * 0.30, rl.Color(50, 214, 101, 255)),
-  (UI_BORDER_SIZE * 0.09, rl.Color(160, 255, 185, 255)),
+  (UI_BORDER_SIZE, rl.Color(12, 37, 83, 255)),
+  (UI_BORDER_SIZE * 0.62, rl.Color(19, 77, 162, 255)),
+  (UI_BORDER_SIZE * 0.30, rl.Color(42, 144, 249, 255)),
+  (UI_BORDER_SIZE * 0.09, rl.Color(143, 212, 255, 255)),
 )
 
 WIDE_CAM_MAX_SPEED = 5.0  # m/s (11 mph)
@@ -114,7 +114,7 @@ class AugmentedRoadView(CameraView):
     border_color = BORDER_COLORS.get(ui_state.status, BORDER_COLORS[UIStatus.DISENGAGED])
     border_rect = rl.Rectangle(rect.x + UI_BORDER_SIZE, rect.y + UI_BORDER_SIZE,
                                rect.width - 2 * UI_BORDER_SIZE, rect.height - 2 * UI_BORDER_SIZE)
-    if self._hud_renderer.mads_active and ui_state.sm['selfdriveState'].alertStatus == log.SelfdriveState.AlertStatus.normal:
+    if self._hud_renderer.mads_enabled and ui_state.sm['selfdriveState'].alertStatus == log.SelfdriveState.AlertStatus.normal:
       for thickness, color in MADS_BORDER_LIGHT:
         rl.draw_rectangle_rounded_lines_ex(border_rect, border_roundness, 10, thickness, color)
     else:
