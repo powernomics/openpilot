@@ -104,6 +104,7 @@ class HudRenderer(Widget):
     )
     # Account for the transparent padding so the fan rim matches the Auto Hold ring.
     self._fan_icon: rl.Texture = gui_app.texture("icons/cooling_fan.png", 174, 174)
+    self._lead_icon: rl.Texture = gui_app.texture("icons/lead_detection_frame.png", 152, 152)
     self._redline_digits: rl.Texture | None = None
     self._redline_units: rl.Texture | None = None
 
@@ -326,13 +327,19 @@ class HudRenderer(Widget):
     brake_center = rl.Vector2(x + step, y)
     hold_center = rl.Vector2(x + 2 * step, y)
     fan_center = rl.Vector2(x + 3 * step, y)
-    for center, active in ((brake_center, self.brake_active), (hold_center, self.hold_active), (fan_center, self.fan_active)):
+    lead_center = rl.Vector2(x + 4 * step, y)
+    for center, active in ((brake_center, self.brake_active), (hold_center, self.hold_active), (fan_center, self.fan_active),
+                           (lead_center, bool(self.leads))):
       background = COLORS.REDLINE_PANEL if active else COLORS.REDLINE_STATUS_DIM_BACKGROUND
       rl.draw_circle_v(center, radius, background)
 
     brake_color = COLORS.WHITE if self.brake_active else COLORS.REDLINE_STATUS_DIM
     fan_color = COLORS.REDLINE_SCC if self.fan_active else COLORS.REDLINE_STATUS_DIM
-    for icon, center, color in ((self._brake_icon, brake_center, brake_color), (self._fan_icon, fan_center, fan_color)):
+    lead_color = COLORS.REDLINE_STATUS_DIM
+    if self.leads:
+      lead_color = COLORS.REDLINE_SCC if self.leads[0][1] else COLORS.REDLINE_VISION
+    for icon, center, color in ((self._brake_icon, brake_center, brake_color), (self._fan_icon, fan_center, fan_color),
+                                (self._lead_icon, lead_center, lead_color)):
       icon_pos = rl.Vector2(center.x - icon.width / 2, center.y - icon.height / 2)
       rl.draw_texture_v(icon, icon_pos, color)
 
