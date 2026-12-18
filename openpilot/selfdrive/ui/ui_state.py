@@ -3,12 +3,14 @@ import time
 import threading
 from collections.abc import Callable
 from enum import Enum
+from pathlib import Path
 from openpilot.cereal import messaging, log
 from opendbc.car.structs import car
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.params import Params
 from openpilot.common.realtime import drop_realtime
 from openpilot.common.swaglog import cloudlog
+from openpilot.common.utils import atomic_write
 from openpilot.selfdrive.ui.lib.prime_state import PrimeState
 from openpilot.selfdrive.ui.lib.notifications import Notifications
 from openpilot.system.ui.lib.application import gui_app
@@ -50,6 +52,13 @@ class UIState:
 
   def _initialize(self):
     self.params = Params()
+    # Keep this UI preference alongside Params for the prebuilt release.
+    self._rainbow_path_file = Path(self.params.get_param_path()).parent / "rainbow-path"
+    try:
+      self.rainbow_path_enabled = self._rainbow_path_file.read_bytes() == b"1"
+    except OSError:
+      self.rainbow_path_enabled = False
+
     self.sm = messaging.SubMaster(
       [
         "modelV2",
@@ -146,6 +155,11 @@ class UIState:
 
   def received_since_started(self, service: str) -> bool:
     return self.sm.recv_frame[service] > self._started_frame
+
+  def set_rainbow_path_enabled(self, enabled: bool) -> None:
+    with atomic_write(str(self._rainbow_path_file), overwrite=True) as setting:
+      setting.write("1" if enabled else "0")
+    self.rainbow_path_enabled = enabled
 
   def update(self) -> None:
     self.prime_state.start()  # start thread after manager forks ui
