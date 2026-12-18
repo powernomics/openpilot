@@ -68,19 +68,31 @@ class TestStingerMads(unittest.TestCase):
         self.assertEqual(mads.update(116, self.ready, self.ready, False, False, True), (True, False))
         self.assertEqual(mads.update(117, self.ready, self.ready, False, False, True), (False, False))
 
-  def test_main_mode_change_keeps_steering_until_stock_main_turns_off(self):
-    non_adaptive = self.ready.copy()
-    non_adaptive.cruiseState.nonAdaptive = True
+  def test_main_cycles_through_limit_and_disengages_on_off_press(self):
+    limit = self.off.copy()
+    limit.cruiseState.nonAdaptive = True
     for longitudinal in (False, True):
       with self.subTest(longitudinal=longitudinal):
         mads = StingerMads(stinger_params(longitudinal=longitudinal, camera_scc=longitudinal))
-        self.assertEqual(mads.update(0, self.press(self.off), self.off, False, False, False), (False, False))
-        self.assertEqual(mads.update(6, self.ready, self.off, False, False, True), (True, False))
-        self.assertEqual(mads.update(30, self.press(self.ready), self.ready, True, True, True), (False, False))
-        self.assertEqual(mads.update(32, non_adaptive, self.ready, True, True, True), (False, False))
-        self.assertEqual(mads.update(100, self.press(non_adaptive), non_adaptive, True, True, True), (False, False))
-        self.assertEqual(mads.update(102, self.off, non_adaptive, True, True, False), (False, True))
-        self.assertEqual(mads.update(104, self.ready, self.off, False, False, True), (False, False))
+        for start in (0, 150):
+          self.assertEqual(mads.update(start, self.press(self.off), self.off, False, False, False), (False, False))
+          self.assertEqual(mads.update(start + 6, self.ready, self.off, False, False, True), (True, False))
+          self.assertEqual(mads.update(start + 29, limit, self.ready, True, True, True), (False, False))
+          self.assertEqual(mads.update(start + 30, self.press(limit), limit, True, True, True), (False, False))
+          self.assertEqual(mads.update(start + 90, limit, limit, True, True, True), (False, False))
+          self.assertEqual(mads.update(start + 100, self.press(limit), limit, True, True, True), (False, True))
+          self.assertEqual(mads.update(start + 102, self.ready, limit, False, False, True), (False, False))
+
+  def test_unexplained_loss_of_scc_main_ends_mads(self):
+    self.assertEqual(self.mads.update(0, self.off, self.ready, True, True, True), (False, False))
+    self.assertEqual(self.mads.update(11, self.off, self.off, True, True, True), (False, True))
+
+  def test_two_main_edges_in_one_update_end_mads(self):
+    state = self.ready.copy()
+    for event in state.init("buttonEvents", 2):
+      event.type = CarState.ButtonEvent.Type.mainCruise
+      event.pressed = True
+    self.assertEqual(self.mads.update(0, state, self.ready, True, True, True), (False, True))
 
   def test_main_can_confirm_nonadaptive_standby(self):
     non_adaptive = self.ready.copy()
@@ -133,7 +145,7 @@ class TestStingerMads(unittest.TestCase):
         self.assertEqual(mads.update(512, self.ready, held, True, True, True), (False, False))
         self.assertEqual(mads.update(513, held, held, True, True, False), (False, True))
 
-  def test_mode_fault_or_cruise_control_disengages(self):
+  def test_vehicle_fault_or_unsafe_state_disengages_mads(self):
     for change in (
       {"canValid": False},
       {"brakeHoldActive": True},
@@ -147,7 +159,7 @@ class TestStingerMads(unittest.TestCase):
           setattr(state, key, value)
         self.assertEqual(self.mads.update(0, state, self.ready, True, True, True), (False, True))
     self.ready.cruiseState.enabled = True
-    self.assertEqual(self.mads.update(0, self.ready, self.ready, True, True, True), (False, True))
+    self.assertEqual(self.mads.update(0, self.ready, self.ready, True, True, True), (False, False))
 
   def test_panda_config_must_match_longitudinal_setting(self):
     cp = stinger_params(longitudinal=True)
@@ -169,7 +181,11 @@ class TestStingerMads(unittest.TestCase):
         self.assertEqual(mads.update(0, self.press(prior), prior, False, False, False), (False, False))
         self.assertEqual(mads.update(1, self.ready, prior, False, False, True), (True, False))
         set_pressed = self.press(self.ready, CarState.ButtonEvent.Type.decelCruise)
-        self.assertEqual(mads.update(2, set_pressed, self.ready, True, True, True), (False, True))
+        self.assertEqual(mads.update(2, set_pressed, self.ready, True, True, True), (False, not camera_scc))
+        set_released = self.ready.copy()
+        set_released.buttonEnable = True
+        if camera_scc:
+          self.assertEqual(mads.update(3, set_released, set_pressed, True, True, True), (False, False))
         cruising = self.ready.copy()
         cruising.cruiseState.enabled = True
         self.assertEqual(mads.update(3, cruising, set_pressed, True, False, True), (False, False))
