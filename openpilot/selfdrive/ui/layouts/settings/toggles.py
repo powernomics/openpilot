@@ -11,10 +11,15 @@ from openpilot.system.ui.widgets.scroller_tici import Scroller
 from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.layouts.settings.initial_cruise_speed import InitialCruiseSpeedControl
-from openpilot.selfdrive.car.scc_following import SccFollowingSettings, read_scc_settings, uses_scc_following, write_scc_settings
+from openpilot.selfdrive.car.scc_following import (STINGER_CAN2_PROFILE, STINGER_STOCK_PROFILE, SccFollowingSettings,
+                                                read_scc_settings, uses_scc_following, write_scc_settings)
 
 PERSONALITY_TO_INT = log.LongitudinalPersonality.schema.enumerants
-SCC_VEHICLE_LABELS = {"auto": tr_noop("Auto detect"), "stinger_2018": tr_noop("Kia Stinger 2018–20")}
+SCC_VEHICLE_LABELS = {
+  "auto": tr_noop("Auto detect"),
+  STINGER_STOCK_PROFILE: tr_noop("Kia Stinger 2018–20 (factory wiring)"),
+  STINGER_CAN2_PROFILE: tr_noop("Kia Stinger 2018–20 (modified wiring)"),
+}
 
 # Description constants
 DESCRIPTIONS = {
@@ -51,7 +56,7 @@ class TogglesLayout(Widget):
     )
     self._scc_vehicle = ListItem(
       title=lambda: tr("Vehicle Settings"), icon="settings.png",
-      description=lambda: tr("The selected profile must match the detected vehicle."),
+      description=lambda: tr("Select the profile that matches the vehicle and SCC wiring. Applies next drive."),
       action_item=ButtonAction(lambda: tr("SELECT"), enabled=ui_state.is_offroad),
       callback=self._select_scc_vehicle,
     )
