@@ -9,7 +9,10 @@ from openpilot.system.ui.widgets.scroller_tici import Scroller
 
 # Constants
 MARGIN = 50
-TITLE_FONT_SIZE = 70
+TITLE_FONT_SIZE = 84
+TITLE_HEIGHT = 106
+OPTION_FONT_SIZE = 72
+BUTTON_FONT_SIZE = 70
 ITEM_HEIGHT = 135
 BUTTON_SPACING = 50
 BUTTON_HEIGHT = 160
@@ -28,13 +31,14 @@ class MultiOptionDialog(Widget):
 
     # Create scroller with option buttons
     self.option_buttons = [Button(option, click_callback=lambda opt=option: self._on_option_clicked(opt),
-                                  font_weight=option_font_weight,
+                                  font_size=OPTION_FONT_SIZE, font_weight=option_font_weight,
                                   text_alignment=TextAlignment.LEFT, button_style=ButtonStyle.NORMAL,
                                   text_padding=50, elide_right=True) for option in options]
     self.scroller = Scroller(self.option_buttons, spacing=LIST_ITEM_SPACING)
 
-    self.cancel_button = Button(lambda: tr("Cancel"), click_callback=lambda: self._set_result(DialogResult.CANCEL))
-    self.select_button = Button(lambda: tr("Select"), click_callback=lambda: self._set_result(DialogResult.CONFIRM), button_style=ButtonStyle.PRIMARY)
+    self.cancel_button = Button(lambda: tr("Cancel"), click_callback=lambda: self._set_result(DialogResult.CANCEL), font_size=BUTTON_FONT_SIZE)
+    self.select_button = Button(lambda: tr("Select"), click_callback=lambda: self._set_result(DialogResult.CONFIRM),
+                                font_size=BUTTON_FONT_SIZE, button_style=ButtonStyle.PRIMARY)
 
   def _set_result(self, result: DialogResult):
     gui_app.pop_widget()
@@ -51,11 +55,12 @@ class MultiOptionDialog(Widget):
     content_rect = rl.Rectangle(dialog_rect.x + MARGIN, dialog_rect.y + MARGIN,
                                 dialog_rect.width - 2 * MARGIN, dialog_rect.height - 2 * MARGIN)
 
-    gui_label(rl.Rectangle(content_rect.x, content_rect.y, content_rect.width, TITLE_FONT_SIZE), self.title, 70, font_weight=FontWeight.BOLD)
+    gui_label(rl.Rectangle(content_rect.x, content_rect.y, content_rect.width, TITLE_HEIGHT),
+              self.title, TITLE_FONT_SIZE, font_weight=FontWeight.BOLD)
 
     # Options area
-    options_y = content_rect.y + TITLE_FONT_SIZE + ITEM_SPACING
-    options_h = content_rect.height - TITLE_FONT_SIZE - BUTTON_HEIGHT - 2 * ITEM_SPACING
+    options_y = content_rect.y + TITLE_HEIGHT + ITEM_SPACING
+    options_h = content_rect.height - TITLE_HEIGHT - BUTTON_HEIGHT - 2 * ITEM_SPACING
     options_rect = rl.Rectangle(content_rect.x, options_y, content_rect.width, options_h)
 
     # Update button styles and set width based on selection
