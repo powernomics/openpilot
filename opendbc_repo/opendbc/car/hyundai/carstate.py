@@ -138,6 +138,8 @@ class CarState(CarStateBase):
           ret.cruiseState.leadDistanceBars = int(bars)
 
     ret.brakePressed = cp.vl["TCS13"]["DriverOverride"] == 2  # 2 includes regen braking by user on HEV/EV
+    if self.CP.carFingerprint == CAR.KIA_STINGER:
+      ret.deprecated.brakeLights = bool(cp.vl["TCS13"]["BrakeLight"])
     ret.brakeHoldActive = cp.vl["TCS15"]["AVH_LAMP"] == 2  # 0 OFF, 1 ERROR, 2 ACTIVE, 3 READY
     ret.parkingBrake = cp.vl["TCS13"]["PBRAKE_ACT"] == 1
     ret.espDisabled = cp.vl["TCS11"]["TCS_PAS"] == 1

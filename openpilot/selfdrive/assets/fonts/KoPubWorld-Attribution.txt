@@ -1,0 +1,12 @@
+KoPubWorld Dotum Medium (KoPubWorld 돋움체 Medium)
+
+Copyright (c) 2018 Korea Publisher Society. Font designed by FONTRIX Inc.
+Copyright holders: Ministry of Culture, Sports and Tourism and Korea Publisher Society.
+
+The bundled TrueType font is unmodified and comes from the Korea Publisher Society's official distribution:
+https://www.kopus.org/biz-electronic-font2/
+
+The official license terms are included in KoPubWorld-LICENSE.pdf.
+
+Public source and attribution information (Korea Open Government License, Type 1):
+https://www.kogl.or.kr/recommend/recommendDivView.do?division=font&recommendIdx=41236

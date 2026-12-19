@@ -58,6 +58,7 @@ class UIState:
         "extrinsicsCalibration",
         "radarState",
         "deviceState",
+        "peripheralState",
         "pandaStates",
         "carParams",
         "driverMonitoringState",
