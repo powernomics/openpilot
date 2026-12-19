@@ -8,19 +8,21 @@ from openpilot.system.ui.lib.wrap_text import wrap_text
 from openpilot.selfdrive.ui.mici.layouts.settings.firehose import FirehoseLayoutBase
 
 TITLE = tr_noop("Firehose Mode")
-DESCRIPTION = tr_noop(
-  "openpilot learns to drive by watching humans, like you, drive.\n\n"
-  + "Firehose Mode allows you to maximize your training data uploads to improve "
-  + "openpilot's driving models. More data means bigger models, which means better driving."
+DESCRIPTION = (
+  tr_noop("openpilot learns to drive by watching humans, like you, drive."),
+  tr_noop("Firehose Mode allows you to maximize your training data uploads to improve openpilot's driving models."),
+  tr_noop("More data means bigger models, which means better driving."),
 )
-INSTRUCTIONS = tr_noop(
-  "For maximum effectiveness, bring your device inside and connect to a good USB-C adapter and Wi-Fi weekly.\n\n"
-  + "Firehose Mode can also work while you're driving if connected to a hotspot or unlimited SIM card.\n\n\n"
-  + "Frequently Asked Questions\n\n"
-  + "Does it matter how or where I drive? Nope, just drive as you normally would.\n\n"
-  + "Do all of my segments get pulled in Firehose Mode? No, we selectively pull a subset of your segments.\n\n"
-  + "What's a good USB-C adapter? Any fast phone or laptop charger should be fine.\n\n"
-  + "Does it matter which software I run? Yes, only upstream openpilot (and particular forks) are able to be used for training."
+INSTRUCTIONS = (
+  tr_noop("For maximum effectiveness, bring your device inside and connect to a good USB-C adapter and Wi-Fi weekly."),
+  tr_noop("Firehose Mode can also work while you're driving if connected to a hotspot or unlimited SIM card."),
+)
+FAQ = (
+  tr_noop("Frequently Asked Questions"),
+  tr_noop("Does it matter how or where I drive? Nope, just drive as you normally would."),
+  tr_noop("Do all of my segments get pulled in Firehose Mode? No, we selectively pull a subset of your segments."),
+  tr_noop("What's a good USB-C adapter? Any fast phone or laptop charger should be fine."),
+  tr_noop("Does it matter which software I run? Yes, only upstream openpilot (and particular forks) are able to be used for training."),
 )
 
 
@@ -33,6 +35,11 @@ class FirehoseLayout(FirehoseLayoutBase):
   def show_event(self):
     super().show_event()
     self._scroll_panel.set_offset(0)
+
+  def _get_status(self) -> tuple[str, rl.Color]:
+    if self._is_active():
+      return tr("ACTIVE"), self.GREEN
+    return tr("INACTIVE: connect to an unmetered network"), self.RED
 
   def _render(self, rect: rl.Rectangle):
     # Calculate content dimensions
@@ -58,7 +65,8 @@ class FirehoseLayout(FirehoseLayoutBase):
     y += 200
 
     # Description
-    y = self._draw_wrapped_text(x, y, w, tr(DESCRIPTION), gui_app.font(FontWeight.NORMAL), 54, rl.WHITE)
+    learning, uploads, benefit = map(tr, DESCRIPTION)
+    y = self._draw_wrapped_text(x, y, w, f"{learning}\n\n{uploads} {benefit}", gui_app.font(FontWeight.NORMAL), 54, rl.WHITE)
     y += 40 + 20
 
     # Separator
@@ -83,7 +91,9 @@ class FirehoseLayout(FirehoseLayoutBase):
     y += 30 + 20
 
     # Instructions
-    y = self._draw_wrapped_text(x, y, w, tr(INSTRUCTIONS), gui_app.font(FontWeight.NORMAL), 48, self.LIGHT_GRAY)
+    instructions = "\n\n".join(map(tr, INSTRUCTIONS))
+    faq = "\n\n".join(map(tr, FAQ))
+    y = self._draw_wrapped_text(x, y, w, f"{instructions}\n\n\n{faq}", gui_app.font(FontWeight.NORMAL), 48, self.LIGHT_GRAY)
 
     # bottom margin + remove effect of scroll offset
     return int(round(y - self._scroll_panel.offset + 40))

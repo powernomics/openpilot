@@ -66,12 +66,6 @@ class FirehoseLayoutBase(Widget):
     # connected to an unmetered network
     return not ui_state.sm["deviceState"].networkMetered and ui_state.sm["deviceState"].networkType != 0
 
-  def _get_status(self) -> tuple[str, rl.Color]:
-    if self._is_active():
-      return tr("ACTIVE"), self.GREEN
-    else:
-      return tr("INACTIVE: connect to an unmetered network"), self.RED
-
   def _fetch_firehose_stats(self):
     try:
       dongle_id = self._params.get("DongleId")

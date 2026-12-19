@@ -294,6 +294,64 @@ msgstr "파이어호스"
 msgid "Firehose Mode"
 msgstr "파이어호스 모드"
 
+#: openpilot/selfdrive/ui/layouts/settings/firehose.py
+msgid "openpilot learns to drive by watching humans, like you, drive."
+msgstr "openpilot은 여러분의 실제 주행 데이터를 바탕으로 주행 모델을 학습합니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/firehose.py
+msgid "Firehose Mode allows you to maximize your training data uploads to improve openpilot's driving models."
+msgstr "파이어호스 모드는 학습 데이터 업로드를 늘려 openpilot의 주행 모델 개선을 돕습니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/firehose.py
+msgid "More data means bigger models, which means better driving."
+msgstr "데이터가 많을수록 더 큰 모델을 학습시켜 주행 성능을 높일 수 있습니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/firehose.py
+msgid "For maximum effectiveness, bring your device inside and connect to a good USB-C adapter and Wi-Fi weekly."
+msgstr "원활한 업로드를 위해 매주 기기를 실내로 가져와 USB-C 고속 충전기와 Wi-Fi에 연결하세요."
+
+#: openpilot/selfdrive/ui/layouts/settings/firehose.py
+msgid "Firehose Mode can also work while you're driving if connected to a hotspot or unlimited SIM card."
+msgstr "핫스팟이나 데이터 무제한 SIM에 연결하면 주행 중에도 파이어호스 모드를 이용할 수 있습니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/firehose.py
+msgid "Frequently Asked Questions"
+msgstr "자주 묻는 질문"
+
+#: openpilot/selfdrive/ui/layouts/settings/firehose.py
+msgid "Does it matter how or where I drive? Nope, just drive as you normally would."
+msgstr ""
+"어디서 어떻게 운전해야 하나요?\n"
+"평소처럼 운전하면 됩니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/firehose.py
+msgid "Do all of my segments get pulled in Firehose Mode? No, we selectively pull a subset of your segments."
+msgstr ""
+"모든 주행 구간이 업로드되나요?\n"
+"파이어호스 모드에서는 일부 구간을 선별해 업로드합니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/firehose.py
+msgid "What's a good USB-C adapter? Any fast phone or laptop charger should be fine."
+msgstr ""
+"어떤 USB-C 어댑터를 쓰면 되나요?\n"
+"휴대전화나 노트북용 고속 충전기를 쓰면 됩니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/firehose.py
+msgid "Does it matter which software I run? Yes, only upstream openpilot (and particular forks) are able to be used for training."
+msgstr ""
+"어떤 소프트웨어를 써야 하나요?\n"
+"공식 openpilot과 일부 포크의 주행 데이터만 학습에 사용할 수 있습니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/firehose.py
+msgid "INACTIVE: connect to an unmetered network"
+msgstr ""
+"비활성\n"
+"비종량제 네트워크에 연결하세요."
+
+#: openpilot/selfdrive/ui/layouts/settings/firehose.py
+msgid "ACTIVE"
+msgstr "활성"
+
 #: openpilot/system/ui/widgets/network.py
 msgid "Forget"
 msgstr "삭제"
