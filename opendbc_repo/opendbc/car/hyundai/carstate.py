@@ -14,6 +14,7 @@ ButtonType = structs.CarState.ButtonEvent.Type
 PREV_BUTTON_SAMPLES = 8
 CLUSTER_SAMPLE_RATE = 20  # frames
 STANDSTILL_THRESHOLD = 12 * 0.03125
+STINGER_SCC_STATUS_TIMEOUT_NS = 100_000_000
 
 # Cancel button can sometimes be ACC pause/resume button, main button can also enable on some cars
 ENABLE_BUTTONS = (Buttons.RES_ACCEL, Buttons.SET_DECEL, Buttons.CANCEL)
@@ -129,6 +130,12 @@ class CarState(CarStateBase):
       ret.cruiseState.standstill = cp_cruise.vl["SCC11"]["SCCInfoDisplay"] == 4.
       ret.cruiseState.nonAdaptive = cp_cruise.vl["SCC11"]["SCCInfoDisplay"] == 2.  # Shows 'Cruise Control' on dash
       ret.cruiseState.speed = cp_cruise.vl["SCC11"]["VSetDis"] * speed_conv
+      if self.CP.flags & HyundaiFlags.STINGER_SCC_LEAD:
+        timestamp = cp_cam.ts_nanos["SCC11"]["TauGapSet"]
+        now = max(cp.last_nonempty_nanos, cp_cam.last_nonempty_nanos)
+        bars = cp_cam.vl["SCC11"]["TauGapSet"]
+        if timestamp > 0 and 0 <= now - timestamp <= STINGER_SCC_STATUS_TIMEOUT_NS and 1 <= bars <= 4:
+          ret.cruiseState.leadDistanceBars = int(bars)
 
     ret.brakePressed = cp.vl["TCS13"]["DriverOverride"] == 2  # 2 includes regen braking by user on HEV/EV
     ret.brakeHoldActive = cp.vl["TCS15"]["AVH_LAMP"] == 2  # 0 OFF, 1 ERROR, 2 ACTIVE, 3 READY
@@ -310,7 +317,9 @@ class CarState(CarStateBase):
     if CP.flags & HyundaiFlags.CANFD:
       return self.get_can_parsers_canfd(CP)
 
+    # This optional SCC11 copy does not participate in factory cruise message liveness.
+    cam_msgs = [("SCC11", float("nan"))] if CP.flags & HyundaiFlags.STINGER_SCC_LEAD else []
     return {
       Bus.pt: CANParser(DBC[CP.carFingerprint][Bus.pt], [], 0),
-      Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], [], 2),
+      Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], cam_msgs, 2),
     }

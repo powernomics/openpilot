@@ -1,5 +1,6 @@
 import os
 import time
+from collections.abc import Callable
 
 from opendbc.car import gen_empty_fingerprint
 from opendbc.car.can_definitions import CanRecvCallable, CanSendCallable
@@ -149,7 +150,8 @@ def fingerprint(can_recv: CanRecvCallable, can_send: CanSendCallable, set_obd_mu
 
 
 def get_car(can_recv: CanRecvCallable, can_send: CanSendCallable, set_obd_multiplexing: ObdCallback, alpha_long_allowed: bool,
-            is_release: bool, cached_params: CarParamsT | None = None):
+            is_release: bool, cached_params: CarParamsT | None = None,
+            configure: Callable[[CarParamsT, dict[int, dict[int, int]]], bool] | None = None):
   candidate, fingerprints, vin, car_fw, source, exact_match = fingerprint(can_recv, can_send, set_obd_multiplexing, cached_params)
 
   if candidate is None:
@@ -157,11 +159,19 @@ def get_car(can_recv: CanRecvCallable, can_send: CanSendCallable, set_obd_multip
     candidate = "MOCK"
 
   CarInterface = interfaces[candidate]
-  CP: CarParams = CarInterface.get_params(candidate, fingerprints, car_fw, alpha_long_allowed, is_release, docs=False)
-  CP.carVin = vin
-  CP.carFw = car_fw
-  CP.fingerprintSource = source
-  CP.fuzzyFingerprint = not exact_match
+
+  def make_params(alpha_long: bool) -> CarParamsT:
+    CP = CarInterface.get_params(candidate, fingerprints, car_fw, alpha_long, is_release, docs=False)
+    CP.carVin = vin
+    CP.carFw = car_fw
+    CP.fingerprintSource = source
+    CP.fuzzyFingerprint = not exact_match
+    return CP
+
+  CP = make_params(alpha_long_allowed)
+  if configure is not None and not configure(CP, fingerprints) and CP.openpilotLongitudinalControl:
+    CP = make_params(False)
+    configure(CP, fingerprints)
 
   return interfaces[CP.carFingerprint](CP)
 
