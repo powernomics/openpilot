@@ -177,10 +177,7 @@ class Car:
     if not stinger_firmware_matches(CP):
       self.stinger_scc_boot_detail = "Stinger firmware match incomplete"
     elif settings.vehicle == STINGER_CAN2_PROFILE:
-      observed = fingerprints.get(2, {})
-      missing = "/".join(name for address, name in FACTORY_SCC_MESSAGES.items() if observed.get(address) != 8)
-      if missing:
-        self.stinger_scc_boot_detail = f"CAN2 startup missing {missing}"
+      self.stinger_scc_boot_detail = "CAN2 safety profile unavailable"
     return configured
 
   def _stinger_can_error_detail(self, timestamp: int) -> str:

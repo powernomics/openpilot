@@ -132,10 +132,11 @@ def configure_stinger_scc(CP: structs.CarParamsT, fingerprints: dict[int, dict[i
   # Boot traffic can be mirrored before the Panda relay opens. Preserve the factory
   # CAN0 profile when automatic detection sees SCC or FCA on the powertrain bus.
   auto_camera = selected_car is None and not any(addr in powertrain for addr in FACTORY_SCC_ADDRESSES)
-  camera_candidate = camera_has_cruise and (settings.vehicle == STINGER_CAN2_PROFILE or auto_camera)
+  # For explicit CAN2 wiring, the live checks in Card verify the route after the relay opens.
+  camera_candidate = settings.vehicle == STINGER_CAN2_PROFILE or (auto_camera and camera_has_cruise)
   if (camera_candidate and len(CP.safetyConfigs) == 1
       and CP.safetyConfigs[0].safetyModel == structs.CarParams.SafetyModel.hyundai):
-    # Keep both the host parser and the stock Panda SCC12 receive check on the observed factory bus.
+    # Keep the host parser and the Panda SCC12 receive check on the same factory bus.
     CP.flags |= (HyundaiFlags.CAMERA_SCC | HyundaiFlags.USE_FCA).value
     CP.safetyConfigs[0].safetyParam |= HyundaiSafetyFlags.CAMERA_SCC.value
 
