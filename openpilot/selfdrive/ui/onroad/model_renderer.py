@@ -84,11 +84,15 @@ class ModelRenderer(Widget):
     return np.zeros(2, dtype=np.float32)
 
   def _render(self, rect: rl.Rectangle):
+    lane_geometry_ready = self._draw_model(rect)
+    self._draw_blind_spots(use_lane_lines=lane_geometry_ready)
+
+  def _draw_model(self, rect: rl.Rectangle) -> bool:
     sm = ui_state.sm
 
     # Check if data is up-to-date
     if not ui_state.received_since_started("extrinsicsCalibration") or not ui_state.received_since_started("modelV2"):
-      return
+      return False
 
     # Set up clipping region
     self._clip_region = rl.Rectangle(
@@ -112,7 +116,7 @@ class ModelRenderer(Widget):
 
       path_x_array = self._path.raw_points[:, 0]
       if path_x_array.size == 0:
-        return
+        return False
 
       self._update_model(lead_one, path_x_array)
       if render_lead_indicator:
@@ -122,11 +126,9 @@ class ModelRenderer(Widget):
     # Draw elements
     self._draw_lane_lines()
     self._draw_path()
-    if ui_state.CP is not None and ui_state.CP.carFingerprint == HYUNDAI.KIA_STINGER:
-      self._draw_blind_spots()
-
     if render_lead_indicator and radar_state:
       self._draw_lead_indicator()
+    return sm.all_checks(["modelV2", "extrinsicsCalibration"])
 
   def _update_raw_points(self, model):
     """Update raw 3D points from model data"""
@@ -301,9 +303,13 @@ class ModelRenderer(Widget):
       effect.x = 0.0
     self._blind_spot_turn_started = [None, None]
 
-  def _draw_blind_spots(self):
+  def _draw_blind_spots(self, *, use_lane_lines: bool):
+    if ui_state.CP is None or ui_state.CP.carFingerprint != HYUNDAI.KIA_STINGER:
+      self._reset_blind_spots()
+      return
+
     sm = ui_state.sm
-    if (not sm.all_checks(["carState", "modelV2"]) or not ui_state.received_since_started("carState")
+    if (not sm.all_checks(["carState"]) or not ui_state.received_since_started("carState")
         or not sm["carState"].canValid):
       self._reset_blind_spots()
       return
@@ -328,24 +334,52 @@ class ModelRenderer(Widget):
       else:
         self._blind_spot_turn_started[i] = None
 
+      if opacity <= 0.01:
+        continue
       lane_index = i + 1
-      if opacity > 0.01 and self._lane_line_probs[lane_index] >= 0.35:
-        color = tuple(round(orange + (red - orange) * urgency) for orange, red in zip(BLIND_SPOT_ORANGE, BLIND_SPOT_RED, strict=True))
-        self._draw_blind_spot_ribbon(self._lane_lines[lane_index].raw_points, side, opacity * strength, color)
+      color = tuple(round(orange + (red - orange) * urgency) for orange, red in zip(BLIND_SPOT_ORANGE, BLIND_SPOT_RED, strict=True))
+      if use_lane_lines and self._lane_line_probs[lane_index] >= 0.35:
+        if self._draw_blind_spot_ribbon(self._lane_lines[lane_index].raw_points, side, opacity * strength, color):
+          continue
+      self._draw_blind_spot_edge(side, opacity * strength, color)
 
-  def _draw_blind_spot_ribbon(self, lane: np.ndarray, side: int, opacity: float, color: tuple[int, ...]):
+  def _draw_blind_spot_ribbon(self, lane: np.ndarray, side: int, opacity: float, color: tuple[int, ...]) -> bool:
     if not lane.size:
-      return
+      return False
 
+    rect = self._rect
+    drawn = False
     max_distance = min(45.0, float(lane[-1, 0]))
     max_idx = self._get_path_length_idx(lane[:, 0], max_distance)
     for half_width, alpha in BLIND_SPOT_LAYERS:
       points = self._map_line_to_polygon(lane, half_width, 0.0, max_idx, max_distance, allow_invert=False,
                                          y_shift=side * (0.025 + half_width))
+      if len(points) < 3:
+        continue
+      x, y = points.T
+      if x.max() <= rect.x or x.min() >= rect.x + rect.width or y.max() <= rect.y or y.min() >= rect.y + rect.height:
+        continue
       gradient = Gradient((0.0, 1.0), (0.0, 0.0),
                           [rl.Color(*color, int(alpha * opacity)), rl.Color(*color, int(alpha * opacity * 0.75)), rl.Color(*color, 0)],
                           [0.0, 0.35, 0.80])
-      draw_polygon(self._rect, points, gradient=gradient)
+      draw_polygon(rect, points, gradient=gradient)
+      drawn = True
+    return drawn
+
+  def _draw_blind_spot_edge(self, side: int, opacity: float, color: tuple[int, ...]):
+    rect = self._rect
+    width = min(120.0, rect.width * 0.12)
+    height = min(320.0, rect.height * 0.35)
+    margin = 20
+    x = rect.x + margin if side < 0 else rect.x + rect.width - width - margin
+    y = rect.y + (rect.height - height) * 0.56
+    fade = height / 4
+    glow = rl.Color(*color, round(220 * opacity))
+    clear = rl.Color(*color, 0)
+    left, right = (glow, clear) if side < 0 else (clear, glow)
+    rl.draw_rectangle_gradient_ex(rl.Rectangle(x, y, width, fade), clear, left, right, clear)
+    rl.draw_rectangle_gradient_ex(rl.Rectangle(x, y + fade, width, height - 2 * fade), left, left, right, right)
+    rl.draw_rectangle_gradient_ex(rl.Rectangle(x, y + height - fade, width, fade), left, clear, clear, right)
 
   def _draw_lead_indicator(self):
     # Draw lead vehicles if available
