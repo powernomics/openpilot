@@ -5,6 +5,7 @@ from opendbc.car.car_helpers import interfaces
 from opendbc.car.interfaces import MAX_CTRL_SPEED
 from opendbc.car.toyota.values import ToyotaFlags
 
+from openpilot.selfdrive.car.scc_following import uses_scc_following
 from openpilot.selfdrive.selfdrived.events import Events
 
 ButtonType = structs.CarState.ButtonEvent.Type
@@ -121,6 +122,8 @@ class CarEvents:
       events.add(EventName.stockFcw)
     if CS.stockAeb:
       events.add(EventName.stockAeb)
+      if self.CP.openpilotLongitudinalControl and uses_scc_following(self.CP):
+        events.add(EventName.pcmDisable)
     if CS.stockLkas:
       events.add(EventName.stockLkas)
     if CS.vEgo > MAX_CTRL_SPEED:

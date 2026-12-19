@@ -38,8 +38,10 @@ class RadarInterface(RadarInterfaceBase):
     self.use_scc = bool(CP.flags & HyundaiFlags.STINGER_SCC_LEAD)
     if self.use_scc:
       primary_bus = 2 if CP.flags & HyundaiFlags.CAMERA_SCC else 0
+      # In alpha, CAN0 carries openpilot's SCC output. Read only the isolated factory source.
+      scc_buses = (primary_bus,) if CP.openpilotLongitudinalControl else (primary_bus, 2 - primary_bus)
       self.scc_parsers = tuple(CANParser(DBC[CP.carFingerprint][Bus.pt], [("SCC11", 50)], bus)
-                               for bus in (primary_bus, 2 - primary_bus))
+                               for bus in scc_buses)
       self.rcp = self.scc_parsers[0]
       self.trigger_msg = SCC11_ADDR
     else:
