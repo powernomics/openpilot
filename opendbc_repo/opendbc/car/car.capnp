@@ -244,6 +244,7 @@ struct CarState {
     available @2 :Bool;
     standstill @4 :Bool;
     nonAdaptive @5 :Bool;
+    leadDistanceBars @7 :UInt8;  # Factory following gap, 1-4. Zero when unavailable.
 
     deprecated :group {
       speedOffset @3 :Float32;
