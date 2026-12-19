@@ -294,7 +294,7 @@ class ListItem[A: ItemAction | None](Widget):
 
   def show_event(self):
     super().show_event()
-    self._set_description_visible(False)
+    self.set_description_visible(False)
 
   def set_description_opened_callback(self, callback: Callable) -> None:
     self.description_opened_callback = callback
@@ -319,15 +319,15 @@ class ListItem[A: ItemAction | None](Widget):
         # Click was on right item, don't toggle description
         return
 
-    self._set_description_visible(not self.description_visible)
+    self.set_description_visible(not self.description_visible)
 
-  def _set_description_visible(self, visible: bool):
+  def set_description_visible(self, visible: bool):
     if self.description and self.description_visible != visible:
       self.description_visible = visible
       # do callback first in case receiver changes description
-      if self.description_visible and self.description_opened_callback is not None:
-        self.description_opened_callback()
-        # Call _update_state to catch any description changes
+      if self.description_visible:
+        if self.description_opened_callback is not None:
+          self.description_opened_callback()
         self._update_state()
 
       content_width = int(self._rect.width - ITEM_PADDING * 2)
