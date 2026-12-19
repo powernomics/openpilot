@@ -6,6 +6,7 @@ from opendbc.can import CANDefine, CANParser
 from opendbc.car import Bus, create_button_events, structs
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.hyundai.hyundaicanfd import CanBus
+from opendbc.car.hyundai.radar_interface import get_fresh_scc11_parser
 from opendbc.car.hyundai.values import HyundaiFlags, CAR, DBC, Buttons, CarControllerParams
 from opendbc.car.interfaces import CarStateBase
 
@@ -14,7 +15,6 @@ ButtonType = structs.CarState.ButtonEvent.Type
 PREV_BUTTON_SAMPLES = 8
 CLUSTER_SAMPLE_RATE = 20  # frames
 STANDSTILL_THRESHOLD = 12 * 0.03125
-STINGER_SCC_STATUS_TIMEOUT_NS = 100_000_000
 
 # Cancel button can sometimes be ACC pause/resume button, main button can also enable on some cars
 ENABLE_BUTTONS = (Buttons.RES_ACCEL, Buttons.SET_DECEL, Buttons.CANCEL)
@@ -131,11 +131,13 @@ class CarState(CarStateBase):
       ret.cruiseState.nonAdaptive = cp_cruise.vl["SCC11"]["SCCInfoDisplay"] == 2.  # Shows 'Cruise Control' on dash
       ret.cruiseState.speed = cp_cruise.vl["SCC11"]["VSetDis"] * speed_conv
       if self.CP.flags & HyundaiFlags.STINGER_SCC_LEAD:
-        timestamp = cp_cam.ts_nanos["SCC11"]["TauGapSet"]
         now = max(cp.last_nonempty_nanos, cp_cam.last_nonempty_nanos)
-        bars = cp_cam.vl["SCC11"]["TauGapSet"]
-        if timestamp > 0 and 0 <= now - timestamp <= STINGER_SCC_STATUS_TIMEOUT_NS and 1 <= bars <= 4:
-          ret.cruiseState.leadDistanceBars = int(bars)
+        other_bus = cp if cp_cruise is cp_cam else cp_cam
+        scc = get_fresh_scc11_parser((cp_cruise, other_bus), now)
+        if scc is not None:
+          bars = scc.vl["SCC11"]["TauGapSet"]
+          if 1 <= bars <= 4:
+            ret.cruiseState.leadDistanceBars = int(bars)
 
     ret.brakePressed = cp.vl["TCS13"]["DriverOverride"] == 2  # 2 includes regen braking by user on HEV/EV
     if self.CP.carFingerprint == CAR.KIA_STINGER:

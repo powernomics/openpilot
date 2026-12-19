@@ -1,6 +1,7 @@
 import math
 
 from opendbc.can import CANParser
+from opendbc.can.parser import MAX_BAD_COUNTER
 from opendbc.car import Bus, structs
 from opendbc.car.interfaces import RadarInterfaceBase
 from opendbc.car.hyundai.values import DBC, HyundaiFlags
@@ -8,6 +9,17 @@ from opendbc.car.hyundai.values import DBC, HyundaiFlags
 RADAR_START_ADDR = 0x500
 RADAR_MSG_COUNT = 32
 SCC11_ADDR = 0x420
+SCC11_LEN = 8
+SCC11_TIMEOUT_NS = 100_000_000
+
+
+def get_fresh_scc11_parser(parsers: tuple[CANParser, ...], timestamp: int) -> CANParser | None:
+  for parser in parsers:
+    message = parser.message_states.get(SCC11_ADDR)
+    if (message is not None and message.timestamps and message.timestamps[-1] > 0 and message.counter_fail < MAX_BAD_COUNTER
+        and 0 <= timestamp - message.timestamps[-1] <= SCC11_TIMEOUT_NS):
+      return parser
+  return None
 
 # POC for parsing corner radars: https://github.com/commaai/openpilot/pull/24221/
 
@@ -25,8 +37,10 @@ class RadarInterface(RadarInterfaceBase):
     super().__init__(CP)
     self.use_scc = bool(CP.flags & HyundaiFlags.STINGER_SCC_LEAD)
     if self.use_scc:
-      # Read the factory SCC11 source on CAN 2.
-      self.rcp = CANParser(DBC[CP.carFingerprint][Bus.pt], [("SCC11", 50)], 2)
+      primary_bus = 2 if CP.flags & HyundaiFlags.CAMERA_SCC else 0
+      self.scc_parsers = tuple(CANParser(DBC[CP.carFingerprint][Bus.pt], [("SCC11", 50)], bus)
+                               for bus in (primary_bus, 2 - primary_bus))
+      self.rcp = self.scc_parsers[0]
       self.trigger_msg = SCC11_ADDR
     else:
       self.rcp = None if CP.radarUnavailable else get_radar_can_parser(CP)
@@ -41,16 +55,21 @@ class RadarInterface(RadarInterfaceBase):
       return None
 
     # The SCC runs at 50 Hz; radarTracks and modelV2 run at 20 Hz.
-    updated = self.rcp.update(can_strings)
+    scc_frames = [(timestamp, [frame for frame in frames if frame[0] == SCC11_ADDR and len(frame[1]) == SCC11_LEN])
+                  for timestamp, frames in can_strings]
+    for parser in self.scc_parsers:
+      parser.update(scc_frames)
     self.frame += 1
     if self.frame % 5:
       return None
 
-    last_scc = self.rcp.ts_nanos["SCC11"]["ACC_ObjDist"]
-    if not last_scc or not 0 <= can_strings[-1][0] - last_scc <= 100_000_000:
+    active_parser = get_fresh_scc11_parser(self.scc_parsers, can_strings[-1][0])
+    if active_parser is not self.rcp:
       self.pts.clear()
+      self.rcp = active_parser
+    if active_parser is None:
       return structs.RadarData()
-    return self._update(self.rcp, updated)
+    return self._update(active_parser, ())
 
   def _update(self, rcp, updated_messages):
     ret = structs.RadarData()
