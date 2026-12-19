@@ -9,7 +9,8 @@ from opendbc.car.car_helpers import get_car
 from opendbc.car.hyundai.radar_interface import SCC11_ADDR
 from opendbc.car.hyundai.values import CAR, HyundaiFlags, HyundaiSafetyFlags
 from openpilot.selfdrive.car.scc_following import (FACTORY_SCC_ADDRESSES, RELAY_SETTLE_NS, SCC_BUS_SAMPLE_NS, SCC_CRUISE_ADDRESSES, SCC_MESSAGE_TIMEOUT_NS,
-                                                SccFollowingSettings, StingerSccBusCheck, configure_stinger_scc, uses_scc_following)
+                                                STINGER_CAN2_PROFILE, STINGER_STOCK_PROFILE, SccFollowingSettings, StingerSccBusCheck,
+                                                configure_stinger_scc, uses_scc_following)
 
 
 class TestStingerCan2Scc(unittest.TestCase):
@@ -34,11 +35,15 @@ class TestStingerCan2Scc(unittest.TestCase):
   def test_factory_scc_bus_selection(self):
     routes = (
       (FACTORY_SCC_ADDRESSES, (), "auto", True),
+      (SCC_CRUISE_ADDRESSES, (), "auto", True),
       (FACTORY_SCC_ADDRESSES, FACTORY_SCC_ADDRESSES, "auto", False),
-      (FACTORY_SCC_ADDRESSES, FACTORY_SCC_ADDRESSES, "stinger_2018", True),
-      (SCC_CRUISE_ADDRESSES, (), "stinger_2018", True),
-      (SCC_CRUISE_ADDRESSES, FACTORY_SCC_ADDRESSES, "stinger_2018", False),
-      ((), FACTORY_SCC_ADDRESSES, "stinger_2018", False),
+      (SCC_CRUISE_ADDRESSES, (0x38D,), "auto", False),
+      (FACTORY_SCC_ADDRESSES, FACTORY_SCC_ADDRESSES, STINGER_STOCK_PROFILE, False),
+      (SCC_CRUISE_ADDRESSES, (), STINGER_STOCK_PROFILE, False),
+      ((), FACTORY_SCC_ADDRESSES, STINGER_STOCK_PROFILE, False),
+      (FACTORY_SCC_ADDRESSES, FACTORY_SCC_ADDRESSES, STINGER_CAN2_PROFILE, True),
+      (SCC_CRUISE_ADDRESSES, FACTORY_SCC_ADDRESSES, STINGER_CAN2_PROFILE, True),
+      ((SCC11_ADDR,), FACTORY_SCC_ADDRESSES, STINGER_CAN2_PROFILE, False),
     )
     for camera, powertrain, vehicle, camera_scc in routes:
       with self.subTest(camera=camera, powertrain=powertrain, vehicle=vehicle):
@@ -59,18 +64,27 @@ class TestStingerCan2Scc(unittest.TestCase):
 
   def test_manual_profile_does_not_override_vehicle_identification(self):
     interface = self.get_interface(camera=FACTORY_SCC_ADDRESSES, powertrain=FACTORY_SCC_ADDRESSES,
-                                   vehicle="stinger_2018", source=structs.CarParams.FingerprintSource.fixed)
+                                   vehicle=STINGER_CAN2_PROFILE, source=structs.CarParams.FingerprintSource.fixed)
     self.assertFalse(interface.CP.flags & HyundaiFlags.CAMERA_SCC)
     self.assertFalse(uses_scc_following(interface.CP))
 
-  def test_auto_with_scc_enabled_can_use_mirrored_boot_traffic(self):
-    interface = self.get_interface(camera=FACTORY_SCC_ADDRESSES, powertrain=FACTORY_SCC_ADDRESSES, vehicle="auto", scc=True)
-    cp = interface.CP
-    self.assertTrue(cp.flags & HyundaiFlags.CAMERA_SCC)
-    self.assertTrue(cp.safetyConfigs[0].safetyParam & HyundaiSafetyFlags.CAMERA_SCC)
-    self.assertTrue(uses_scc_following(cp))
-    self.assertTrue(cp.pcmCruise)
-    self.assertFalse(cp.openpilotLongitudinalControl)
+  def test_scc_enabled_keeps_factory_can0_after_mirrored_boot(self):
+    packer = CANPacker("hyundai_can_generated")
+    cruise = packer.make_can_msg("SCC11", 0, {"MainMode_ACC": 1, "TauGapSet": 2})
+    lkas = packer.make_can_msg("LKAS11", 2, {})
+    for vehicle in ("auto", "stinger_2018"):
+      with self.subTest(vehicle=vehicle):
+        interface = self.get_interface(camera=FACTORY_SCC_ADDRESSES, powertrain=FACTORY_SCC_ADDRESSES, vehicle=vehicle)
+        cp = interface.CP
+        self.assertFalse(cp.flags & HyundaiFlags.CAMERA_SCC)
+        self.assertFalse(cp.safetyConfigs[0].safetyParam & HyundaiSafetyFlags.CAMERA_SCC)
+        self.assertTrue(uses_scc_following(cp))
+        self.assertTrue(cp.pcmCruise)
+        self.assertFalse(cp.openpilotLongitudinalControl)
+        for frame in range(5):
+          state = interface.update([(1_000_000_000 + frame * 20_000_000, [cruise, lkas])])
+        self.assertTrue(state.cruiseState.available)
+        self.assertEqual(state.cruiseState.leadDistanceBars, 2)
 
   def test_other_models_keep_their_original_parameters(self):
     cp = self.get_interface(car=CAR.HYUNDAI_ELANTRA).CP
