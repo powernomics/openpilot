@@ -319,8 +319,12 @@ class CarState(CarStateBase):
     if CP.flags & HyundaiFlags.CANFD:
       return self.get_can_parsers_canfd(CP)
 
-    # This optional SCC11 copy does not participate in factory cruise message liveness.
-    cam_msgs = [("SCC11", float("nan"))] if CP.flags & HyundaiFlags.STINGER_SCC_LEAD else []
+    cam_msgs = []
+    if CP.carFingerprint == CAR.KIA_STINGER and CP.flags & HyundaiFlags.CAMERA_SCC:
+      cam_msgs = [("SCC11", 50), ("SCC12", 50), ("FCA11", 50)]
+    elif CP.flags & HyundaiFlags.STINGER_SCC_LEAD:
+      # The SCC11 copy is optional when factory cruise state comes from CAN 0.
+      cam_msgs = [("SCC11", float("nan"))]
     return {
       Bus.pt: CANParser(DBC[CP.carFingerprint][Bus.pt], [], 0),
       Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], cam_msgs, 2),
