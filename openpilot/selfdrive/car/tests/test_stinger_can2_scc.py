@@ -36,6 +36,8 @@ class TestStingerCan2Scc(unittest.TestCase):
     routes = (
       (FACTORY_SCC_ADDRESSES, (), "auto", True),
       (SCC_CRUISE_ADDRESSES, (), "auto", True),
+      ((SCC11_ADDR,), (), "auto", False),
+      ((), FACTORY_SCC_ADDRESSES, "auto", False),
       (FACTORY_SCC_ADDRESSES, FACTORY_SCC_ADDRESSES, "auto", False),
       (SCC_CRUISE_ADDRESSES, (0x38D,), "auto", False),
       (FACTORY_SCC_ADDRESSES, FACTORY_SCC_ADDRESSES, STINGER_STOCK_PROFILE, False),
@@ -43,7 +45,9 @@ class TestStingerCan2Scc(unittest.TestCase):
       ((), FACTORY_SCC_ADDRESSES, STINGER_STOCK_PROFILE, False),
       (FACTORY_SCC_ADDRESSES, FACTORY_SCC_ADDRESSES, STINGER_CAN2_PROFILE, True),
       (SCC_CRUISE_ADDRESSES, FACTORY_SCC_ADDRESSES, STINGER_CAN2_PROFILE, True),
-      ((SCC11_ADDR,), FACTORY_SCC_ADDRESSES, STINGER_CAN2_PROFILE, False),
+      ((SCC11_ADDR,), FACTORY_SCC_ADDRESSES, STINGER_CAN2_PROFILE, True),
+      ((), FACTORY_SCC_ADDRESSES, STINGER_CAN2_PROFILE, True),
+      ((), (), STINGER_CAN2_PROFILE, True),
     )
     for camera, powertrain, vehicle, camera_scc in routes:
       with self.subTest(camera=camera, powertrain=powertrain, vehicle=vehicle):
@@ -148,7 +152,7 @@ class TestStingerCan2Scc(unittest.TestCase):
     self.assertAlmostEqual(radar_data.points[0].vRel, -2.0)
 
   def test_scc_lead_prefers_cruise_bus_and_expires_both_sources(self):
-    interface = self.get_interface(camera=FACTORY_SCC_ADDRESSES)
+    interface = self.get_interface(camera=(), powertrain=FACTORY_SCC_ADDRESSES, vehicle=STINGER_CAN2_PROFILE)
     self.assertTrue(interface.CP.flags & HyundaiFlags.CAMERA_SCC)
     radar = interface.RadarInterface(interface.CP)
     packer = CANPacker("hyundai_can_generated")
