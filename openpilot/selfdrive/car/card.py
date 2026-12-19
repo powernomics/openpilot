@@ -13,6 +13,7 @@ from openpilot.common.params import Params
 from openpilot.common.realtime import config_realtime_process, Priority, Ratekeeper
 from openpilot.common.swaglog import cloudlog, ForwardingHandler
 
+from opendbc.can.parser import MAX_BAD_COUNTER
 from opendbc.car import DT_CTRL, structs
 from opendbc.car.can_definitions import CanData, CanRecvCallable, CanSendCallable
 from opendbc.car.carlog import carlog
@@ -22,7 +23,8 @@ from opendbc.car.hyundai.values import CAR as HYUNDAI, HyundaiFlags
 from opendbc.car.interfaces import CarInterfaceBase, RadarInterfaceBase
 from openpilot.selfdrive.pandad import can_capnp_to_list, can_list_to_can_capnp
 from openpilot.selfdrive.car.cruise import VCruiseHelper
-from openpilot.selfdrive.car.scc_following import StingerSccBusCheck, configure_stinger_scc, read_scc_settings
+from openpilot.selfdrive.car.scc_following import (FACTORY_SCC_MESSAGES, StingerSccBusCheck, configure_stinger_scc,
+                                                read_scc_settings, stinger_firmware_matches)
 
 REPLAY = "REPLAY" in os.environ
 
@@ -80,6 +82,7 @@ class Car:
     self.last_actuators_output = structs.CarControl.Actuators()
 
     self.params = Params()
+    self.stinger_scc_boot_detail = ""
 
     self.can_callbacks = can_comm_callbacks(self.can_sock, self.pm.sock['sendcan'])
 
@@ -101,7 +104,7 @@ class Car:
         with car.CarParams.from_bytes(cached_params_raw) as _cached_params:
           cached_params = _cached_params
 
-      configure = partial(configure_stinger_scc, settings=read_scc_settings(self.params))
+      configure = partial(self._configure_stinger_scc, settings=read_scc_settings(self.params))
       self.CI = get_car(*self.can_callbacks, obd_callback(self.params), alpha_long_allowed, is_release, cached_params, configure=configure)
       self.RI = interfaces[self.CI.CP.carFingerprint].RadarInterface(self.CI.CP)
       self.CP = self.CI.CP
@@ -166,6 +169,31 @@ class Car:
     # card is driven by can recv, expected at 100Hz
     self.rk = Ratekeeper(100, print_delay_threshold=None)
 
+  def _configure_stinger_scc(self, CP, fingerprints, settings) -> bool:
+    configured = configure_stinger_scc(CP, fingerprints, settings)
+    self.stinger_scc_boot_detail = ""
+    if not configured or CP.carFingerprint != HYUNDAI.KIA_STINGER or CP.flags & HyundaiFlags.CAMERA_SCC:
+      return configured
+    if not stinger_firmware_matches(CP):
+      self.stinger_scc_boot_detail = "Stinger firmware match incomplete"
+    else:
+      observed = fingerprints.get(2, {})
+      missing = "/".join(name for address, name in FACTORY_SCC_MESSAGES.items() if observed.get(address) != 8)
+      if missing:
+        self.stinger_scc_boot_detail = f"CAN2 startup missing {missing}"
+    return configured
+
+  def _stinger_can_error_detail(self, timestamp: int) -> str:
+    invalid_messages = [
+      (parser.bus, message.address, message.name)
+      for parser in self.CI.can_parsers.values()
+      for message in parser.message_states.values()
+      if message.counter_fail >= MAX_BAD_COUNTER or not message.valid(timestamp, parser.bus_timeout)
+    ]
+    if self.stinger_scc_boot_detail and any(address in FACTORY_SCC_MESSAGES for _, address, _ in invalid_messages):
+      return self.stinger_scc_boot_detail
+    return "  |  ".join(f"CAN{bus}: {name}" for bus, _, name in invalid_messages[:2])
+
   def _update_stinger_scc_bus(self, CS, can_list) -> None:
     check = self.stinger_scc_bus_check
     assert check is not None
@@ -182,8 +210,19 @@ class Car:
 
     if not check.ready:
       CS.carNotReady = True
-      if check.can0_present or check.was_ready:
+      if check.can0_messages:
         CS.canValid = False
+        names = "/".join(name for address, name in FACTORY_SCC_MESSAGES.items() if address in check.can0_messages)
+        CS.canErrorDetail = f"CAN0 after relay: {names}"
+      elif check.was_ready:
+        CS.canValid = False
+        if not CS.canErrorDetail:
+          if not mode_active:
+            CS.canErrorDetail = "Panda safety mode unavailable"
+          elif not panda_can_valid:
+            CS.canErrorDetail = "Panda CAN/relay check"
+          else:
+            CS.canErrorDetail = "CAN2: SCC/FCA verification"
 
   def state_update(self) -> tuple[car.CarState, structs.RadarDataT | None]:
     """carState update loop, driven by can"""
@@ -198,6 +237,8 @@ class Car:
     RD: structs.RadarDataT | None = self.RI.update(can_list)
 
     self.sm.update(0)
+    if self.CP.carFingerprint == HYUNDAI.KIA_STINGER and not CS.canValid and can_list:
+      CS.canErrorDetail = self._stinger_can_error_detail(can_list[-1][0])
     if self.stinger_scc_bus_check is not None:
       self._update_stinger_scc_bus(CS, can_list)
 
