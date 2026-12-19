@@ -1,6 +1,10 @@
 import raylib_nb as rl
 from dataclasses import dataclass
+from math import isfinite
+from opendbc.car.hyundai.values import CAR as HYUNDAI
 from openpilot.common.constants import CV
+from openpilot.selfdrive.ui import UI_BORDER_SIZE
+from openpilot.selfdrive.ui.onroad.driver_state import BTN_SIZE
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
 from openpilot.system.ui.lib.application import gui_app, FontWeight
 from openpilot.system.ui.lib.multilang import tr
@@ -11,6 +15,11 @@ from openpilot.system.ui.widgets import Widget
 SET_SPEED_NA = 255
 KM_TO_MILE = 0.621371
 CRUISE_DISABLED_CHAR = '–'
+REDLINE_DIGIT_WIDTH = 208
+REDLINE_DIGIT_HEIGHT = 174
+REDLINE_DIGIT_ADVANCE = 193
+REDLINE_SPEED_TOP = 87
+REDLINE_UNIT_FONT_SIZE = 58
 
 
 @dataclass(frozen=True)
@@ -42,6 +51,11 @@ class Colors:
   BORDER_TRANSLUCENT = rl.Color(255, 255, 255, 75)
   HEADER_GRADIENT_START = rl.Color(0, 0, 0, 114)
   HEADER_GRADIENT_END = rl.BLANK
+  REDLINE_PANEL = rl.Color(8, 17, 27, 140)
+  REDLINE_STATUS_DIM_BACKGROUND = rl.Color(8, 17, 27, 76)
+  REDLINE_STATUS_DIM = rl.Color(255, 255, 255, 76)
+  REDLINE_FAN = rl.Color(145, 206, 255, 255)
+  HOLD_GREEN = rl.Color(140, 235, 181, 255)
 
 
 UI_CONFIG = UIConfig()
@@ -58,14 +72,28 @@ class HudRenderer(Widget):
     self.set_speed: float = SET_SPEED_NA
     self.speed: float = 0.0
     self.v_ego_cluster_seen: bool = False
+    self.stinger_hud = False
+    self.brake_active = False
+    self.hold_active = False
+    self.fan_active = False
 
     self._font_semi_bold: rl.Font = gui_app.font(FontWeight.SEMI_BOLD)
     self._font_bold: rl.Font = gui_app.font(FontWeight.BOLD)
     self._font_medium: rl.Font = gui_app.font(FontWeight.MEDIUM)
+    self._brake_icon = gui_app.texture("images/img_brake_disc.png", 144, 144, keep_aspect_ratio=False)
+    # Account for the transparent padding so the fan rim matches the Auto Hold ring.
+    self._fan_icon = gui_app.texture("icons/cooling_fan.png", 174, 174)
+    self._redline_digits: rl.Texture | None = None
+    self._redline_units: rl.Texture | None = None
 
   def _update_state(self) -> None:
     """Update HUD state based on car state and controls state."""
     sm = ui_state.sm
+    self.stinger_hud = ui_state.CP is not None and ui_state.CP.carFingerprint == HYUNDAI.KIA_STINGER
+    self.fan_active = (self.stinger_hud and ui_state.received_since_started("peripheralState")
+                       and sm.all_checks(["peripheralState"]) and sm["peripheralState"].fanSpeedRpm > 0)
+    self.brake_active = False
+    self.hold_active = False
     if not ui_state.received_since_started("carState"):
       self.is_cruise_set = False
       self.set_speed = SET_SPEED_NA
@@ -73,6 +101,9 @@ class HudRenderer(Widget):
       return
 
     car_state = sm['carState']
+    car_valid = self.stinger_hud and sm.alive['carState'] and sm.valid['carState'] and car_state.canValid
+    self.brake_active = car_valid and (car_state.brakePressed or car_state.deprecated.brakeLights)
+    self.hold_active = car_valid and car_state.brakeHoldActive
 
     self.set_speed = car_state.vCruiseCluster
     self.is_cruise_set = 0 < self.set_speed < SET_SPEED_NA
@@ -85,7 +116,7 @@ class HudRenderer(Widget):
     self.v_ego_cluster_seen = self.v_ego_cluster_seen or v_ego_cluster != 0.0
     v_ego = v_ego_cluster if self.v_ego_cluster_seen else car_state.vEgo
     speed_conversion = CV.MS_TO_KPH if ui_state.is_metric else CV.MS_TO_MPH
-    self.speed = max(0.0, v_ego * speed_conversion)
+    self.speed = max(0.0, v_ego * speed_conversion) if isfinite(v_ego) else 0.0
 
   def _render(self, rect: rl.Rectangle) -> None:
     """Render HUD elements to the screen."""
@@ -102,7 +133,69 @@ class HudRenderer(Widget):
     if self.is_cruise_available:
       self._draw_set_speed(rect)
 
-    self._draw_current_speed(rect)
+    if self.stinger_hud:
+      self._draw_redline_speed(rect)
+      self._draw_stinger_status(rect)
+    else:
+      self._draw_current_speed(rect)
+
+  def _draw_centered_label(self, text: str, x: float, y: float, size: int, color: rl.Color) -> None:
+    width = measure_text_cached(self._font_semi_bold, text, size).x
+    rl.draw_text_ex(self._font_semi_bold, text, rl.Vector2(x - width / 2, y), size, 0, color)
+
+  def _draw_redline_speed(self, rect: rl.Rectangle) -> None:
+    if self._redline_digits is None:
+      self._redline_digits = gui_app.texture("images/redline_speed_digits.png")
+    speed = str(round(self.speed))
+    center = rect.x + rect.width / 2
+    start = center - ((len(speed) - 1) * REDLINE_DIGIT_ADVANCE + REDLINE_DIGIT_WIDTH) / 2
+    speed_y = rect.y + REDLINE_SPEED_TOP
+    unit_y = speed_y + REDLINE_DIGIT_HEIGHT + 12
+    origin = rl.Vector2(0, 0)
+    for index, digit in enumerate(speed):
+      source = rl.Rectangle(int(digit) * REDLINE_DIGIT_WIDTH, 0, REDLINE_DIGIT_WIDTH, REDLINE_DIGIT_HEIGHT)
+      destination = rl.Rectangle(start + index * REDLINE_DIGIT_ADVANCE, speed_y, REDLINE_DIGIT_WIDTH, REDLINE_DIGIT_HEIGHT)
+      rl.draw_texture_pro(self._redline_digits, source, destination, origin, 0.0, COLORS.WHITE)
+
+    unit = tr("km/h") if ui_state.is_metric else tr("mph")
+    unit_scale = 0.7 if ui_state.is_metric else 1.0
+    if unit in ("km/h", "mph"):
+      if self._redline_units is None:
+        self._redline_units = gui_app.texture("images/redline_speed_units.png")
+      tile_width = self._redline_units.width / 2
+      tile_height = self._redline_units.height
+      source = rl.Rectangle(0 if unit == "km/h" else tile_width, 0, tile_width, tile_height)
+      width = tile_width / 2 * unit_scale
+      height = tile_height / 2 * unit_scale
+      destination = rl.Rectangle(center - width / 2, unit_y, width, height)
+      rl.draw_texture_pro(self._redline_units, source, destination, origin, 0.0, COLORS.WHITE)
+    else:
+      self._draw_centered_label(unit, center, unit_y, round(REDLINE_UNIT_FONT_SIZE * unit_scale), COLORS.WHITE)
+
+  def _draw_stinger_status(self, rect: rl.Rectangle) -> None:
+    radius = BTN_SIZE // 2
+    edge_offset = UI_BORDER_SIZE + radius
+    y = rect.y + rect.height - edge_offset
+    right_hand_drive = ui_state.sm["driverMonitoringState"].isRHD
+    x = rect.x + (rect.width - edge_offset if right_hand_drive else edge_offset)
+    step = -(BTN_SIZE + 32) if right_hand_drive else BTN_SIZE + 32
+    brake_center = rl.Vector2(x + step, y)
+    hold_center = rl.Vector2(x + 2 * step, y)
+    fan_center = rl.Vector2(x + 3 * step, y)
+    for center, active in ((brake_center, self.brake_active), (hold_center, self.hold_active), (fan_center, self.fan_active)):
+      background = COLORS.REDLINE_PANEL if active else COLORS.REDLINE_STATUS_DIM_BACKGROUND
+      rl.draw_circle_v(center, radius, background)
+
+    brake_color = COLORS.WHITE if self.brake_active else COLORS.REDLINE_STATUS_DIM
+    fan_color = COLORS.REDLINE_FAN if self.fan_active else COLORS.REDLINE_STATUS_DIM
+    for icon, center, color in ((self._brake_icon, brake_center, brake_color), (self._fan_icon, fan_center, fan_color)):
+      pos = rl.Vector2(center.x - icon.width / 2, center.y - icon.height / 2)
+      rl.draw_texture_v(icon, pos, color)
+
+    hold_color = COLORS.HOLD_GREEN if self.hold_active else COLORS.REDLINE_STATUS_DIM
+    rl.draw_ring(hold_center, radius - 24, radius - 20, 0, 360, 48, hold_color)
+    self._draw_centered_label("AUTO", hold_center.x, y - 52, 40, hold_color)
+    self._draw_centered_label("HOLD", hold_center.x, y - 2, 40, hold_color)
 
   def _draw_set_speed(self, rect: rl.Rectangle) -> None:
     """Draw the MAX speed indicator box."""
