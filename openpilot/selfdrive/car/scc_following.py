@@ -11,16 +11,63 @@ from opendbc.car.hyundai.values import CAR, HyundaiFlags, HyundaiSafetyFlags, ma
 from openpilot.common.utils import atomic_write
 
 if TYPE_CHECKING:
+  from collections.abc import Sequence
+
+  from opendbc.car.can_definitions import CanData
   from openpilot.common.params import Params
 
 SCC_VEHICLES = {"auto": None, "stinger_2018": CAR.KIA_STINGER}
 FACTORY_SCC_ADDRESSES = (SCC11_ADDR, 0x421, 0x38D)  # SCC11, SCC12, FCA11
+RELAY_SETTLE_NS = 1_000_000_000
+SCC_BUS_SAMPLE_NS = 500_000_000
+SCC_MESSAGE_TIMEOUT_NS = 200_000_000
 
 
 @dataclass(frozen=True)
 class SccFollowingSettings:
   use_scc: bool = True
   vehicle: str = "auto"
+
+
+class StingerSccBusCheck:
+  """Verify that the factory SCC is isolated on CAN2 once Panda opens the harness relay."""
+
+  def __init__(self) -> None:
+    self.relay_active_since: int | None = None
+    self.can2_last_seen: dict[int, int] = {}
+    self.can0_present = False
+    self.ready = False
+    self.was_ready = False
+
+  def update(self, can_packets: Sequence[tuple[int, Sequence[CanData]]], relay_active: bool, can_valid: bool) -> None:
+    if not relay_active:
+      self.relay_active_since = None
+      self.can2_last_seen.clear()
+      self.ready = False
+      return
+    if not can_packets:
+      self.ready = self.ready and can_valid
+      return
+
+    timestamp = can_packets[-1][0]
+    if self.relay_active_since is None:
+      self.relay_active_since = timestamp
+    relay_settled = self.relay_active_since + RELAY_SETTLE_NS
+
+    for packet_time, messages in can_packets:
+      if packet_time < relay_settled:
+        continue
+      for address, data, bus in messages:
+        if address in FACTORY_SCC_ADDRESSES:
+          if bus == 0:
+            self.can0_present = True
+          elif bus == 2 and len(data) == 8:
+            self.can2_last_seen[address] = packet_time
+
+    cutoff = max(relay_settled, timestamp - SCC_MESSAGE_TIMEOUT_NS)
+    fresh_can2 = all(cutoff <= self.can2_last_seen.get(address, -1) <= timestamp for address in FACTORY_SCC_ADDRESSES)
+    self.ready = can_valid and not self.can0_present and fresh_can2 and timestamp >= relay_settled + SCC_BUS_SAMPLE_NS
+    self.was_ready |= self.ready
 
 
 def _settings_path(params: Params) -> Path:
@@ -69,15 +116,19 @@ def configure_stinger_scc(CP: structs.CarParamsT, fingerprints: dict[int, dict[i
   if CP.openpilotLongitudinalControl:
     return False
 
-  valid_profile = (settings.vehicle in SCC_VEHICLES and SCC_VEHICLES[settings.vehicle] in (None, CP.carFingerprint)
+  selected_car = SCC_VEHICLES.get(settings.vehicle)
+  valid_profile = (settings.vehicle in SCC_VEHICLES and selected_car in (None, CP.carFingerprint)
                    and not CP.dashcamOnly and stinger_firmware_matches(CP))
   if not valid_profile:
     return True
 
   camera = fingerprints.get(2, {})
   powertrain = fingerprints.get(0, {})
-  isolated_camera_scc = all(camera.get(addr) == 8 and addr not in powertrain for addr in FACTORY_SCC_ADDRESSES)
-  if (isolated_camera_scc and len(CP.safetyConfigs) == 1
+  camera_has_scc = all(camera.get(addr) == 8 for addr in FACTORY_SCC_ADDRESSES)
+  powertrain_has_scc = any(addr in powertrain for addr in FACTORY_SCC_ADDRESSES)
+  # The selected Stinger profile can see mirrored frames before the harness relay opens.
+  # Card verifies the live bus separation before allowing controls.
+  if (camera_has_scc and (selected_car is not None or not powertrain_has_scc) and len(CP.safetyConfigs) == 1
       and CP.safetyConfigs[0].safetyModel == structs.CarParams.SafetyModel.hyundai):
     # Keep both the host parser and the stock Panda SCC12 receive check on the observed factory bus.
     CP.flags |= (HyundaiFlags.CAMERA_SCC | HyundaiFlags.USE_FCA).value

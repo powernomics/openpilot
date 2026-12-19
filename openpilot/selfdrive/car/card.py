@@ -18,10 +18,11 @@ from opendbc.car.can_definitions import CanData, CanRecvCallable, CanSendCallabl
 from opendbc.car.carlog import carlog
 from opendbc.car.fw_versions import ObdCallback
 from opendbc.car.car_helpers import get_car, interfaces
+from opendbc.car.hyundai.values import CAR as HYUNDAI, HyundaiFlags
 from opendbc.car.interfaces import CarInterfaceBase, RadarInterfaceBase
 from openpilot.selfdrive.pandad import can_capnp_to_list, can_list_to_can_capnp
 from openpilot.selfdrive.car.cruise import VCruiseHelper
-from openpilot.selfdrive.car.scc_following import configure_stinger_scc, read_scc_settings
+from openpilot.selfdrive.car.scc_following import StingerSccBusCheck, configure_stinger_scc, read_scc_settings
 
 REPLAY = "REPLAY" in os.environ
 
@@ -121,6 +122,10 @@ class Car:
       safety_config.safetyModel = structs.CarParams.SafetyModel.noOutput
       self.CP.safetyConfigs = [safety_config]
 
+    verify_stinger_bus = (not self.CP.passive and self.CP.carFingerprint == HYUNDAI.KIA_STINGER
+                          and bool(self.CP.flags & HyundaiFlags.CAMERA_SCC))
+    self.stinger_scc_bus_check = StingerSccBusCheck() if verify_stinger_bus else None
+
     if self.CP.secOcRequired:
       # Copy user key if available
       try:
@@ -161,6 +166,25 @@ class Car:
     # card is driven by can recv, expected at 100Hz
     self.rk = Ratekeeper(100, print_delay_threshold=None)
 
+  def _update_stinger_scc_bus(self, CS, can_list) -> None:
+    check = self.stinger_scc_bus_check
+    assert check is not None
+    panda_states = self.sm["pandaStates"]
+    mode_active = False
+    panda_can_valid = False
+    if self.initialized_prev and self.sm.all_checks(["pandaStates"]) and len(panda_states) == 1:
+      panda = panda_states[0]
+      safety = self.CP.safetyConfigs[0]
+      mode_active = (panda.safetyModel == safety.safetyModel and panda.safetyParam == safety.safetyParam
+                     and panda.alternativeExperience == self.CP.alternativeExperience)
+      panda_can_valid = not panda.safetyRxChecksInvalid and log.PandaState.FaultType.relayMalfunction not in panda.faults
+    check.update(can_list, mode_active, CS.canValid and panda_can_valid)
+
+    if not check.ready:
+      CS.carNotReady = True
+      if check.can0_present or check.was_ready:
+        CS.canValid = False
+
   def state_update(self) -> tuple[car.CarState, structs.RadarDataT | None]:
     """carState update loop, driven by can"""
 
@@ -174,6 +198,8 @@ class Car:
     RD: structs.RadarDataT | None = self.RI.update(can_list)
 
     self.sm.update(0)
+    if self.stinger_scc_bus_check is not None:
+      self._update_stinger_scc_bus(CS, can_list)
 
     can_rcv_valid = len(can_strs) > 0
 
@@ -235,6 +261,10 @@ class Car:
       self.CI.init(self.CP, *self.can_callbacks)
       # signal pandad to switch to car safety mode
       self.params.put_bool("ControlsReady", True)
+
+    check = self.stinger_scc_bus_check
+    if check is not None and (not check.ready or not CS.canValid):
+      return
 
     if self.sm.all_alive(['carControl']):
       # send car controls over can
