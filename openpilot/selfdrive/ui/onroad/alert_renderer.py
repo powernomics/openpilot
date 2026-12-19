@@ -93,8 +93,8 @@ def get_alert(sm: messaging.SubMaster) -> Alert | None:
           return ALERT_CRITICAL_TIMEOUT
         return ALERT_CRITICAL_REBOOT
 
-  # No alert if size is none
-  if ss.alertSize == 0:
+  # Hide the informational development-branch banner on the driving screen.
+  if ss.alertSize == AlertSize.none or ss.alertType == "startupMaster/permanent":
     return None
 
   # Don't get old alert

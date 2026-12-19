@@ -80,6 +80,7 @@ class HudRenderer(Widget):
     self.brake_active = False
     self.hold_active = False
     self.fan_active = False
+    self.cpu_temperature: float | None = None
     self.lead: tuple[float, bool] | None = None
 
     self._font_semi_bold: rl.Font = gui_app.font(FontWeight.SEMI_BOLD)
@@ -95,6 +96,9 @@ class HudRenderer(Widget):
     """Update HUD state based on car state and controls state."""
     sm = ui_state.sm
     self.stinger_hud = ui_state.CP is not None and ui_state.CP.carFingerprint == HYUNDAI.KIA_STINGER
+    self.cpu_temperature = None
+    if self.stinger_hud and sm.all_checks(["deviceState"]):
+      self.cpu_temperature = max((temp for temp in sm["deviceState"].cpuTempC if isfinite(temp)), default=None)
     self.fan_active = (self.stinger_hud and ui_state.received_since_started("peripheralState")
                        and sm.all_checks(["peripheralState"]) and sm["peripheralState"].fanSpeedRpm > 0)
     self.brake_active = False
@@ -146,6 +150,7 @@ class HudRenderer(Widget):
 
     if self.stinger_hud:
       self._draw_redline_speed(rect)
+      self._draw_cpu_temperature(rect)
       self._draw_stinger_status(rect)
     else:
       self._draw_current_speed(rect)
@@ -153,6 +158,41 @@ class HudRenderer(Widget):
   def _draw_centered_label(self, text: str, x: float, y: float, size: int, color: rl.Color) -> None:
     width = measure_text_cached(self._font_semi_bold, text, size).x
     rl.draw_text_ex(self._font_semi_bold, text, rl.Vector2(x - width / 2, y), size, 0, color)
+
+  def _draw_cpu_temperature(self, rect: rl.Rectangle) -> None:
+    if self.cpu_temperature is None:
+      return
+
+    width, height = 164, 92
+    pin_length, stroke = 18, 4
+    inset = 42 + pin_length + stroke / 2
+    x = rect.x + rect.width - width - inset
+    y = rect.y + inset
+    chip = rl.Rectangle(x, y, width, height)
+    outline = COLORS.WHITE_TRANSLUCENT
+    rl.draw_rectangle_rounded(chip, 0.27, 8, COLORS.REDLINE_PANEL)
+    for pin in range(1, 7):
+      pin_x = x + width * pin / 7
+      pin_y = y + height * pin / 7
+      for inner, outer in (
+        ((x, pin_y), (x - pin_length, pin_y)),
+        ((x + width, pin_y), (x + width + pin_length, pin_y)),
+        ((pin_x, y), (pin_x, y - pin_length)),
+        ((pin_x, y + height), (pin_x, y + height + pin_length)),
+      ):
+        end = rl.Vector2(*outer)
+        rl.draw_line_ex(rl.Vector2(*inner), end, stroke, outline)
+        rl.draw_circle_v(end, stroke / 2, outline)
+    rl.draw_rectangle_rounded_lines_ex(chip, 0.27, 8, stroke, outline)
+
+    text = f"{self.cpu_temperature:.0f}°C"
+    font_size = 48
+    text_size = measure_text_cached(self._font_semi_bold, text, font_size)
+    if text_size.x > width - 20:
+      font_size = int(font_size * (width - 20) / text_size.x)
+      text_size = measure_text_cached(self._font_semi_bold, text, font_size)
+    text_position = rl.Vector2(x + (width - text_size.x) / 2, y + (height - text_size.y) / 2)
+    rl.draw_text_ex(self._font_semi_bold, text, text_position, font_size, 0, COLORS.WHITE)
 
   def _draw_redline_speed(self, rect: rl.Rectangle) -> None:
     if self._redline_digits is None:
