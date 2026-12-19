@@ -17,7 +17,9 @@ if TYPE_CHECKING:
   from openpilot.common.params import Params
 
 SCC_VEHICLES = {"auto": None, "stinger_2018": CAR.KIA_STINGER}
-FACTORY_SCC_ADDRESSES = (SCC11_ADDR, 0x421, 0x38D)  # SCC11, SCC12, FCA11
+FACTORY_SCC_MESSAGES = {SCC11_ADDR: "SCC11", 0x421: "SCC12", 0x38D: "FCA11"}
+FACTORY_SCC_ADDRESSES = tuple(FACTORY_SCC_MESSAGES)
+SCC_CRUISE_ADDRESSES = (SCC11_ADDR, 0x421)
 RELAY_SETTLE_NS = 1_000_000_000
 SCC_BUS_SAMPLE_NS = 500_000_000
 SCC_MESSAGE_TIMEOUT_NS = 200_000_000
@@ -35,7 +37,7 @@ class StingerSccBusCheck:
   def __init__(self) -> None:
     self.relay_active_since: int | None = None
     self.can2_last_seen: dict[int, int] = {}
-    self.can0_present = False
+    self.can0_messages: set[int] = set()
     self.ready = False
     self.was_ready = False
 
@@ -60,13 +62,13 @@ class StingerSccBusCheck:
       for address, data, bus in messages:
         if address in FACTORY_SCC_ADDRESSES:
           if bus == 0:
-            self.can0_present = True
+            self.can0_messages.add(address)
           elif bus == 2 and len(data) == 8:
             self.can2_last_seen[address] = packet_time
 
     cutoff = max(relay_settled, timestamp - SCC_MESSAGE_TIMEOUT_NS)
     fresh_can2 = all(cutoff <= self.can2_last_seen.get(address, -1) <= timestamp for address in FACTORY_SCC_ADDRESSES)
-    self.ready = can_valid and not self.can0_present and fresh_can2 and timestamp >= relay_settled + SCC_BUS_SAMPLE_NS
+    self.ready = can_valid and not self.can0_messages and fresh_can2 and timestamp >= relay_settled + SCC_BUS_SAMPLE_NS
     self.was_ready |= self.ready
 
 
@@ -126,15 +128,18 @@ def configure_stinger_scc(CP: structs.CarParamsT, fingerprints: dict[int, dict[i
   powertrain = fingerprints.get(0, {})
   camera_has_scc = all(camera.get(addr) == 8 for addr in FACTORY_SCC_ADDRESSES)
   powertrain_has_scc = any(addr in powertrain for addr in FACTORY_SCC_ADDRESSES)
-  # The selected Stinger profile can see mirrored frames before the harness relay opens.
-  # Card verifies the live bus separation before allowing controls.
-  if (camera_has_scc and (selected_car is not None or not powertrain_has_scc) and len(CP.safetyConfigs) == 1
+  camera_only_cruise = (all(camera.get(addr) == 8 for addr in SCC_CRUISE_ADDRESSES)
+                        and not any(addr in powertrain for addr in SCC_CRUISE_ADDRESSES))
+  # The SCC setting and selected Stinger profile can use a mirrored boot sample.
+  # An SCC pair seen only on CAN2 is also a candidate. Card waits for live SCC and FCA.
+  camera_candidate = camera_only_cruise or (camera_has_scc and (settings.use_scc or selected_car is not None or not powertrain_has_scc))
+  if (camera_candidate and len(CP.safetyConfigs) == 1
       and CP.safetyConfigs[0].safetyModel == structs.CarParams.SafetyModel.hyundai):
     # Keep both the host parser and the stock Panda SCC12 receive check on the observed factory bus.
     CP.flags |= (HyundaiFlags.CAMERA_SCC | HyundaiFlags.USE_FCA).value
     CP.safetyConfigs[0].safetyParam |= HyundaiSafetyFlags.CAMERA_SCC.value
 
-  if settings.use_scc and camera.get(SCC11_ADDR) == 8:
+  if settings.use_scc and (CP.radarUnavailable or camera.get(SCC11_ADDR) == 8 or powertrain.get(SCC11_ADDR) == 8):
     CP.flags |= HyundaiFlags.STINGER_SCC_LEAD.value
     CP.radarUnavailable = False
   return True

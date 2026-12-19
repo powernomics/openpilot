@@ -208,8 +208,8 @@ class TogglesLayout(Widget):
 
   def _scc_source_description(self) -> str:
     if self._scc_settings.use_scc and ui_state.CP is not None and not uses_scc_following(ui_state.CP):
-      return tr("Waiting for a matching Stinger profile and factory SCC signals on CAN 2.")
-    return tr("SCC uses the factory lead distance and gap button on supported CAN 2 wiring. Applies next drive.")
+      return tr("Waiting for a matching Stinger profile and factory SCC signals.")
+    return tr("Reads factory lead distance and following gap from CAN 0 or CAN 2. Applies next drive.")
 
   def _save_scc_settings(self, settings: SccFollowingSettings) -> None:
     if ui_state.is_offroad():

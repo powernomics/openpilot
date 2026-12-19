@@ -741,11 +741,11 @@ msgid "The selected profile must match the detected vehicle."
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
-msgid "SCC uses the factory lead distance and gap button on supported CAN 2 wiring. Applies next drive."
+msgid "Reads factory lead distance and following gap from CAN 0 or CAN 2. Applies next drive."
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
-msgid "Waiting for a matching Stinger profile and factory SCC signals on CAN 2."
+msgid "Waiting for a matching Stinger profile and factory SCC signals."
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
