@@ -829,3 +829,19 @@ msgstr "차종과 SCC 배선에 맞는 항목을 선택하세요. 다음 시동�
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
 msgid "Could not save the SCC settings."
 msgstr "SCC 설정을 저장하지 못했습니다."
+
+#: openpilot/selfdrive/ui/onroad/hud_renderer.py
+msgid "Approx."
+msgstr "약"
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Rainbow Driving Path"
+msgstr "레인보우 주행 경로"
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Animate rainbow colors along the driving path."
+msgstr "주행 화면의 예상 경로에 흐르는 무지개 효과를 표시합니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Could not save the rainbow path setting."
+msgstr "레인보우 주행 경로 설정을 저장하지 못했습니다."
