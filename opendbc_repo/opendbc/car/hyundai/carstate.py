@@ -124,20 +124,26 @@ class CarState(CarStateBase):
       ret.cruiseState.enabled = cp.vl["TCS13"]["ACC_REQ"] == 1
       ret.cruiseState.standstill = False
       ret.cruiseState.nonAdaptive = False
+      if self.CP.flags & HyundaiFlags.STINGER_SCC_LEAD:
+        ret.cruiseState.available = (ret.cruiseState.available and cp_cruise.vl["SCC11"]["MainMode_ACC"] == 1
+                                     and cp.vl["CLU11"]["CF_Clu_CruiseSwMain"] == 0)
+        ret.cruiseState.nonAdaptive = cp_cruise.vl["SCC11"]["SCCInfoDisplay"] == 2
     else:
       ret.cruiseState.available = cp_cruise.vl["SCC11"]["MainMode_ACC"] == 1
       ret.cruiseState.enabled = cp_cruise.vl["SCC12"]["ACCMode"] != 0
       ret.cruiseState.standstill = cp_cruise.vl["SCC11"]["SCCInfoDisplay"] == 4.
       ret.cruiseState.nonAdaptive = cp_cruise.vl["SCC11"]["SCCInfoDisplay"] == 2.  # Shows 'Cruise Control' on dash
       ret.cruiseState.speed = cp_cruise.vl["SCC11"]["VSetDis"] * speed_conv
-      if self.CP.flags & HyundaiFlags.STINGER_SCC_LEAD:
-        now = max(cp.last_nonempty_nanos, cp_cam.last_nonempty_nanos)
-        other_bus = cp if cp_cruise is cp_cam else cp_cam
-        scc = get_fresh_scc11_parser((cp_cruise, other_bus), now)
-        if scc is not None:
-          bars = scc.vl["SCC11"]["TauGapSet"]
-          if 1 <= bars <= 4:
-            ret.cruiseState.leadDistanceBars = int(bars)
+
+    if self.CP.flags & HyundaiFlags.STINGER_SCC_LEAD:
+      now = max(cp.last_nonempty_nanos, cp_cam.last_nonempty_nanos)
+      other_bus = cp if cp_cruise is cp_cam else cp_cam
+      scc_parsers = (cp_cruise,) if self.CP.openpilotLongitudinalControl else (cp_cruise, other_bus)
+      scc = get_fresh_scc11_parser(scc_parsers, now)
+      if scc is not None:
+        bars = scc.vl["SCC11"]["TauGapSet"]
+        if 1 <= bars <= 4:
+          ret.cruiseState.leadDistanceBars = int(bars)
 
     ret.brakePressed = cp.vl["TCS13"]["DriverOverride"] == 2  # 2 includes regen braking by user on HEV/EV
     if self.CP.carFingerprint == CAR.KIA_STINGER:
