@@ -7,13 +7,14 @@ from typing import TYPE_CHECKING
 
 from opendbc.car import structs
 from opendbc.car.hyundai.radar_interface import SCC11_ADDR
-from opendbc.car.hyundai.values import CAR, HyundaiFlags, match_fw_to_car_fuzzy
+from opendbc.car.hyundai.values import CAR, HyundaiFlags, HyundaiSafetyFlags, match_fw_to_car_fuzzy
 from openpilot.common.utils import atomic_write
 
 if TYPE_CHECKING:
   from openpilot.common.params import Params
 
 SCC_VEHICLES = {"auto": None, "stinger_2018": CAR.KIA_STINGER}
+FACTORY_SCC_ADDRESSES = (SCC11_ADDR, 0x421, 0x38D)  # SCC11, SCC12, FCA11
 
 
 @dataclass(frozen=True)
@@ -70,7 +71,19 @@ def configure_stinger_scc(CP: structs.CarParamsT, fingerprints: dict[int, dict[i
 
   valid_profile = (settings.vehicle in SCC_VEHICLES and SCC_VEHICLES[settings.vehicle] in (None, CP.carFingerprint)
                    and not CP.dashcamOnly and stinger_firmware_matches(CP))
-  if settings.use_scc and valid_profile and fingerprints.get(2, {}).get(SCC11_ADDR) == 8:
+  if not valid_profile:
+    return True
+
+  camera = fingerprints.get(2, {})
+  powertrain = fingerprints.get(0, {})
+  isolated_camera_scc = all(camera.get(addr) == 8 and addr not in powertrain for addr in FACTORY_SCC_ADDRESSES)
+  if (isolated_camera_scc and len(CP.safetyConfigs) == 1
+      and CP.safetyConfigs[0].safetyModel == structs.CarParams.SafetyModel.hyundai):
+    # Keep both the host parser and the stock Panda SCC12 receive check on the observed factory bus.
+    CP.flags |= (HyundaiFlags.CAMERA_SCC | HyundaiFlags.USE_FCA).value
+    CP.safetyConfigs[0].safetyParam |= HyundaiSafetyFlags.CAMERA_SCC.value
+
+  if settings.use_scc and camera.get(SCC11_ADDR) == 8:
     CP.flags |= HyundaiFlags.STINGER_SCC_LEAD.value
     CP.radarUnavailable = False
   return True
