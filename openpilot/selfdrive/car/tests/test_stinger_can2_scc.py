@@ -3,6 +3,7 @@ from functools import partial
 from unittest.mock import patch
 
 from opendbc.can.packer import CANPacker
+from opendbc.can.parser import CANParser
 from opendbc.car import Bus, structs
 from opendbc.car.can_definitions import CanData
 from opendbc.car.car_helpers import get_car
@@ -102,6 +103,43 @@ class TestStingerCan2Scc(unittest.TestCase):
     self.assertEqual(state.cruiseState.leadDistanceBars, 0)
     self.assertFalse(lead.points)
     self.assertEqual([scc_following_time(bars) for bars in (1, 2, 3, 4, 0)], [1.25, 1.45, 1.60, 2.10, 2.10])
+
+  def test_alpha_keeps_factory_cruise_mode_in_scc11(self):
+    interface = self.get_interface(vehicle=STINGER_CAN2_PROFILE, alpha=True)
+    packer = CANPacker("hyundai_can_generated")
+    output = CANParser("hyundai_can_generated", [("SCC11", 50), ("SCC12", 50)], 0)
+    idle_control = structs.CarControl.new_message().as_reader()
+    timestamp = 1_000_000_000
+
+    # Replay the stock reports through OFF, adaptive cruise, non-adaptive mode, and OFF again.
+    modes = ((0, 0, 0), (1, 0, 0), (1, 0, 1), (1, 2, 0), (0, 0, 0), (1, 0, 0))
+    for main, display, limiter_button in modes:
+      with self.subTest(main=main, display=display, limiter_button=limiter_button):
+        for _ in range(2):
+          scc11 = packer.make_can_msg("SCC11", 2, {"MainMode_ACC": main, "SCCInfoDisplay": display})
+          clu11 = packer.make_can_msg("CLU11", 0, {"CF_Clu_SldMainSW": limiter_button})
+          state = interface.update([(timestamp, [scc11, clu11])])
+          _, commands = interface.apply(idle_control, timestamp)
+          output.update([(timestamp, commands)])
+          timestamp += 10_000_000
+        self.assertEqual(output.vl["SCC11"]["MainMode_ACC"], main)
+        self.assertEqual(output.vl["SCC11"]["SCCInfoDisplay"], display)
+        self.assertEqual(state.cruiseState.available, bool(main and not limiter_button))
+        self.assertEqual(state.cruiseState.nonAdaptive, display == 2)
+        self.assertEqual(output.vl["SCC12"]["ACCMode"], 0)
+        self.assertEqual(output.vl["SCC12"]["aReqValue"], 0)
+
+    # An old CAN2 report cannot keep cruise available or leave the cluster indicating cruise.
+    timestamp += SCC_MESSAGE_TIMEOUT_NS
+    for _ in range(2):
+      clu11 = packer.make_can_msg("CLU11", 0, {})
+      state = interface.update([(timestamp, [clu11])])
+      _, commands = interface.apply(idle_control, timestamp)
+      output.update([(timestamp, commands)])
+      timestamp += 10_000_000
+    self.assertFalse(state.cruiseState.available)
+    self.assertEqual(output.vl["SCC11"]["MainMode_ACC"], 0)
+    self.assertEqual(output.vl["SCC11"]["SCCInfoDisplay"], 0)
 
   def test_factory_scc_bus_selection(self):
     routes = (

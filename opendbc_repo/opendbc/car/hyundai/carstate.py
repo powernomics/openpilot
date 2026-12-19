@@ -57,6 +57,9 @@ class CarState(CarStateBase):
     self.buttons_counter = 0
 
     self.cruise_info = {}
+    self.stinger_scc_mode: tuple[int, int] | None = None
+    if CP.openpilotLongitudinalControl and CP.flags & HyundaiFlags.STINGER_SCC_LEAD:
+      self.stinger_scc_mode = (0, 0)
 
     # On some cars, CLU15->CF_Clu_VehicleSpeed can oscillate faster than the dash updates. Sample at 5 Hz
     self.cluster_speed = 0
@@ -117,6 +120,13 @@ class CarState(CarStateBase):
     ret.steeringPressed = self.update_steering_pressed(abs(ret.steeringTorque) > self.params.STEER_THRESHOLD, 5)
     ret.steerFaultTemporary = cp.vl["MDPS12"]["CF_Mdps_ToiUnavail"] != 0 or cp.vl["MDPS12"]["CF_Mdps_ToiFlt"] != 0
 
+    scc = None
+    if self.CP.flags & HyundaiFlags.STINGER_SCC_LEAD:
+      now = max(cp.last_nonempty_nanos, cp_cam.last_nonempty_nanos)
+      other_bus = cp if cp_cruise is cp_cam else cp_cam
+      scc_parsers = (cp_cruise,) if self.CP.openpilotLongitudinalControl else (cp_cruise, other_bus)
+      scc = get_fresh_scc11_parser(scc_parsers, now)
+
     # cruise state
     if self.CP.openpilotLongitudinalControl:
       # These are not used for engage/disengage since openpilot keeps track of state using the buttons
@@ -124,10 +134,18 @@ class CarState(CarStateBase):
       ret.cruiseState.enabled = cp.vl["TCS13"]["ACC_REQ"] == 1
       ret.cruiseState.standstill = False
       ret.cruiseState.nonAdaptive = False
-      if self.CP.flags & HyundaiFlags.STINGER_SCC_LEAD:
-        ret.cruiseState.available = (ret.cruiseState.available and cp_cruise.vl["SCC11"]["MainMode_ACC"] == 1
-                                     and cp.vl["CLU11"]["CF_Clu_CruiseSwMain"] == 0)
-        ret.cruiseState.nonAdaptive = cp_cruise.vl["SCC11"]["SCCInfoDisplay"] == 2
+      if self.stinger_scc_mode is not None:
+        # The factory SCC selects the mode. Keep its indication in the SCC11 sent to the cluster.
+        main_mode, info_display = 0, 0
+        if scc is not None:
+          main_mode = int(scc.vl["SCC11"]["MainMode_ACC"])
+          info_display = int(scc.vl["SCC11"]["SCCInfoDisplay"])
+        self.stinger_scc_mode = main_mode, info_display
+
+        clu11 = cp.vl["CLU11"]
+        mode_switch_pressed = clu11["CF_Clu_CruiseSwMain"] or clu11["CF_Clu_SldMainSW"]
+        ret.cruiseState.available = ret.cruiseState.available and main_mode == 1 and not mode_switch_pressed
+        ret.cruiseState.nonAdaptive = info_display == 2
     else:
       ret.cruiseState.available = cp_cruise.vl["SCC11"]["MainMode_ACC"] == 1
       ret.cruiseState.enabled = cp_cruise.vl["SCC12"]["ACCMode"] != 0
@@ -135,15 +153,10 @@ class CarState(CarStateBase):
       ret.cruiseState.nonAdaptive = cp_cruise.vl["SCC11"]["SCCInfoDisplay"] == 2.  # Shows 'Cruise Control' on dash
       ret.cruiseState.speed = cp_cruise.vl["SCC11"]["VSetDis"] * speed_conv
 
-    if self.CP.flags & HyundaiFlags.STINGER_SCC_LEAD:
-      now = max(cp.last_nonempty_nanos, cp_cam.last_nonempty_nanos)
-      other_bus = cp if cp_cruise is cp_cam else cp_cam
-      scc_parsers = (cp_cruise,) if self.CP.openpilotLongitudinalControl else (cp_cruise, other_bus)
-      scc = get_fresh_scc11_parser(scc_parsers, now)
-      if scc is not None:
-        bars = scc.vl["SCC11"]["TauGapSet"]
-        if 1 <= bars <= 4:
-          ret.cruiseState.leadDistanceBars = int(bars)
+    if scc is not None:
+      bars = scc.vl["SCC11"]["TauGapSet"]
+      if 1 <= bars <= 4:
+        ret.cruiseState.leadDistanceBars = int(bars)
 
     ret.brakePressed = cp.vl["TCS13"]["DriverOverride"] == 2  # 2 includes regen braking by user on HEV/EV
     if self.CP.carFingerprint == CAR.KIA_STINGER:
