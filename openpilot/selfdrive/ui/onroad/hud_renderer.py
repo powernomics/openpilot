@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from math import isfinite
 from opendbc.car.hyundai.values import CAR as HYUNDAI
 from openpilot.common.constants import CV
+from openpilot.selfdrive.car.scc_following import uses_scc_following
 from openpilot.selfdrive.ui import UI_BORDER_SIZE
 from openpilot.selfdrive.ui.onroad.driver_state import BTN_SIZE
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
@@ -55,6 +56,9 @@ class Colors:
   REDLINE_STATUS_DIM_BACKGROUND = rl.Color(8, 17, 27, 76)
   REDLINE_STATUS_DIM = rl.Color(255, 255, 255, 76)
   REDLINE_FAN = rl.Color(145, 206, 255, 255)
+  REDLINE_LEAD_PANEL = rl.Color(10, 18, 31, 229)
+  REDLINE_SCC = rl.Color(116, 228, 215, 255)
+  REDLINE_VISION = rl.Color(203, 186, 255, 255)
   HOLD_GREEN = rl.Color(140, 235, 181, 255)
 
 
@@ -76,6 +80,7 @@ class HudRenderer(Widget):
     self.brake_active = False
     self.hold_active = False
     self.fan_active = False
+    self.lead: tuple[float, bool] | None = None
 
     self._font_semi_bold: rl.Font = gui_app.font(FontWeight.SEMI_BOLD)
     self._font_bold: rl.Font = gui_app.font(FontWeight.BOLD)
@@ -94,6 +99,7 @@ class HudRenderer(Widget):
                        and sm.all_checks(["peripheralState"]) and sm["peripheralState"].fanSpeedRpm > 0)
     self.brake_active = False
     self.hold_active = False
+    self.lead = None
     if not ui_state.received_since_started("carState"):
       self.is_cruise_set = False
       self.set_speed = SET_SPEED_NA
@@ -104,6 +110,11 @@ class HudRenderer(Widget):
     car_valid = self.stinger_hud and sm.alive['carState'] and sm.valid['carState'] and car_state.canValid
     self.brake_active = car_valid and (car_state.brakePressed or car_state.deprecated.brakeLights)
     self.hold_active = car_valid and car_state.brakeHoldActive
+    if (car_valid and not car_state.carNotReady and not car_state.accFaulted
+        and ui_state.received_since_started("radarState") and sm.all_checks(["radarState"])):
+      lead = sm["radarState"].leadOne
+      if lead.present and 0.0 < lead.dRel < float("inf") and (not lead.radar or uses_scc_following(ui_state.CP)):
+        self.lead = (lead.dRel, lead.radar)
 
     self.set_speed = car_state.vCruiseCluster
     self.is_cruise_set = 0 < self.set_speed < SET_SPEED_NA
@@ -159,6 +170,7 @@ class HudRenderer(Widget):
 
     unit = tr("km/h") if ui_state.is_metric else tr("mph")
     unit_scale = 0.7 if ui_state.is_metric else 1.0
+    unit_height = round(REDLINE_UNIT_FONT_SIZE * unit_scale)
     if unit in ("km/h", "mph"):
       if self._redline_units is None:
         self._redline_units = gui_app.texture("images/redline_speed_units.png")
@@ -166,11 +178,44 @@ class HudRenderer(Widget):
       tile_height = self._redline_units.height
       source = rl.Rectangle(0 if unit == "km/h" else tile_width, 0, tile_width, tile_height)
       width = tile_width / 2 * unit_scale
-      height = tile_height / 2 * unit_scale
-      destination = rl.Rectangle(center - width / 2, unit_y, width, height)
+      unit_height = tile_height / 2 * unit_scale
+      destination = rl.Rectangle(center - width / 2, unit_y, width, unit_height)
       rl.draw_texture_pro(self._redline_units, source, destination, origin, 0.0, COLORS.WHITE)
     else:
-      self._draw_centered_label(unit, center, unit_y, round(REDLINE_UNIT_FONT_SIZE * unit_scale), COLORS.WHITE)
+      self._draw_centered_label(unit, center, unit_y, unit_height, COLORS.WHITE)
+    self._draw_stinger_lead(center, unit_y + unit_height + 18)
+
+  def _draw_stinger_lead(self, center: float, y: float) -> None:
+    if self.lead is None:
+      return
+
+    distance, radar = self.lead
+    source = "SCC" if radar else "VISION"
+    accent = COLORS.REDLINE_SCC if radar else COLORS.REDLINE_VISION
+    value = f"{distance:.1f}" if radar else f"{distance:.0f}"
+    approx = "" if radar else tr("Approx.")
+    source_size, value_size, detail_size = 36, 68, 33
+    height, gap = 106, 12
+    source_width = measure_text_cached(self._font_bold, source, source_size).x + 40
+    value_width = measure_text_cached(self._font_bold, value, value_size).x
+    approx_width = measure_text_cached(self._font_semi_bold, approx, detail_size).x + gap if approx else 0
+    unit_width = measure_text_cached(self._font_semi_bold, "m", detail_size).x
+    width = source_width + approx_width + value_width + unit_width + 58
+    x = center - width / 2
+
+    pill = rl.Rectangle(x, y, width, height)
+    rl.draw_rectangle_rounded(pill, 1.0, 16, COLORS.REDLINE_LEAD_PANEL)
+    rl.draw_rectangle_rounded_lines_ex(pill, 1.0, 16, 2, rl.Color(accent.r, accent.g, accent.b, 90))
+    tag = rl.Rectangle(x + 12, y + 14, source_width, 78)
+    rl.draw_rectangle_rounded(tag, 1.0, 16, rl.Color(accent.r, accent.g, accent.b, 43))
+    rl.draw_text_ex(self._font_bold, source, rl.Vector2(tag.x + 20, y + 35), source_size, 0, accent)
+
+    text_x = tag.x + tag.width + 18
+    if approx:
+      rl.draw_text_ex(self._font_semi_bold, approx, rl.Vector2(text_x, y + 43), detail_size, 0, COLORS.WHITE_TRANSLUCENT)
+      text_x += approx_width
+    rl.draw_text_ex(self._font_bold, value, rl.Vector2(text_x, y + 16), value_size, 0, COLORS.WHITE)
+    rl.draw_text_ex(self._font_semi_bold, "m", rl.Vector2(text_x + value_width + gap, y + 43), detail_size, 0, COLORS.WHITE_TRANSLUCENT)
 
   def _draw_stinger_status(self, rect: rl.Rectangle) -> None:
     radius = BTN_SIZE // 2
