@@ -14,17 +14,18 @@ from openpilot.common.realtime import config_realtime_process, Priority, Ratekee
 from openpilot.common.swaglog import cloudlog, ForwardingHandler
 
 from opendbc.can.parser import MAX_BAD_COUNTER
-from opendbc.car import DT_CTRL, structs
+from opendbc.car import Bus, DT_CTRL, structs
 from opendbc.car.can_definitions import CanData, CanRecvCallable, CanSendCallable
 from opendbc.car.carlog import carlog
 from opendbc.car.fw_versions import ObdCallback
 from opendbc.car.car_helpers import get_car, interfaces
+from opendbc.car.hyundai.radar_interface import get_fresh_scc11_parser
 from opendbc.car.hyundai.values import CAR as HYUNDAI, HyundaiFlags
 from opendbc.car.interfaces import CarInterfaceBase, RadarInterfaceBase
 from openpilot.selfdrive.pandad import can_capnp_to_list, can_list_to_can_capnp
 from openpilot.selfdrive.car.cruise import VCruiseHelper
 from openpilot.selfdrive.car.scc_following import (FACTORY_SCC_MESSAGES, STINGER_CAN2_PROFILE, StingerSccBusCheck, configure_stinger_scc,
-                                                read_scc_settings, stinger_firmware_matches)
+                                                read_scc_settings, scc_following_bars, stinger_firmware_matches, stinger_long_control_ready)
 
 REPLAY = "REPLAY" in os.environ
 
@@ -203,7 +204,12 @@ class Car:
       mode_active = (panda.safetyModel == safety.safetyModel and panda.safetyParam == safety.safetyParam
                      and panda.alternativeExperience == self.CP.alternativeExperience)
       panda_can_valid = not panda.safetyRxChecksInvalid and log.PandaState.FaultType.relayMalfunction not in panda.faults
-    check.update(can_list, mode_active, CS.canValid and panda_can_valid)
+    valid_can = CS.canValid and panda_can_valid
+    if valid_can and self.CP.openpilotLongitudinalControl:
+      # The alpha output must stop when the factory SCC input expires in the radar parser.
+      camera_parser = self.CI.can_parsers[Bus.cam]
+      valid_can = bool(can_list) and get_fresh_scc11_parser((camera_parser,), can_list[-1][0]) is not None
+    check.update(can_list, mode_active, valid_can)
 
     if not check.ready:
       CS.carNotReady = True
@@ -301,8 +307,18 @@ class Car:
       self.params.put_bool("ControlsReady", True)
 
     check = self.stinger_scc_bus_check
-    if check is not None and (not check.ready or not CS.canValid):
-      return
+    if check is not None:
+      if not CS.canValid:
+        return
+      alpha = self.CP.openpilotLongitudinalControl
+      cruise_unavailable = alpha and not stinger_long_control_ready(CS)
+      if not check.ready or cruise_unavailable:
+        if not (alpha and check.idle_ready):
+          return
+        # Keep the factory receiver alive without requesting acceleration or braking.
+        idle_control = car.CarControl.new_message()
+        idle_control.hudControl.leadDistanceBars = scc_following_bars(CS.cruiseState.leadDistanceBars)
+        CC = idle_control.as_reader()
 
     if self.sm.all_alive(['carControl']):
       # send car controls over can
