@@ -1,15 +1,26 @@
 import colorsys
+import math
 import numpy as np
 import raylib_nb as rl
 from dataclasses import dataclass, field
+from time import monotonic
+from opendbc.car.hyundai.values import CAR as HYUNDAI
+from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.selfdrive.locationd.calibrationd import HEIGHT_INIT
 from openpilot.selfdrive.ui.ui_state import ui_state
+from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.lib.polygon import draw_polygon, Gradient
 from openpilot.system.ui.widgets import Widget
 
 CLIP_MARGIN = 500
 MIN_DRAW_DISTANCE = 10.0
 MAX_DRAW_DISTANCE = 100.0
+RAINBOW_PATH_STOPS = [i / 8 for i in range(9)]
+RAINBOW_CYCLES_PER_SECOND = 50 / 360
+BLIND_SPOT_PULSE_PERIOD = 0.4
+BLIND_SPOT_ORANGE = (255, 160, 55)
+BLIND_SPOT_RED = (255, 59, 45)
+BLIND_SPOT_LAYERS = ((0.78, 34), (0.51, 58), (0.26, 94), (0.055, 226))
 
 STOCK_PATH_GRADIENT = Gradient(
   start=(0.0, 1.0),
@@ -48,6 +59,10 @@ class ModelRenderer(Widget):
     self._lane_lines = [ModelPoints() for _ in range(4)]
     self._road_edges = [ModelPoints() for _ in range(2)]
     self._acceleration_x = np.empty((0,), dtype=np.float32)
+    self._blind_spot_fades = [FirstOrderFilter(0.0, 0.12, 1 / gui_app.target_fps) for _ in range(2)]
+    self._blind_spot_colors = [FirstOrderFilter(0.0, 0.10, 1 / gui_app.target_fps) for _ in range(2)]
+    self._blind_spot_turn_started: list[float | None] = [None, None]
+    ui_state.add_offroad_transition_callback(self._reset_blind_spots)
 
     # Transform matrix (3x3 for car space to screen space)
     self._car_space_transform = np.zeros((3, 3), dtype=np.float32)
@@ -107,6 +122,8 @@ class ModelRenderer(Widget):
     # Draw elements
     self._draw_lane_lines()
     self._draw_path()
+    if ui_state.CP is not None and ui_state.CP.carFingerprint == HYUNDAI.KIA_STINGER:
+      self._draw_blind_spots()
 
     if render_lead_indicator and radar_state:
       self._draw_lead_indicator()
@@ -256,15 +273,79 @@ class ModelRenderer(Widget):
       draw_polygon(self._rect, road_edge.projected_points, color)
 
   def _draw_path(self):
-    if not self._path.projected_points.size:
+    points = self._path.projected_points
+    if not points.size:
       return
 
-    if not ui_state.has_longitudinal_control:
-      draw_polygon(self._rect, self._path.projected_points, gradient=STOCK_PATH_GRADIENT)
+    if ui_state.rainbow_path_enabled:
+      top = max(self._rect.y, float(points[:, 1].min()))
+      bottom = min(self._rect.y + self._rect.height, float(points[:, 1].max()))
+      if bottom <= top:
+        return
+      phase = monotonic() * RAINBOW_CYCLES_PER_SECOND % 1.0
+      colors = [self._hsla_to_color((phase + stop) % 1.0, 0.88, 0.61, 0.64 * (1.0 - 0.85 * stop))
+                for stop in RAINBOW_PATH_STOPS]
+      gradient = Gradient((0.0, 1.0), (0.0, 0.0), colors, RAINBOW_PATH_STOPS)
+      # The polygon renderer measures vertical coordinates from the bottom of the display.
+      bounds = rl.Rectangle(self._rect.x, gui_app.height - bottom, self._rect.width, bottom - top)
+      draw_polygon(bounds, points, gradient=gradient)
+    elif not ui_state.has_longitudinal_control:
+      draw_polygon(self._rect, points, gradient=STOCK_PATH_GRADIENT)
     elif len(self._path_gradient.colors) > 1:
-      draw_polygon(self._rect, self._path.projected_points, gradient=self._path_gradient)
+      draw_polygon(self._rect, points, gradient=self._path_gradient)
     else:
-      draw_polygon(self._rect, self._path.projected_points, rl.Color(255, 255, 255, 30))
+      draw_polygon(self._rect, points, rl.Color(255, 255, 255, 30))
+
+  def _reset_blind_spots(self):
+    for effect in (*self._blind_spot_fades, *self._blind_spot_colors):
+      effect.x = 0.0
+    self._blind_spot_turn_started = [None, None]
+
+  def _draw_blind_spots(self):
+    sm = ui_state.sm
+    if (not sm.all_checks(["carState", "modelV2"]) or not ui_state.received_since_started("carState")
+        or not sm["carState"].canValid):
+      self._reset_blind_spots()
+      return
+
+    car_state = sm["carState"]
+    left_turn, right_turn = car_state.leftBlinker, car_state.rightBlinker
+    sides = ((car_state.leftBlindspot, left_turn and not right_turn, -1),
+             (car_state.rightBlindspot, right_turn and not left_turn, 1))
+    now = monotonic()
+    for i, (detected, signaling, side) in enumerate(sides):
+      warning = detected and signaling
+      opacity = self._blind_spot_fades[i].update(float(detected))
+      urgency = self._blind_spot_colors[i].update(float(warning))
+      strength = 0.72
+      if warning:
+        if self._blind_spot_turn_started[i] is None:
+          self._blind_spot_turn_started[i] = now
+        elapsed = now - self._blind_spot_turn_started[i]
+        strength = 1.0
+        if elapsed < 2 * BLIND_SPOT_PULSE_PERIOD:
+          strength = 0.82 + 0.18 * math.sin(math.pi * elapsed / BLIND_SPOT_PULSE_PERIOD) ** 2
+      else:
+        self._blind_spot_turn_started[i] = None
+
+      lane_index = i + 1
+      if opacity > 0.01 and self._lane_line_probs[lane_index] >= 0.35:
+        color = tuple(round(orange + (red - orange) * urgency) for orange, red in zip(BLIND_SPOT_ORANGE, BLIND_SPOT_RED, strict=True))
+        self._draw_blind_spot_ribbon(self._lane_lines[lane_index].raw_points, side, opacity * strength, color)
+
+  def _draw_blind_spot_ribbon(self, lane: np.ndarray, side: int, opacity: float, color: tuple[int, ...]):
+    if not lane.size:
+      return
+
+    max_distance = min(45.0, float(lane[-1, 0]))
+    max_idx = self._get_path_length_idx(lane[:, 0], max_distance)
+    for half_width, alpha in BLIND_SPOT_LAYERS:
+      points = self._map_line_to_polygon(lane, half_width, 0.0, max_idx, max_distance, allow_invert=False,
+                                         y_shift=side * (0.025 + half_width))
+      gradient = Gradient((0.0, 1.0), (0.0, 0.0),
+                          [rl.Color(*color, int(alpha * opacity)), rl.Color(*color, int(alpha * opacity * 0.75)), rl.Color(*color, 0)],
+                          [0.0, 0.35, 0.80])
+      draw_polygon(self._rect, points, gradient=gradient)
 
   def _draw_lead_indicator(self):
     # Draw lead vehicles if available
@@ -299,7 +380,8 @@ class ModelRenderer(Widget):
 
     return (x, y)
 
-  def _map_line_to_polygon(self, line: np.ndarray, y_off: float, z_off: float, max_idx: int, max_distance: float, allow_invert: bool = True) -> np.ndarray:
+  def _map_line_to_polygon(self, line: np.ndarray, y_off: float, z_off: float, max_idx: int, max_distance: float,
+                           allow_invert: bool = True, *, y_shift: float = 0.0) -> np.ndarray:
     """Convert 3D line to 2D polygon for rendering."""
     if line.shape[0] == 0:
       return np.empty((0, 2), dtype=np.float32)
@@ -323,7 +405,7 @@ class ModelRenderer(Widget):
 
     N = points.shape[0]
     # Generate left and right 3D points in one array using broadcasting
-    offsets = np.array([[0, -y_off, z_off], [0, y_off, z_off]], dtype=np.float32)
+    offsets = np.array([[0, y_shift - y_off, z_off], [0, y_shift + y_off, z_off]], dtype=np.float32)
     points_3d = points[None, :, :] + offsets[:, None, :]  # Shape: 2xNx3
     points_3d = points_3d.reshape(2 * N, 3)  # Shape: (2*N)x3
 

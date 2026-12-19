@@ -808,6 +808,22 @@ msgstr ""
 msgid "MAX"
 msgstr ""
 
+#: openpilot/selfdrive/ui/onroad/hud_renderer.py
+msgid "Approx."
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Rainbow Driving Path"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Animate rainbow colors along the driving path."
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Could not save the rainbow path setting."
+msgstr ""
+
 #: openpilot/selfdrive/ui/onroad/alert_renderer.py
 msgid "openpilot Unavailable"
 msgstr ""
