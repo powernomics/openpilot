@@ -148,6 +148,7 @@ class HyundaiFlags(IntFlag):
   ALT_LIMITS_2 = 2 ** 26
 
   HAS_BSM = 2 ** 27  # blind spot monitoring
+  STINGER_SCC_LEAD = 2 ** 28
 
 
 @dataclass
