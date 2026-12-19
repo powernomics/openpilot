@@ -738,6 +738,30 @@ msgstr "지금"
 msgid "openpilot Longitudinal Control (Alpha)"
 msgstr "openpilot 롱컨 제어(알파)"
 
+#: openpilot/selfdrive/ui/layouts/settings/developer.py
+msgid "<b>WARNING: openpilot longitudinal control is in alpha for this car and may disable Automatic Emergency Braking (AEB).</b><br><br>Enabling this switches from factory SCC to openpilot longitudinal control. This setting applies at the next ignition."
+msgstr "<b>경고: 이 차량의 openpilot 롱컨은 알파 기능이며 자동 긴급 제동(AEB)이 비활성화될 수 있습니다.</b><br><br>이 기능을 켜면 순정 SCC 대신 openpilot이 가감속을 제어합니다. 설정은 다음 시동부터 적용됩니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/developer.py
+msgid "This build does not support alpha longitudinal control."
+msgstr "이 버전에서는 롱컨 알파를 사용할 수 없습니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/developer.py
+msgid "Select the Stinger modified-wiring profile in Vehicle Settings and enable SCC."
+msgstr "차량 설정에서 스팅어 (롱컨 개조)를 선택하고 SCC를 켜세요."
+
+#: openpilot/selfdrive/ui/layouts/settings/developer.py
+msgid "Waiting for a supported Stinger to be detected."
+msgstr "지원되는 스팅어 차량 인식을 기다리는 중입니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/developer.py
+msgid "Turn off the ignition to change this setting."
+msgstr "이 설정은 시동을 끈 상태에서 변경할 수 있습니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/developer.py
+msgid "Waiting for vehicle identification."
+msgstr "차량을 인식하면 이 설정을 확인할 수 있습니다."
+
 #: openpilot/selfdrive/ui/onroad/alert_renderer.py
 msgid "openpilot Unavailable"
 msgstr "openpilot 사용 불가"

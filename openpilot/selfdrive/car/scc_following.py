@@ -122,6 +122,15 @@ def stinger_firmware_matches(CP: structs.CarParamsT) -> bool:
   return match_fw_to_car_fuzzy(live_firmware, CP.carVin, FW_VERSIONS) == {CAR.KIA_STINGER}
 
 
+def _supports_can2_scc(CP) -> bool:
+  return len(CP.safetyConfigs) == 1 and CP.safetyConfigs[0].safetyModel == structs.CarParams.SafetyModel.hyundai
+
+
+def can_request_stinger_alpha(CP, settings: SccFollowingSettings) -> bool:
+  return (CP is not None and CP.carFingerprint == CAR.KIA_STINGER and settings.vehicle == STINGER_CAN2_PROFILE
+          and settings.use_scc and not CP.dashcamOnly and _supports_can2_scc(CP) and stinger_firmware_matches(CP))
+
+
 def configure_stinger_scc(CP: structs.CarParamsT, fingerprints: dict[int, dict[int, int]], settings: SccFollowingSettings) -> bool:
   if CP.carFingerprint != CAR.KIA_STINGER:
     return True
@@ -129,8 +138,7 @@ def configure_stinger_scc(CP: structs.CarParamsT, fingerprints: dict[int, dict[i
   selected_car = SCC_VEHICLES.get(settings.vehicle)
   valid_profile = (settings.vehicle in SCC_VEHICLES and selected_car in (None, CP.carFingerprint)
                    and not CP.dashcamOnly and stinger_firmware_matches(CP))
-  camera_safety_supported = (len(CP.safetyConfigs) == 1
-                             and CP.safetyConfigs[0].safetyModel == structs.CarParams.SafetyModel.hyundai)
+  camera_safety_supported = _supports_can2_scc(CP)
   # Alpha uses the isolated factory SCC and FCA feed on the manually selected CAN2 profile.
   CP.alphaLongitudinalAvailable = (CP.alphaLongitudinalAvailable and valid_profile and camera_safety_supported
                                    and settings.vehicle == STINGER_CAN2_PROFILE and settings.use_scc)

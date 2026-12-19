@@ -11,7 +11,7 @@ from opendbc.car.hyundai.values import CAR, HyundaiFlags, HyundaiSafetyFlags
 from openpilot.selfdrive.car.scc_following import (FACTORY_SCC_ADDRESSES, RELAY_SETTLE_NS, SCC_BUS_SAMPLE_NS, SCC_CRUISE_ADDRESSES,
                                                 SCC_IDLE_CHECK_NS, SCC_MESSAGE_TIMEOUT_NS,
                                                 STINGER_CAN2_PROFILE, STINGER_STOCK_PROFILE, SccFollowingSettings, StingerSccBusCheck,
-                                                configure_stinger_scc, scc_following_time, uses_scc_following)
+                                                can_request_stinger_alpha, configure_stinger_scc, scc_following_time, uses_scc_following)
 
 
 class TestStingerCan2Scc(unittest.TestCase):
@@ -56,6 +56,20 @@ class TestStingerCan2Scc(unittest.TestCase):
         self.assertFalse(cp.alphaLongitudinalAvailable)
         self.assertFalse(cp.openpilotLongitudinalControl)
         self.assertTrue(cp.pcmCruise)
+
+  def test_can_save_next_drive_alpha_with_cached_stock_params(self):
+    cp = self.get_interface(vehicle=STINGER_STOCK_PROFILE, powertrain=FACTORY_SCC_ADDRESSES).CP
+    modified_settings = SccFollowingSettings(vehicle=STINGER_CAN2_PROFILE)
+    self.assertFalse(cp.alphaLongitudinalAvailable)
+    self.assertTrue(can_request_stinger_alpha(cp.as_reader(), modified_settings))
+    self.assertFalse(can_request_stinger_alpha(cp.as_reader(), SccFollowingSettings(vehicle=STINGER_STOCK_PROFILE)))
+    self.assertFalse(can_request_stinger_alpha(cp.as_reader(), SccFollowingSettings(use_scc=False, vehicle=STINGER_CAN2_PROFILE)))
+    self.assertFalse(can_request_stinger_alpha(None, modified_settings))
+    self.assertFalse(cp.openpilotLongitudinalControl)
+    self.assertTrue(cp.pcmCruise)
+
+    cp.fingerprintSource = structs.CarParams.FingerprintSource.fixed
+    self.assertFalse(can_request_stinger_alpha(cp.as_reader(), modified_settings))
 
   def test_alpha_uses_isolated_lead_and_factory_gap_setting(self):
     interface = self.get_interface(vehicle=STINGER_CAN2_PROFILE, alpha=True)
