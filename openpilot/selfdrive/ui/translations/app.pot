@@ -733,11 +733,15 @@ msgid "Auto detect"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
-msgid "Kia Stinger 2018–20"
+msgid "Kia Stinger 2018–20 (factory wiring)"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
-msgid "The selected profile must match the detected vehicle."
+msgid "Kia Stinger 2018–20 (modified wiring)"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Select the profile that matches the vehicle and SCC wiring. Applies next drive."
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py

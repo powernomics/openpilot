@@ -807,8 +807,12 @@ msgid "Auto detect"
 msgstr "자동 감지"
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
-msgid "Kia Stinger 2018–20"
-msgstr "기아 스팅어 2018~20년식"
+msgid "Kia Stinger 2018–20 (factory wiring)"
+msgstr "기아 스팅어 2018~20년식 (미개조)"
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Kia Stinger 2018–20 (modified wiring)"
+msgstr "기아 스팅어 2018~20년식 (롱컨 개조)"
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
 msgid "Reads factory lead distance and following gap from CAN 0 or CAN 2. Applies next drive."
@@ -819,8 +823,8 @@ msgid "Waiting for a matching Stinger profile and factory SCC signals."
 msgstr "스팅어 차종 확인 및 순정 SCC 신호 수신 대기 중입니다."
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
-msgid "The selected profile must match the detected vehicle."
-msgstr "선택한 차종은 기기가 감지한 차량과 일치해야 합니다."
+msgid "Select the profile that matches the vehicle and SCC wiring. Applies next drive."
+msgstr "차종과 SCC 배선에 맞는 항목을 선택하세요. 다음 시동부터 적용됩니다."
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
 msgid "Could not save the SCC settings."

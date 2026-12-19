@@ -23,7 +23,7 @@ from opendbc.car.hyundai.values import CAR as HYUNDAI, HyundaiFlags
 from opendbc.car.interfaces import CarInterfaceBase, RadarInterfaceBase
 from openpilot.selfdrive.pandad import can_capnp_to_list, can_list_to_can_capnp
 from openpilot.selfdrive.car.cruise import VCruiseHelper
-from openpilot.selfdrive.car.scc_following import (FACTORY_SCC_MESSAGES, StingerSccBusCheck, configure_stinger_scc,
+from openpilot.selfdrive.car.scc_following import (FACTORY_SCC_MESSAGES, STINGER_CAN2_PROFILE, StingerSccBusCheck, configure_stinger_scc,
                                                 read_scc_settings, stinger_firmware_matches)
 
 REPLAY = "REPLAY" in os.environ
@@ -176,7 +176,7 @@ class Car:
       return configured
     if not stinger_firmware_matches(CP):
       self.stinger_scc_boot_detail = "Stinger firmware match incomplete"
-    else:
+    elif settings.vehicle == STINGER_CAN2_PROFILE:
       observed = fingerprints.get(2, {})
       missing = "/".join(name for address, name in FACTORY_SCC_MESSAGES.items() if observed.get(address) != 8)
       if missing:

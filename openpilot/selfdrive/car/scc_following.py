@@ -16,7 +16,9 @@ if TYPE_CHECKING:
   from opendbc.car.can_definitions import CanData
   from openpilot.common.params import Params
 
-SCC_VEHICLES = {"auto": None, "stinger_2018": CAR.KIA_STINGER}
+STINGER_STOCK_PROFILE = "stinger_2018"
+STINGER_CAN2_PROFILE = "stinger_2018_can2"
+SCC_VEHICLES = {"auto": None, STINGER_STOCK_PROFILE: CAR.KIA_STINGER, STINGER_CAN2_PROFILE: CAR.KIA_STINGER}
 FACTORY_SCC_MESSAGES = {SCC11_ADDR: "SCC11", 0x421: "SCC12", 0x38D: "FCA11"}
 FACTORY_SCC_ADDRESSES = tuple(FACTORY_SCC_MESSAGES)
 SCC_CRUISE_ADDRESSES = (SCC11_ADDR, 0x421)
@@ -126,13 +128,11 @@ def configure_stinger_scc(CP: structs.CarParamsT, fingerprints: dict[int, dict[i
 
   camera = fingerprints.get(2, {})
   powertrain = fingerprints.get(0, {})
-  camera_has_scc = all(camera.get(addr) == 8 for addr in FACTORY_SCC_ADDRESSES)
-  powertrain_has_scc = any(addr in powertrain for addr in FACTORY_SCC_ADDRESSES)
-  camera_only_cruise = (all(camera.get(addr) == 8 for addr in SCC_CRUISE_ADDRESSES)
-                        and not any(addr in powertrain for addr in SCC_CRUISE_ADDRESSES))
-  # The SCC setting and selected Stinger profile can use a mirrored boot sample.
-  # An SCC pair seen only on CAN2 is also a candidate. Card waits for live SCC and FCA.
-  camera_candidate = camera_only_cruise or (camera_has_scc and (settings.use_scc or selected_car is not None or not powertrain_has_scc))
+  camera_has_cruise = all(camera.get(addr) == 8 for addr in SCC_CRUISE_ADDRESSES)
+  # Boot traffic can be mirrored before the Panda relay opens. Preserve the factory
+  # CAN0 profile when automatic detection sees SCC or FCA on the powertrain bus.
+  auto_camera = selected_car is None and not any(addr in powertrain for addr in FACTORY_SCC_ADDRESSES)
+  camera_candidate = camera_has_cruise and (settings.vehicle == STINGER_CAN2_PROFILE or auto_camera)
   if (camera_candidate and len(CP.safetyConfigs) == 1
       and CP.safetyConfigs[0].safetyModel == structs.CarParams.SafetyModel.hyundai):
     # Keep both the host parser and the stock Panda SCC12 receive check on the observed factory bus.
