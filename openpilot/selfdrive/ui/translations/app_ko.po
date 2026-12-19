@@ -811,12 +811,12 @@ msgid "Kia Stinger 2018–20"
 msgstr "기아 스팅어 2018~20년식"
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
-msgid "SCC uses the factory lead distance and gap button on supported CAN 2 wiring. Applies next drive."
-msgstr "SCC는 CAN2에서 앞차 거리와 핸들 차간거리 버튼의 1~4단 값을 사용합니다. 다음 주행부터 적용됩니다."
+msgid "Reads factory lead distance and following gap from CAN 0 or CAN 2. Applies next drive."
+msgstr "CAN0 또는 CAN2에서 순정 앞차 거리와 차간거리 단계를 읽습니다. 다음 주행부터 적용됩니다."
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
-msgid "Waiting for a matching Stinger profile and factory SCC signals on CAN 2."
-msgstr "스팅어 차종 확인 및 CAN2 순정 SCC 신호 수신 대기 중입니다."
+msgid "Waiting for a matching Stinger profile and factory SCC signals."
+msgstr "스팅어 차종 확인 및 순정 SCC 신호 수신 대기 중입니다."
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
 msgid "The selected profile must match the detected vehicle."
