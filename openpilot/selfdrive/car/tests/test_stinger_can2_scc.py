@@ -4,17 +4,20 @@ from unittest.mock import patch
 
 from opendbc.can.packer import CANPacker
 from opendbc.car import Bus, structs
+from opendbc.car.can_definitions import CanData
 from opendbc.car.car_helpers import get_car
 from opendbc.car.hyundai.radar_interface import SCC11_ADDR
 from opendbc.car.hyundai.values import CAR, HyundaiFlags, HyundaiSafetyFlags
-from openpilot.selfdrive.car.scc_following import FACTORY_SCC_ADDRESSES, SccFollowingSettings, configure_stinger_scc, uses_scc_following
+from openpilot.selfdrive.car.scc_following import (FACTORY_SCC_ADDRESSES, RELAY_SETTLE_NS, SCC_BUS_SAMPLE_NS, SCC_MESSAGE_TIMEOUT_NS,
+                                                SccFollowingSettings, StingerSccBusCheck, configure_stinger_scc, uses_scc_following)
 
 
 class TestStingerCan2Scc(unittest.TestCase):
-  def get_interface(self, *, car=CAR.KIA_STINGER, scc=True, configure=True, camera=(SCC11_ADDR,), powertrain=()):
+  def get_interface(self, *, car=CAR.KIA_STINGER, scc=True, configure=True, camera=(SCC11_ADDR,), powertrain=(), vehicle="auto",
+                    source=structs.CarParams.FingerprintSource.fw):
     fingerprints = {0: dict.fromkeys(powertrain, 8), 1: {}, 2: dict.fromkeys(camera, 8)}
-    fingerprint = car, fingerprints, "", [], structs.CarParams.FingerprintSource.fw, True
-    setup = partial(configure_stinger_scc, settings=SccFollowingSettings(use_scc=scc)) if configure else None
+    fingerprint = car, fingerprints, "", [], source, True
+    setup = partial(configure_stinger_scc, settings=SccFollowingSettings(use_scc=scc, vehicle=vehicle)) if configure else None
     with patch("opendbc.car.car_helpers.fingerprint", return_value=fingerprint):
       return get_car(None, None, None, True, False, configure=setup)
 
@@ -28,28 +31,36 @@ class TestStingerCan2Scc(unittest.TestCase):
         self.assertEqual(uses_scc_following(cp), scc and has_can2)
         self.assertFalse(cp.safetyConfigs[0].safetyParam & (HyundaiSafetyFlags.CAMERA_SCC | HyundaiSafetyFlags.LONG))
 
-  def test_isolated_complete_can2_route_uses_factory_camera_scc(self):
+  def test_factory_scc_bus_selection(self):
     routes = (
-      (FACTORY_SCC_ADDRESSES, (), True),
-      (FACTORY_SCC_ADDRESSES, FACTORY_SCC_ADDRESSES, False),
-      (FACTORY_SCC_ADDRESSES[:-1], (), False),
+      (FACTORY_SCC_ADDRESSES, (), "auto", True),
+      (FACTORY_SCC_ADDRESSES, FACTORY_SCC_ADDRESSES, "auto", False),
+      (FACTORY_SCC_ADDRESSES, FACTORY_SCC_ADDRESSES, "stinger_2018", True),
+      (FACTORY_SCC_ADDRESSES[:-1], (), "stinger_2018", False),
+      ((), FACTORY_SCC_ADDRESSES, "stinger_2018", False),
     )
-    for camera, powertrain, isolated in routes:
-      with self.subTest(camera=camera, powertrain=powertrain):
-        interface = self.get_interface(scc=False, camera=camera, powertrain=powertrain)
+    for camera, powertrain, vehicle, camera_scc in routes:
+      with self.subTest(camera=camera, powertrain=powertrain, vehicle=vehicle):
+        interface = self.get_interface(scc=False, camera=camera, powertrain=powertrain, vehicle=vehicle)
         cp = interface.CP
         self.assertTrue(cp.pcmCruise)
         self.assertFalse(cp.openpilotLongitudinalControl)
         self.assertFalse(uses_scc_following(cp))
-        self.assertEqual(bool(cp.flags & HyundaiFlags.CAMERA_SCC), isolated)
-        self.assertEqual(bool(cp.safetyConfigs[0].safetyParam & HyundaiSafetyFlags.CAMERA_SCC), isolated)
+        self.assertEqual(bool(cp.flags & HyundaiFlags.CAMERA_SCC), camera_scc)
+        self.assertEqual(bool(cp.safetyConfigs[0].safetyParam & HyundaiSafetyFlags.CAMERA_SCC), camera_scc)
         self.assertFalse(cp.safetyConfigs[0].safetyParam & HyundaiSafetyFlags.LONG)
-        if isolated:
+        if camera_scc:
           messages = interface.can_parsers[Bus.cam].message_states
           self.assertTrue(all(not messages[address].ignore_alive for address in FACTORY_SCC_ADDRESSES))
           with patch("opendbc.car.hyundai.interface.disable_ecu") as disable_ecu:
             interface.init(cp, None, None)
           disable_ecu.assert_not_called()
+
+  def test_manual_profile_does_not_override_vehicle_identification(self):
+    interface = self.get_interface(camera=FACTORY_SCC_ADDRESSES, powertrain=FACTORY_SCC_ADDRESSES,
+                                   vehicle="stinger_2018", source=structs.CarParams.FingerprintSource.fixed)
+    self.assertFalse(interface.CP.flags & HyundaiFlags.CAMERA_SCC)
+    self.assertFalse(uses_scc_following(interface.CP))
 
   def test_other_models_keep_their_original_parameters(self):
     cp = self.get_interface(car=CAR.HYUNDAI_ELANTRA).CP
@@ -93,3 +104,45 @@ class TestStingerCan2Scc(unittest.TestCase):
     self.assertEqual(state.cruiseState.leadDistanceBars, 0)
     self.assertFalse(radar_data.errors.canError)
     self.assertFalse(radar_data.points)
+
+
+class TestStingerSccBusCheck(unittest.TestCase):
+  def setUp(self):
+    self.check = StingerSccBusCheck()
+    self.start_ns = 1_000_000_000
+    self.sample_end_ns = self.start_ns + RELAY_SETTLE_NS + SCC_BUS_SAMPLE_NS
+    self.can0 = [CanData(addr, bytes(8), 0) for addr in FACTORY_SCC_ADDRESSES]
+    self.can2 = [CanData(addr, bytes(8), 2) for addr in FACTORY_SCC_ADDRESSES]
+
+  def test_requires_fresh_can2_after_relay_transition(self):
+    self.check.update([(self.start_ns, self.can0 + self.can2)], relay_active=False, can_valid=True)
+    self.assertFalse(self.check.ready)
+    self.check.update([(self.start_ns, self.can0 + self.can2)], relay_active=True, can_valid=True)
+    self.check.update([(self.sample_end_ns - 1, self.can2)], relay_active=True, can_valid=True)
+    self.assertFalse(self.check.ready)
+    self.check.update([(self.sample_end_ns, self.can2)], relay_active=True, can_valid=True)
+    self.assertTrue(self.check.ready)
+    self.assertFalse(self.check.can0_present)
+
+    missing_ns = self.sample_end_ns + SCC_MESSAGE_TIMEOUT_NS + 1
+    self.check.update([(missing_ns, self.can2[:-1])], relay_active=True, can_valid=True)
+    self.assertFalse(self.check.ready)
+    self.assertTrue(self.check.was_ready)
+
+  def test_rejects_can0_scc_after_relay_settles(self):
+    self.check.update([(self.start_ns, self.can0 + self.can2)], relay_active=True, can_valid=True)
+    self.check.update([(self.sample_end_ns, self.can0 + self.can2)], relay_active=True, can_valid=True)
+    self.assertTrue(self.check.can0_present)
+    self.assertFalse(self.check.ready)
+    self.check.update([(self.sample_end_ns + 20_000_000, self.can2)], relay_active=True, can_valid=True)
+    self.assertFalse(self.check.ready)
+
+  def test_safety_mode_loss_requires_a_new_relay_sample(self):
+    self.check.update([(self.start_ns, self.can2)], relay_active=True, can_valid=True)
+    self.check.update([(self.sample_end_ns, self.can2)], relay_active=True, can_valid=True)
+    self.assertTrue(self.check.ready)
+    self.check.update([], relay_active=True, can_valid=False)
+    self.assertFalse(self.check.ready)
+    self.check.update([], relay_active=False, can_valid=False)
+    self.check.update([(self.sample_end_ns + 20_000_000, self.can2)], relay_active=True, can_valid=True)
+    self.assertFalse(self.check.ready)
