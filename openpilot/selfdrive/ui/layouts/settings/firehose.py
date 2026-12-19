@@ -58,7 +58,7 @@ class FirehoseLayout(FirehoseLayoutBase):
     y += 200
 
     # Description
-    y = self._draw_wrapped_text(x, y, w, tr(DESCRIPTION), gui_app.font(FontWeight.NORMAL), 45, rl.WHITE)
+    y = self._draw_wrapped_text(x, y, w, tr(DESCRIPTION), gui_app.font(FontWeight.NORMAL), 54, rl.WHITE)
     y += 40 + 20
 
     # Separator
@@ -67,7 +67,7 @@ class FirehoseLayout(FirehoseLayoutBase):
 
     # Status
     status_text, status_color = self._get_status()
-    y = self._draw_wrapped_text(x, y, w, status_text, gui_app.font(FontWeight.BOLD), 60, status_color)
+    y = self._draw_wrapped_text(x, y, w, status_text, gui_app.font(FontWeight.BOLD), 72, status_color)
     y += 20 + 20
 
     # TODO: add back once reliable
@@ -83,7 +83,7 @@ class FirehoseLayout(FirehoseLayoutBase):
     y += 30 + 20
 
     # Instructions
-    y = self._draw_wrapped_text(x, y, w, tr(INSTRUCTIONS), gui_app.font(FontWeight.NORMAL), 40, self.LIGHT_GRAY)
+    y = self._draw_wrapped_text(x, y, w, tr(INSTRUCTIONS), gui_app.font(FontWeight.NORMAL), 48, self.LIGHT_GRAY)
 
     # bottom margin + remove effect of scroll offset
     return int(round(y - self._scroll_panel.offset + 40))
