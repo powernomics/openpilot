@@ -1,4 +1,6 @@
 from functools import lru_cache
+from itertools import groupby
+from unicodedata import normalize
 
 import raylib_nb as rl
 from openpilot.system.ui.lib.application import FONT_SCALE, HANGUL_RUN, font_fallback, gui_app
@@ -8,7 +10,7 @@ _cache: dict[int, rl.Vector2] = {}
 
 
 @lru_cache(maxsize=1024)
-def _layout_korean_text(font: rl.Font, hangul_font: rl.Font, text: str, font_size: float, spacing: float):
+def _layout_korean_text(font: rl.Font, text: str, font_size: float, spacing: float):
   """Keep Latin and UI symbols in their existing font and render Hangul in KoPubWorld."""
   lines = text.split('\n')
   height = rl.measure_text_ex(font, text, font_size, spacing).y  # noqa: TID251
@@ -25,10 +27,12 @@ def _layout_korean_text(font: rl.Font, hangul_font: rl.Font, text: str, font_siz
       if not part:
         continue
       is_hangul = index % 2 == 1
-      run_font = hangul_font if is_hangul else font
-      runs.append((run_font, part, x, y + hangul_baseline_offset if is_hangul else y))
-      line_width = x + rl.measure_text_ex(run_font, part, font_size, spacing).x  # noqa: TID251
-      x = line_width + spacing
+      font_runs = groupby(normalize("NFC", part), gui_app.hangul_font) if is_hangul else ((font, part),)
+      for run_font, chars in font_runs:
+        run = "".join(chars)
+        runs.append((run_font, run, x, y + hangul_baseline_offset if is_hangul else y))
+        line_width = x + rl.measure_text_ex(run_font, run, font_size, spacing).x  # noqa: TID251
+        x = line_width + spacing
     width = max(width, line_width)
   return tuple(runs), rl.Vector2(width, height)
 
@@ -37,7 +41,7 @@ def layout_korean_text(font: rl.Font, text: str, font_size: float, spacing: floa
   if multilang.language == 'ko' and HANGUL_RUN.search(text):
     hangul_font = gui_app.fallback_font()
     if hangul_font.texture.id != rl.get_font_default().texture.id:
-      return _layout_korean_text(font, hangul_font, text, font_size, spacing)
+      return _layout_korean_text(font, text, font_size, spacing)
   return None
 
 

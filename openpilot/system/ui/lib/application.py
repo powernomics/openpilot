@@ -71,6 +71,7 @@ ASSETS_DIR = files("openpilot.selfdrive").joinpath("assets")
 FONT_DIR = ASSETS_DIR.joinpath("fonts")
 EXTRA_FONT_CHARS = "–‑✓×°§•X⚙✕◀▶✔⌫⇧␣○●↳çêüñ–‑✓×°§•€£¥"
 HANGUL_RUN = re.compile(r"([\u1100-\u11ff\u3130-\u318f\ua960-\ua97f\uac00-\ud7ff\uffa0-\uffdc]+)")
+HANGUL_GLYPHS_PER_PAGE = 64
 KOREAN_SYMBOL_FONT = "OpenpilotKoreanUI-Regular.ttf"
 FALLBACK_FONTS = {
   "ja": "NotoSansCJKjp-Regular.otf",
@@ -200,6 +201,8 @@ class GuiApplication:
 
     self._fonts: dict[FontWeight, rl.Font] = {}
     self._fallback_fonts: dict[str, rl.Font] = {}
+    self._hangul_menu_chars: set[str] = set()
+    self._hangul_pages: dict[int, rl.Font] = {}
     self._font_chars: set[str] = set()
     self._width = width if width is not None else GuiApplication._default_width()
     self._height = height if height is not None else GuiApplication._default_height()
@@ -559,9 +562,10 @@ class GuiApplication:
     for font in self._fonts.values():
       rl.unload_font(font)
     self._fonts = {}
-    for font in self._fallback_fonts.values():
+    for font in (*self._fallback_fonts.values(), *self._hangul_pages.values()):
       rl.unload_font(font)
-    self._fallback_fonts = {}
+    self._fallback_fonts.clear()
+    self._hangul_pages.clear()
 
     if not PC:
       self._mouse.stop()
@@ -676,12 +680,29 @@ class GuiApplication:
       chars.update(TRANSLATIONS_DIR.joinpath(f"app_{language}.po").read_text(encoding="utf-8"))
       if filename == FALLBACK_FONTS["ko"]:
         chars = {char for char in chars if HANGUL_RUN.fullmatch(char)} | {"?"}
-      codepoints = sorted(map(ord, chars))
-      with as_file(FONT_DIR) as fspath:
-        font = rl.load_font_ex((fspath / filename).as_posix(), 48, codepoints, len(codepoints))
-      rl.set_texture_filter(font.texture, rl.TextureFilter.TEXTURE_FILTER_BILINEAR)
-      self._fallback_fonts[filename] = font
+        self._hangul_menu_chars = chars
+      self._fallback_fonts[filename] = self._load_fallback_font(filename, sorted(map(ord, chars)))
     return self._fallback_fonts[filename]
+
+  def hangul_font(self, char: str) -> rl.Font:
+    menu_font = self.fallback_font(FALLBACK_FONTS["ko"])
+    if char in self._hangul_menu_chars:
+      return menu_font
+
+    # Wi-Fi names can use Hangul outside the menu translations. Load those glyphs in small pages on demand.
+    start = ord(char) // HANGUL_GLYPHS_PER_PAGE * HANGUL_GLYPHS_PER_PAGE
+    if start not in self._hangul_pages:
+      codepoints = [ord("?")]
+      codepoints.extend(cp for cp in range(start, start + HANGUL_GLYPHS_PER_PAGE) if HANGUL_RUN.fullmatch(chr(cp)))
+      self._hangul_pages[start] = self._load_fallback_font(FALLBACK_FONTS["ko"], codepoints)
+    return self._hangul_pages[start]
+
+  @staticmethod
+  def _load_fallback_font(filename: str, codepoints: list[int]) -> rl.Font:
+    with as_file(FONT_DIR) as fspath:
+      font = rl.load_font_ex((fspath / filename).as_posix(), 48, codepoints, len(codepoints))
+    rl.set_texture_filter(font.texture, rl.TextureFilter.TEXTURE_FILTER_BILINEAR)
+    return font
 
   @property
   def width(self):
