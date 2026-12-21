@@ -11,10 +11,11 @@ from openpilot.selfdrive.controls.lib.accel_boost import AccelBoost
 from openpilot.selfdrive.controls.lib.curve_speed import CurveSpeed
 from openpilot.selfdrive.controls.lib.longcontrol import LongCtrlState
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import LongitudinalMpc, LongitudinalPlanSource
-from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import T_IDXS as T_IDXS_MPC
+from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import LEAD_DANGER_FACTOR, STOP_DISTANCE, T_IDXS as T_IDXS_MPC
 from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N, get_accel_from_plan, should_stop
+from openpilot.selfdrive.controls.lib.stinger_stop_and_go import MAX_LEAD_AGE_NS, STOP_GAP, scc_queue_blend, stinger_radar_is_valid
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
-from openpilot.selfdrive.car.scc_following import scc_following_time, uses_scc_following
+from openpilot.selfdrive.car.scc_following import scc_following_time, stinger_long_control_ready, uses_scc_following
 from openpilot.common.swaglog import cloudlog
 
 J_CRUISE_VALS = [1.6, 1.2, 0.8, 0.6]
@@ -51,7 +52,8 @@ class LongitudinalPlanner:
     self.j_desired_trajectory = np.zeros(CONTROL_N)
 
   def update(self, sm):
-    v_ego = sm['carState'].vEgo
+    car_state = sm['carState']
+    v_ego = car_state.vEgo
     personality = sm['selfdriveState'].personality
     v_cruise_kph = min(sm['carState'].vCruise, V_CRUISE_MAX)
     v_cruise = v_cruise_kph * CV.KPH_TO_MS
@@ -82,14 +84,25 @@ class LongitudinalPlanner:
     prev_accel_constraint = not (reset_state or sm['carState'].standstill)
 
     radar_state = sm['radarState']
+    queue_blend = 0.0
     self.mpc.set_weights(prev_accel_constraint, personality=personality)
     if self.CP.openpilotLongitudinalControl:
       self.mpc.set_cur_state(self.v_desired_filter.x, self.output_a_target)
       use_scc = uses_scc_following(self.CP)
-      t_follow = scc_following_time(sm['carState'].cruiseState.leadDistanceBars) if use_scc else None
+      t_follow = scc_following_time(car_state.cruiseState.leadDistanceBars) if use_scc else None
       # SCC provides a measured lead with its own speed and acceleration estimate.
       scc_lead = use_scc and radar_state.leadOne.present and radar_state.leadOne.radar
-      self.mpc.update(None if scc_lead else sm['modelV2'], radar_state, personality=personality, t_follow=t_follow)
+      if (scc_lead and not radar_state.leadTwo.present and not reset_state and sm['carControl'].longActive
+          and stinger_long_control_ready(car_state) and stinger_radar_is_valid(sm)
+          and not (car_state.gasPressed or car_state.brakePressed or car_state.regenBraking or sm['controlsState'].forceDecel)):
+        now_ns = max(sm.logMonoTime['carState'], sm.logMonoTime['modelV2'])
+        lead_time_ns = radar_state.mdMonoTime
+        if lead_time_ns > 0 and 0 <= now_ns - lead_time_ns <= MAX_LEAD_AGE_NS:
+          queue_blend = scc_queue_blend(v_ego, radar_state.leadOne)
+      stop_distance = STOP_DISTANCE - queue_blend * (STOP_DISTANCE - STOP_GAP)
+      danger_factor = LEAD_DANGER_FACTOR + queue_blend * (1.0 - LEAD_DANGER_FACTOR)
+      self.mpc.update(None if scc_lead else sm['modelV2'], radar_state, personality=personality, t_follow=t_follow,
+                      lead0_stop_distance=stop_distance, lead0_danger_factor=danger_factor)
     else:
       self.mpc.set_cur_state(v_ego, sm['carState'].aEgo)
       self.mpc.update(None, radar_state, personality=personality)
@@ -110,6 +123,11 @@ class LongitudinalPlanner:
     output_a_target_mpc = get_accel_from_plan(self.v_desired_trajectory, self.a_desired_trajectory, CONTROL_N_T_IDX,
                                               action_t=action_t)
     output_should_stop_mpc = should_stop(v_ego, output_a_target_mpc)
+    if (queue_blend > 0.0 and radar_state.leadOne.dRel > STOP_GAP
+        and (not car_state.standstill or output_a_target_mpc > 0.0)):
+      # Let the PID finish the rolling approach with the MPC's deceleration.
+      # The confirmed SCC stop and model stop are still enforced in controlsd.
+      output_should_stop_mpc = False
     curve_offset = self.curve_speed.update(sm['modelV2'], sm['vehicleParameters'].roll)
     output_a_target_e2e = sm['modelV2'].action.desiredAcceleration + curve_offset
     output_should_stop_e2e = sm['modelV2'].action.shouldStop
