@@ -309,12 +309,12 @@ class ModelRenderer(Widget):
       return
 
     sm = ui_state.sm
-    if (not sm.all_checks(["carState"]) or not ui_state.received_since_started("carState")
-        or not sm["carState"].canValid):
+    car_state = sm["carState"]
+    if (not ui_state.received_since_started("carState") or not sm.alive["carState"] or not sm.valid["carState"]
+        or not car_state.canValid):
       self._reset_blind_spots()
       return
 
-    car_state = sm["carState"]
     left_turn, right_turn = car_state.leftBlinker, car_state.rightBlinker
     sides = ((car_state.leftBlindspot, left_turn and not right_turn, -1),
              (car_state.rightBlindspot, right_turn and not left_turn, 1))
@@ -323,7 +323,7 @@ class ModelRenderer(Widget):
       warning = detected and signaling
       opacity = self._blind_spot_fades[i].update(float(detected))
       urgency = self._blind_spot_colors[i].update(float(warning))
-      strength = 0.72
+      strength = 0.84
       if warning:
         if self._blind_spot_turn_started[i] is None:
           self._blind_spot_turn_started[i] = now
@@ -338,17 +338,15 @@ class ModelRenderer(Widget):
         continue
       lane_index = i + 1
       color = tuple(round(orange + (red - orange) * urgency) for orange, red in zip(BLIND_SPOT_ORANGE, BLIND_SPOT_RED, strict=True))
-      if use_lane_lines and self._lane_line_probs[lane_index] >= 0.35:
-        if self._draw_blind_spot_ribbon(self._lane_lines[lane_index].raw_points, side, opacity * strength, color):
-          continue
       self._draw_blind_spot_edge(side, opacity * strength, color)
+      if use_lane_lines and self._lane_line_probs[lane_index] >= 0.35:
+        self._draw_blind_spot_ribbon(self._lane_lines[lane_index].raw_points, side, opacity * strength, color)
 
-  def _draw_blind_spot_ribbon(self, lane: np.ndarray, side: int, opacity: float, color: tuple[int, ...]) -> bool:
+  def _draw_blind_spot_ribbon(self, lane: np.ndarray, side: int, opacity: float, color: tuple[int, ...]) -> None:
     if not lane.size:
-      return False
+      return
 
     rect = self._rect
-    drawn = False
     max_distance = min(45.0, float(lane[-1, 0]))
     max_idx = self._get_path_length_idx(lane[:, 0], max_distance)
     for half_width, alpha in BLIND_SPOT_LAYERS:
@@ -363,13 +361,11 @@ class ModelRenderer(Widget):
                           [rl.Color(*color, int(alpha * opacity)), rl.Color(*color, int(alpha * opacity * 0.75)), rl.Color(*color, 0)],
                           [0.0, 0.35, 0.80])
       draw_polygon(rect, points, gradient=gradient)
-      drawn = True
-    return drawn
 
   def _draw_blind_spot_edge(self, side: int, opacity: float, color: tuple[int, ...]):
     rect = self._rect
-    width = min(120.0, rect.width * 0.12)
-    height = min(320.0, rect.height * 0.35)
+    width = min(176.0, rect.width * 0.12)
+    height = min(420.0, rect.height * 0.42)
     margin = 20
     x = rect.x + margin if side < 0 else rect.x + rect.width - width - margin
     y = rect.y + (rect.height - height) * 0.56
