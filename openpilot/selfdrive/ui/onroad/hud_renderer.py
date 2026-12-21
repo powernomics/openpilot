@@ -1,6 +1,7 @@
 import raylib_nb as rl
 from dataclasses import dataclass
 from math import isfinite
+from time import monotonic
 from opendbc.car.hyundai.values import CAR as HYUNDAI
 from openpilot.common.constants import CV
 from openpilot.selfdrive.car.scc_following import uses_scc_following
@@ -21,6 +22,7 @@ REDLINE_DIGIT_HEIGHT = 174
 REDLINE_DIGIT_ADVANCE = 193
 REDLINE_SPEED_TOP = 87
 REDLINE_UNIT_FONT_SIZE = 58
+TURN_SIGNAL_PERIOD = 0.8
 
 
 @dataclass(frozen=True)
@@ -60,6 +62,9 @@ class Colors:
   REDLINE_SCC = rl.Color(116, 228, 215, 255)
   REDLINE_VISION = rl.Color(203, 186, 255, 255)
   HOLD_GREEN = rl.Color(140, 235, 181, 255)
+  TURN_SIGNAL_GREEN = rl.Color(112, 246, 159, 255)
+  BLIND_SPOT_AMBER = rl.Color(255, 161, 53, 255)
+  BLIND_SPOT_RED = rl.Color(255, 69, 70, 255)
 
 
 UI_CONFIG = UIConfig()
@@ -82,6 +87,9 @@ class HudRenderer(Widget):
     self.fan_active = False
     self.cpu_temperature: float | None = None
     self.lead: tuple[float, bool] | None = None
+    self.turn_signals = (False, False)
+    self.blind_spots = (False, False)
+    self.turn_started = 0.0
 
     self._font_semi_bold: rl.Font = gui_app.font(FontWeight.SEMI_BOLD)
     self._font_bold: rl.Font = gui_app.font(FontWeight.BOLD)
@@ -104,14 +112,20 @@ class HudRenderer(Widget):
     self.brake_active = False
     self.hold_active = False
     self.lead = None
-    if not ui_state.received_since_started("carState"):
+    car_state = sm['carState']
+    car_state_received = ui_state.received_since_started("carState")
+    car_valid = self.stinger_hud and car_state_received and sm.alive['carState'] and sm.valid['carState'] and car_state.canValid
+    turn_signals = (car_state.leftBlinker, car_state.rightBlinker) if car_valid else (False, False)
+    if turn_signals != self.turn_signals:
+      self.turn_started = monotonic()
+      self.turn_signals = turn_signals
+    self.blind_spots = (car_state.leftBlindspot, car_state.rightBlindspot) if car_valid else (False, False)
+    if not car_state_received:
       self.is_cruise_set = False
       self.set_speed = SET_SPEED_NA
       self.speed = 0.0
       return
 
-    car_state = sm['carState']
-    car_valid = self.stinger_hud and sm.alive['carState'] and sm.valid['carState'] and car_state.canValid
     self.brake_active = car_valid and (car_state.brakePressed or car_state.deprecated.brakeLights)
     self.hold_active = car_valid and car_state.brakeHoldActive
     if (car_valid and not car_state.carNotReady and not car_state.accFaulted
@@ -199,7 +213,8 @@ class HudRenderer(Widget):
       self._redline_digits = gui_app.texture("images/redline_speed_digits.png")
     speed = str(round(self.speed))
     center = rect.x + rect.width / 2
-    start = center - ((len(speed) - 1) * REDLINE_DIGIT_ADVANCE + REDLINE_DIGIT_WIDTH) / 2
+    speed_width = (len(speed) - 1) * REDLINE_DIGIT_ADVANCE + REDLINE_DIGIT_WIDTH
+    start = center - speed_width / 2
     speed_y = rect.y + REDLINE_SPEED_TOP
     unit_y = speed_y + REDLINE_DIGIT_HEIGHT + 12
     origin = rl.Vector2(0, 0)
@@ -207,6 +222,7 @@ class HudRenderer(Widget):
       source = rl.Rectangle(int(digit) * REDLINE_DIGIT_WIDTH, 0, REDLINE_DIGIT_WIDTH, REDLINE_DIGIT_HEIGHT)
       destination = rl.Rectangle(start + index * REDLINE_DIGIT_ADVANCE, speed_y, REDLINE_DIGIT_WIDTH, REDLINE_DIGIT_HEIGHT)
       rl.draw_texture_pro(self._redline_digits, source, destination, origin, 0.0, COLORS.WHITE)
+    self._draw_side_indicators(center, speed_width, speed_y + REDLINE_DIGIT_HEIGHT / 2)
 
     unit = tr("km/h") if ui_state.is_metric else tr("mph")
     unit_scale = 0.7 if ui_state.is_metric else 1.0
@@ -224,6 +240,24 @@ class HudRenderer(Widget):
     else:
       self._draw_centered_label(unit, center, unit_y, unit_height, COLORS.WHITE)
     self._draw_stinger_lead(center, unit_y + unit_height + 18)
+
+  def _draw_side_indicators(self, center: float, speed_width: float, y: float) -> None:
+    blink_on = (monotonic() - self.turn_started) % TURN_SIGNAL_PERIOD < TURN_SIGNAL_PERIOD / 2
+    hazards = all(self.turn_signals)
+    for side, signaling, detected in zip((-1, 1), self.turn_signals, self.blind_spots, strict=True):
+      x = center + side * (speed_width / 2 + 61)
+      if signaling and blink_on:
+        tip = rl.Vector2(x + side * 25, y)
+        tail = rl.Vector2(x - side * 24, y)
+        for width, color in ((16, COLORS.REDLINE_PANEL), (9, COLORS.TURN_SIGNAL_GREEN)):
+          rl.draw_line_ex(tail, tip, width, color)
+          rl.draw_line_ex(rl.Vector2(x + side * 5, y - 19), tip, width, color)
+          rl.draw_line_ex(rl.Vector2(x + side * 5, y + 19), tip, width, color)
+      if detected:
+        color = COLORS.BLIND_SPOT_RED if signaling and not hazards else COLORS.BLIND_SPOT_AMBER
+        marker = rl.Rectangle(x - 23, y + 39, 46, 18)
+        rl.draw_rectangle_rounded(rl.Rectangle(x - 28, y + 34, 56, 28), 1.0, 12, COLORS.REDLINE_PANEL)
+        rl.draw_rectangle_rounded(marker, 1.0, 12, color)
 
   def _draw_stinger_lead(self, center: float, y: float) -> None:
     if self.lead is None:

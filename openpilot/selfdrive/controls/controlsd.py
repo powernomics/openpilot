@@ -20,13 +20,14 @@ from openpilot.selfdrive.controls.lib.latcontrol_angle import LatControlAngle, S
 from openpilot.selfdrive.controls.lib.latcontrol_curvature import LatControlCurvature
 from openpilot.selfdrive.controls.lib.latcontrol_torque import LatControlTorque
 from openpilot.selfdrive.controls.lib.longcontrol import LongControl
-from openpilot.selfdrive.controls.lib.stinger_stop_and_go import StingerStopAndGo
+from openpilot.selfdrive.controls.lib.stinger_stop_and_go import MAX_LEAD_AGE_NS, StingerStopAndGo, stinger_radar_is_valid
 from openpilot.selfdrive.modeld.modeld import LAT_SMOOTH_SECONDS
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 
 State = log.SelfdriveState.OpenpilotState
 LaneChangeState = log.LaneChangeState
 LaneChangeDirection = log.LaneChangeDirection
+ButtonType = car.CarState.ButtonEvent.Type
 
 ACTUATOR_FIELDS = tuple(car.CarControl.Actuators.schema.fields.keys())
 
@@ -128,18 +129,24 @@ class Controls:
     a_target, should_stop = long_plan.aTarget, long_plan.shouldStop
     if self.stinger_stop_and_go is not None:
       radar_state = self.sm['radarState']
-      errors = radar_state.radarErrors
-      lead_valid = self.sm.all_checks(['radarState']) and not (errors.canError or errors.radarFault or
-                                                               errors.wrongConfig or errors.radarUnavailableTemporary)
-      lead = radar_state.leadOne if lead_valid else None
+      lead = radar_state.leadOne if stinger_radar_is_valid(self.sm) else None
       lead_time_ns = radar_state.mdMonoTime
       if lead is not None and lead.radar:
         tracks = self.sm['radarTracks'].points
         if not self.sm.all_checks(['radarTracks']) or len(tracks) != 1 or tracks[0].trackId != lead.radarTrackId:
           lead = None
         lead_time_ns = min(lead_time_ns, self.sm.logMonoTime['radarTracks'])
-      now_ns = max(self.sm.logMonoTime['carState'], self.sm.logMonoTime['modelV2'])
-      accel_cap, hold_stop = self.stinger_stop_and_go.update(CS, CC.longActive, lead, lead_time_ns, now_ns)
+      model_time_ns = self.sm.logMonoTime['modelV2']
+      now_ns = max(self.sm.logMonoTime['carState'], model_time_ns)
+      model_action = model_v2.action if self.sm.all_checks(['modelV2']) else None
+      resume_requested = self.sm.updated['carState'] and any(
+        button.pressed and button.type in (ButtonType.accelCruise, ButtonType.resumeCruise) for button in CS.buttonEvents)
+      plan_permits_restart = (math.isfinite(a_target) and a_target > 0.0 and not should_stop
+                              and self.sm.all_checks(['longitudinalPlan']) and long_plan.modelMonoTime > 0
+                              and 0 <= now_ns - long_plan.modelMonoTime <= MAX_LEAD_AGE_NS)
+      accel_cap, hold_stop = self.stinger_stop_and_go.update(CS, CC.longActive, lead, lead_time_ns, now_ns,
+                                                            model_action=model_action, model_time_ns=model_time_ns,
+                                                            resume_requested=resume_requested, plan_permits_restart=plan_permits_restart)
       if accel_cap is not None:
         a_min, a_max = pid_accel_limits
         pid_accel_limits = (a_min, max(a_min, min(a_max, accel_cap)))
