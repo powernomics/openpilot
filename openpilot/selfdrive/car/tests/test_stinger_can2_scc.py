@@ -39,7 +39,7 @@ class TestStingerCan2Scc(unittest.TestCase):
     self.assertFalse(interface.CP.flags & HyundaiFlags.HAS_BSM)
     packer = CANPacker("hyundai_can_generated")
     timestamp = 1_000_000_000
-    for bus, left, right in ((0, 1, 0), (2, 0, 2), (0, 1, 1), (2, 0, 0), (2, 0, 1)):
+    for bus, left, right in ((0, 1, 0), (2, 0, 2), (0, 1, 1), (2, 0, 0), (1, 0, 1)):
       timestamp += 100_000_000
       lca = packer.make_can_msg("LCA11", bus, {"CF_Lca_IndLeft": left, "CF_Lca_IndRight": right})
       state = interface.update([(timestamp, [lca])])
@@ -47,6 +47,39 @@ class TestStingerCan2Scc(unittest.TestCase):
     clu = packer.make_can_msg("CLU11", 0, {})
     state = interface.update([(timestamp + 400_000_000, [clu])])
     self.assertFalse(state.leftBlindspot or state.rightBlindspot)
+
+  def test_stinger_blind_spot_warning_survives_nearby_idle_copy(self):
+    interface = self.get_interface(vehicle=STINGER_CAN2_PROFILE, alpha=True)
+    warning = CanData(0x58B, bytes.fromhex("1201040000000000"), 0)  # Left warning from the public Stinger route.
+    idle = CanData(0x58B, bytes.fromhex("1200040000000000"), 2)
+    now = 1_000_000_000
+    self.assertTrue(interface.update([(now, [warning])]).leftBlindspot)
+    state = interface.update([(now + 20_000_000, [idle])])
+    self.assertTrue(state.leftBlindspot)
+    self.assertFalse(state.rightBlindspot)
+    self.assertFalse(interface.update([(now + 100_000_000, [idle])]).leftBlindspot)
+
+  def test_stinger_blind_spot_can1_is_optional_in_both_wiring_profiles(self):
+    for profile, alpha in ((STINGER_STOCK_PROFILE, False), (STINGER_CAN2_PROFILE, True)):
+      with self.subTest(profile=profile):
+        interface = self.get_interface(vehicle=profile, alpha=alpha)
+        self.assertEqual(interface.CP.openpilotLongitudinalControl, alpha)
+        can1 = interface.can_parsers[Bus.alt]
+        # Delayed traffic on this bus must not invalidate the vehicle CAN state.
+        timestamp = 1_000_000_000
+        idle = CanData(0x58B, bytes.fromhex("1200040000000000"), 0)
+        self.assertFalse(interface.update([(timestamp, [idle])]).leftBlindspot)
+        self.assertTrue(can1.can_valid)
+        self.assertFalse(can1.bus_timeout)
+
+        left_warning = bytes.fromhex("1201040000000000")  # Actual factory LCA11 warning payload.
+        echo = CanData(0x58B, left_warning, 0x81)
+        self.assertFalse(interface.update([(timestamp + 10_000_000, [echo])]).leftBlindspot)
+        warning = CanData(0x58B, left_warning, 1)
+        state = interface.update([(timestamp + 20_000_000, [warning]), (timestamp + 40_000_000, [idle])])
+        self.assertTrue(state.leftBlindspot)
+        self.assertFalse(state.rightBlindspot)
+        self.assertTrue(can1.can_valid)
 
   def test_alpha_requires_explicit_can2_wiring_and_scc(self):
     options = {"camera": (), "powertrain": FACTORY_SCC_ADDRESSES}
