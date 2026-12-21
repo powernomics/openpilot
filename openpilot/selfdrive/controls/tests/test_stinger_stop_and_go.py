@@ -5,13 +5,19 @@ from opendbc.car.hyundai.interface import CarInterface
 from opendbc.car.hyundai.values import CAR
 from opendbc.car.structs import CarState
 from openpilot.cereal import log
+from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_CTRL, DT_MDL
 from openpilot.selfdrive.controls.lib.longcontrol import LongControl
-from openpilot.selfdrive.controls.lib.stinger_stop_and_go import MAX_CREEP_ACCEL, MIN_GAP, StingerStopAndGo
+from openpilot.selfdrive.controls.lib.stinger_stop_and_go import MAX_CREEP_ACCEL, MIN_GAP, StingerStopAndGo, scc_queue_blend
 
 
-def make_lead(distance, relative_speed=0.0, radar=True):
-  return log.RadarState.LeadData.new_message(dRel=distance, vRel=relative_speed, radar=radar, present=True)
+def make_lead(distance, relative_speed=0.0, radar=True, track_id=0, lead_speed=0.0):
+  return log.RadarState.LeadData.new_message(dRel=distance, vRel=relative_speed, vLead=lead_speed,
+                                            radar=radar, present=True, radarTrackId=track_id)
+
+
+def make_action(acceleration, stop=False):
+  return log.ModelDataV2.Action.new_message(desiredAcceleration=acceleration, shouldStop=stop)
 
 
 class TestStingerStopAndGo(unittest.TestCase):
@@ -21,19 +27,53 @@ class TestStingerStopAndGo(unittest.TestCase):
     self.CS = CarState.new_message(canValid=True, standstill=True, gearShifter=CarState.GearShifter.drive)
     self.now_ns = 1_000_000_000
 
-  def step(self, lead, *, active=True, age_ns=0):
+  def step(self, lead, *, active=True, age_ns=0, action=None, model_age_ns=0, resume=False, plan_permits_restart=True):
     self.now_ns += round(DT_MDL * 1e9)
-    return self.guard.update(self.CS, active, lead, self.now_ns - age_ns, self.now_ns)
+    return self.guard.update(self.CS, active, lead, self.now_ns - age_ns, self.now_ns,
+                             model_action=action, model_time_ns=self.now_ns - model_age_ns,
+                             resume_requested=resume, plan_permits_restart=plan_permits_restart)
 
   def test_slight_departure_cannot_release_a_close_stop(self):
     self.assertEqual(self.step(make_lead(2.1)), (0.0, True))
-    for _ in range(8):
-      self.assertEqual(self.step(make_lead(2.7, 0.1)), (0.0, True))
-      self.assertEqual(self.step(make_lead(4.0, 0.6, radar=False)), (0.0, True))
+    for frame in range(1, 70):
+      distance = round(2.1 + frame * DT_MDL * 0.2, 1)
+      self.assertEqual(self.step(make_lead(distance, 0.2)), (0.0, True))
+    self.assertEqual(self.step(make_lead(4.0, 0.6, radar=False)), (0.0, True))
 
-    for _ in range(5):
-      self.assertEqual(self.step(make_lead(2.9, 0.6)), (0.0, True))
-    self.assertEqual(self.step(make_lead(3.1, 0.6)), (MAX_CREEP_ACCEL, False))
+  def test_one_metre_of_slow_departure_can_release_a_close_stop(self):
+    self.assertEqual(self.step(make_lead(2.1)), (0.0, True))
+    for frame in range(1, 220):
+      distance = round(2.1 + frame * DT_MDL * 0.1, 1)
+      cap, stop = self.step(make_lead(distance, 0.1))
+      if not stop:
+        break
+    self.assertFalse(stop)
+    self.assertAlmostEqual(distance, 3.1, places=1)
+    self.assertGreater(cap, 0.0)
+    self.assertLessEqual(cap, MAX_CREEP_ACCEL)
+
+  def test_track_jump_or_replacement_does_not_count_as_departure(self):
+    for track_id in (0, 1):
+      with self.subTest(track_id=track_id):
+        self.guard.reset()
+        self.assertEqual(self.step(make_lead(2.1)), (0.0, True))
+        for _ in range(12):
+          self.assertEqual(self.step(make_lead(3.6, 0.4, track_id=track_id)), (0.0, True))
+
+  def test_short_queue_departure_can_close_the_new_gap_after_lead_stops(self):
+    self.assertEqual(self.step(make_lead(2.1)), (0.0, True))
+    for frame in range(1, 81):
+      distance = round(2.1 + frame * DT_MDL * 0.25, 1)
+      self.step(make_lead(distance, 0.25))
+    for _ in range(7):
+      cap, stop = self.step(make_lead(3.1))
+    self.assertFalse(stop)
+    self.assertEqual(cap, MAX_CREEP_ACCEL)
+    # Wheel-speed quantization can leave the standstill bit true at the start of creep.
+    self.CS.vEgo = 0.1
+    _, stop = self.step(make_lead(3.0, -0.1))
+    self.assertFalse(stop)
+    self.assertEqual(self.step(make_lead(3.0, -0.3)), (0.0, True))
 
   def test_close_stop_survives_missing_and_stale_lead_data(self):
     self.assertEqual(self.step(make_lead(1.5)), (0.0, True))
@@ -43,13 +83,73 @@ class TestStingerStopAndGo(unittest.TestCase):
     self.assertEqual(self.step(None, active=False), (None, False))
     self.assertEqual(self.step(None), (None, False))
 
-  def test_launch_uses_measured_opening_speed_and_has_an_acceleration_limit(self):
-    self.assertEqual(self.step(make_lead(5.5, 0.1)), (0.0, True))
-    self.assertEqual(self.step(make_lead(5.5, 0.25)), (0.25, False))
-    self.assertEqual(self.step(make_lead(5.5, 1.5)), (MAX_CREEP_ACCEL, False))
+  def test_rolling_scc_can_close_an_excess_gap_at_matching_speed(self):
+    self.CS.standstill = False
+    self.CS.vEgo = 1.0
+    self.CS.cruiseState.leadDistanceBars = 1
+    self.assertEqual(self.step(make_lead(5.5, lead_speed=1.0)), (MAX_CREEP_ACCEL, False))
+    close_cap, stop = self.step(make_lead(3.9, lead_speed=1.0))
+    self.assertFalse(stop)
+    self.assertGreater(close_cap, 0.0)
+    self.assertLess(close_cap, MAX_CREEP_ACCEL)
+    self.assertEqual(self.step(None), (0.0, False))
+    self.CS.vEgo = 0.0
+    self.CS.standstill = True
+    self.assertEqual(self.step(make_lead(5.5)), (0.0, True))
     self.assertEqual(self.step(None), (0.0, True))
     self.assertEqual(self.step(make_lead(12.0, 1.5, radar=False)), (0.0, True))
-    self.assertEqual(self.step(make_lead(12.0, 1.5)), (None, False))
+
+  def test_rolling_approach_and_near_scc_dropout(self):
+    self.CS.standstill = False
+    self.CS.vEgo = 0.2
+    far, stop_far = self.step(make_lead(5.0, -0.2))
+    near, stop_near = self.step(make_lead(2.4, -0.2))
+    self.assertFalse(stop_far or stop_near)
+    self.assertTrue(0.0 < near < far <= MAX_CREEP_ACCEL)
+    self.assertEqual(self.step(None), (0.0, True))
+
+  def test_queue_distance_blend(self):
+    for kph, blend in ((5, 1.0), (10, 0.5), (15, 0.0)):
+      with self.subTest(kph=kph):
+        self.assertAlmostEqual(scc_queue_blend(kph * CV.KPH_TO_MS, make_lead(3.0)), blend)
+    self.assertEqual(scc_queue_blend(0.0, make_lead(5.0, lead_speed=5.0)), 0.0)
+    self.assertEqual(scc_queue_blend(0.0, make_lead(5.0, radar=False)), 0.0)
+    self.assertEqual(scc_queue_blend(0.0, make_lead(float('nan'))), 0.0)
+
+  def test_model_stop_holds_during_creep_and_until_driver_confirms(self):
+    self.CS.standstill = False
+    self.CS.vEgo = 0.4
+    stop_action = make_action(-0.25)
+    go_action = make_action(0.5)
+    self.assertEqual(self.step(None, action=stop_action), (self.CP.stopAccel, True))
+    self.CS.standstill = True
+    self.CS.vEgo = 0.0
+    for _ in range(20):
+      self.assertEqual(self.step(None, action=go_action, model_age_ns=300_000_000, resume=True), (0.0, True))
+    for _ in range(20):
+      self.assertEqual(self.step(None, action=go_action), (0.0, True))
+    self.assertEqual(self.step(None, action=go_action, resume=True, plan_permits_restart=False), (0.0, True))
+    self.assertEqual(self.step(None, action=go_action, resume=True), (None, False))
+
+  def test_departing_lead_resumes_only_after_model_stop_clears(self):
+    stop_action = make_action(-0.25, stop=True)
+    go_action = make_action(0.5)
+    self.assertEqual(self.step(make_lead(2.1), action=stop_action), (0.0, True))
+    for frame in range(1, 100):
+      distance = round(2.1 + frame * DT_MDL * 0.3, 1)
+      self.assertEqual(self.step(make_lead(distance, 0.3), action=stop_action), (0.0, True))
+    for frame in range(100, 112):
+      distance = round(2.1 + frame * DT_MDL * 0.3, 1)
+      cap, stop = self.step(make_lead(distance, 0.3), action=go_action)
+      if not stop:
+        break
+    self.assertEqual((cap, stop), (MAX_CREEP_ACCEL, False))
+
+  def test_new_lead_cannot_release_an_unaccompanied_model_stop(self):
+    self.assertEqual(self.step(None, action=make_action(-0.25, stop=True)), (0.0, True))
+    for frame in range(100):
+      distance = round(2.1 + frame * DT_MDL * 0.3, 1)
+      self.assertEqual(self.step(make_lead(distance, 0.3), action=make_action(0.5)), (0.0, True))
 
   def test_vision_only_can_use_a_valid_vision_lead(self):
     self.guard = StingerStopAndGo(self.CP, prefer_scc=False)
