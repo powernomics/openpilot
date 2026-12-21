@@ -330,7 +330,8 @@ class LongitudinalMpc:
 
     return radar_xv
 
-  def update(self, modelV2, radarstate, personality=log.LongitudinalPersonality.standard, t_follow: float | None = None):
+  def update(self, modelV2, radarstate, personality=log.LongitudinalPersonality.standard, t_follow: float | None = None,
+             lead0_stop_distance: float = STOP_DISTANCE, lead0_danger_factor: float = LEAD_DANGER_FACTOR):
     if t_follow is None:
       t_follow = get_T_FOLLOW(personality)
 
@@ -342,6 +343,8 @@ class LongitudinalMpc:
     # and then treat that as a stopped car/obstacle at this new distance.
     lead_0_obstacle = lead_xv_0[:,0] + get_stopped_equivalence_factor(lead_xv_0[:,1])
     lead_1_obstacle = lead_xv_1[:,0] + get_stopped_equivalence_factor(lead_xv_1[:,1])
+    # Offset only the optimizer's lead reference. FCW still uses the measured lead trajectory.
+    lead_0_obstacle += STOP_DISTANCE - lead0_stop_distance
 
     x_obstacles = np.column_stack([lead_0_obstacle, lead_1_obstacle])
     self.source = MPC_SOURCES[np.argmin(x_obstacles[0])]
@@ -356,7 +359,7 @@ class LongitudinalMpc:
     self.params[:,2] = np.min(x_obstacles, axis=1)
     self.params[:,3] = np.copy(self.a_prev)
     self.params[:,4] = t_follow
-    self.params[:,5] = LEAD_DANGER_FACTOR
+    self.params[:,5] = np.where(lead_0_obstacle <= lead_1_obstacle, lead0_danger_factor, LEAD_DANGER_FACTOR)
 
     self.run()
     if (np.any(lead_xv_0[FCW_IDXS,0] - self.x_sol[FCW_IDXS,0] < CRASH_DISTANCE) and
