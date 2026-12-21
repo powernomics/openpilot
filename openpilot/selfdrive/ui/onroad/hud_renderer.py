@@ -23,6 +23,7 @@ REDLINE_DIGIT_ADVANCE = 193
 REDLINE_SPEED_TOP = 87
 REDLINE_UNIT_FONT_SIZE = 58
 TURN_SIGNAL_PERIOD = 0.8
+TURN_SIGNAL_X_OFFSET = REDLINE_DIGIT_ADVANCE + REDLINE_DIGIT_WIDTH / 2 + 84  # Leave room for three speed digits.
 TURN_SIGNAL_ARROW = ((0, 0), (56, 0), (-3, -38), (-3, -18), (-54, -18), (-54, 18), (-3, 18), (-3, 38), (56, 0))
 
 
@@ -223,7 +224,7 @@ class HudRenderer(Widget):
       source = rl.Rectangle(int(digit) * REDLINE_DIGIT_WIDTH, 0, REDLINE_DIGIT_WIDTH, REDLINE_DIGIT_HEIGHT)
       destination = rl.Rectangle(start + index * REDLINE_DIGIT_ADVANCE, speed_y, REDLINE_DIGIT_WIDTH, REDLINE_DIGIT_HEIGHT)
       rl.draw_texture_pro(self._redline_digits, source, destination, origin, 0.0, COLORS.WHITE)
-    self._draw_side_indicators(center, speed_width, speed_y + REDLINE_DIGIT_HEIGHT / 2)
+    self._draw_side_indicators(center, speed_y + REDLINE_DIGIT_HEIGHT / 2)
 
     unit = tr("km/h") if ui_state.is_metric else tr("mph")
     unit_scale = 0.7 if ui_state.is_metric else 1.0
@@ -242,11 +243,11 @@ class HudRenderer(Widget):
       self._draw_centered_label(unit, center, unit_y, unit_height, COLORS.WHITE)
     self._draw_stinger_lead(center, unit_y + unit_height + 18)
 
-  def _draw_side_indicators(self, center: float, speed_width: float, y: float) -> None:
+  def _draw_side_indicators(self, center: float, y: float) -> None:
     blink_on = (monotonic() - self.turn_started) % TURN_SIGNAL_PERIOD < TURN_SIGNAL_PERIOD / 2
     hazards = all(self.turn_signals)
     for side, signaling, detected in zip((-1, 1), self.turn_signals, self.blind_spots, strict=True):
-      x = center + side * (speed_width / 2 + 84)
+      x = center + side * TURN_SIGNAL_X_OFFSET
       if signaling and blink_on:
         for scale, color in ((1.12, COLORS.REDLINE_PANEL), (1.0, COLORS.TURN_SIGNAL_GREEN)):
           points = [(x + side * scale * dx, y + side * scale * dy) for dx, dy in TURN_SIGNAL_ARROW]
