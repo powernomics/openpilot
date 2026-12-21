@@ -23,6 +23,7 @@ REDLINE_DIGIT_ADVANCE = 193
 REDLINE_SPEED_TOP = 87
 REDLINE_UNIT_FONT_SIZE = 58
 TURN_SIGNAL_PERIOD = 0.8
+TURN_SIGNAL_ARROW = ((0, 0), (56, 0), (-3, -38), (-3, -18), (-54, -18), (-54, 18), (-3, 18), (-3, 38), (56, 0))
 
 
 @dataclass(frozen=True)
@@ -245,18 +246,15 @@ class HudRenderer(Widget):
     blink_on = (monotonic() - self.turn_started) % TURN_SIGNAL_PERIOD < TURN_SIGNAL_PERIOD / 2
     hazards = all(self.turn_signals)
     for side, signaling, detected in zip((-1, 1), self.turn_signals, self.blind_spots, strict=True):
-      x = center + side * (speed_width / 2 + 61)
+      x = center + side * (speed_width / 2 + 84)
       if signaling and blink_on:
-        tip = rl.Vector2(x + side * 25, y)
-        tail = rl.Vector2(x - side * 24, y)
-        for width, color in ((16, COLORS.REDLINE_PANEL), (9, COLORS.TURN_SIGNAL_GREEN)):
-          rl.draw_line_ex(tail, tip, width, color)
-          rl.draw_line_ex(rl.Vector2(x + side * 5, y - 19), tip, width, color)
-          rl.draw_line_ex(rl.Vector2(x + side * 5, y + 19), tip, width, color)
+        for scale, color in ((1.12, COLORS.REDLINE_PANEL), (1.0, COLORS.TURN_SIGNAL_GREEN)):
+          points = [(x + side * scale * dx, y + side * scale * dy) for dx, dy in TURN_SIGNAL_ARROW]
+          rl.draw_triangle_fan(points, len(points), color)
       if detected:
         color = COLORS.BLIND_SPOT_RED if signaling and not hazards else COLORS.BLIND_SPOT_AMBER
-        marker = rl.Rectangle(x - 23, y + 39, 46, 18)
-        rl.draw_rectangle_rounded(rl.Rectangle(x - 28, y + 34, 56, 28), 1.0, 12, COLORS.REDLINE_PANEL)
+        marker = rl.Rectangle(x - 23, y + 59, 46, 18)
+        rl.draw_rectangle_rounded(rl.Rectangle(x - 28, y + 54, 56, 28), 1.0, 12, COLORS.REDLINE_PANEL)
         rl.draw_rectangle_rounded(marker, 1.0, 12, color)
 
   def _draw_stinger_lead(self, center: float, y: float) -> None:
