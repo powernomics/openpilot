@@ -67,6 +67,7 @@ class Colors:
   TURN_SIGNAL_GREEN = rl.Color(112, 246, 159, 255)
   BLIND_SPOT_AMBER = rl.Color(255, 161, 53, 255)
   BLIND_SPOT_RED = rl.Color(255, 69, 70, 255)
+  MONOPILOT_LOGO_TINT = rl.Color(255, 255, 255, round(255 * 0.90))
 
 
 UI_CONFIG = UIConfig()
@@ -101,6 +102,7 @@ class HudRenderer(Widget):
     self._fan_icon = gui_app.texture("icons/cooling_fan.png", 174, 174)
     self._redline_digits: rl.Texture | None = None
     self._redline_units: rl.Texture | None = None
+    self._monopilot_logo: rl.Texture | None = None
 
   def _update_state(self) -> None:
     """Update HUD state based on car state and controls state."""
@@ -314,6 +316,19 @@ class HudRenderer(Widget):
     rl.draw_ring(hold_center, radius - 24, radius - 20, 0, 360, 48, hold_color)
     self._draw_centered_label("AUTO", hold_center.x, y - 52, 40, hold_color)
     self._draw_centered_label("HOLD", hold_center.x, y - 2, 40, hold_color)
+
+    if self._monopilot_logo is None:
+      self._monopilot_logo = gui_app.texture("images/monopilot_logo.png")
+    logo = self._monopilot_logo
+    logo_width = rect.width * 0.20
+    logo_height = logo_width * logo.height / logo.width
+    logo_x = rect.x + rect.width * 0.975 - logo_width
+    logo_y = y - logo_height / 2
+    if right_hand_drive or logo_x < fan_center.x + radius + UI_BORDER_SIZE:
+      logo_y = y - radius - UI_BORDER_SIZE - logo_height
+    source = rl.Rectangle(0, 0, logo.width, logo.height)
+    destination = rl.Rectangle(logo_x, logo_y, logo_width, logo_height)
+    rl.draw_texture_pro(logo, source, destination, rl.Vector2(0, 0), 0, COLORS.MONOPILOT_LOGO_TINT)
 
   def _draw_set_speed(self, rect: rl.Rectangle) -> None:
     """Draw the MAX speed indicator box."""
