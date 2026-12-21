@@ -34,6 +34,20 @@ class TestStingerCan2Scc(unittest.TestCase):
         self.assertEqual(uses_scc_following(cp), scc)
         self.assertFalse(cp.safetyConfigs[0].safetyParam & (HyundaiSafetyFlags.CAMERA_SCC | HyundaiSafetyFlags.LONG))
 
+  def test_stinger_blind_spot_frames_can_arrive_after_fingerprinting(self):
+    interface = self.get_interface(vehicle=STINGER_CAN2_PROFILE, alpha=True)
+    self.assertFalse(interface.CP.flags & HyundaiFlags.HAS_BSM)
+    packer = CANPacker("hyundai_can_generated")
+    timestamp = 1_000_000_000
+    for bus, left, right in ((0, 1, 0), (2, 0, 2), (0, 1, 1), (2, 0, 0), (2, 0, 1)):
+      timestamp += 100_000_000
+      lca = packer.make_can_msg("LCA11", bus, {"CF_Lca_IndLeft": left, "CF_Lca_IndRight": right})
+      state = interface.update([(timestamp, [lca])])
+      self.assertEqual((state.leftBlindspot, state.rightBlindspot), (bool(left), bool(right)))
+    clu = packer.make_can_msg("CLU11", 0, {})
+    state = interface.update([(timestamp + 400_000_000, [clu])])
+    self.assertFalse(state.leftBlindspot or state.rightBlindspot)
+
   def test_alpha_requires_explicit_can2_wiring_and_scc(self):
     options = {"camera": (), "powertrain": FACTORY_SCC_ADDRESSES}
     cp = self.get_interface(vehicle=STINGER_CAN2_PROFILE, **options).CP
