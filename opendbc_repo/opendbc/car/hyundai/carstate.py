@@ -16,6 +16,7 @@ PREV_BUTTON_SAMPLES = 8
 CLUSTER_SAMPLE_RATE = 20  # frames
 STANDSTILL_THRESHOLD = 12 * 0.03125
 LCA11_TIMEOUT_NS = 300_000_000
+LCA11_MERGE_WINDOW_NS = 60_000_000  # Allow one 20 Hz message period plus jitter.
 
 # Cancel button can sometimes be ACC pause/resume button, main button can also enable on some cars
 ENABLE_BUTTONS = (Buttons.RES_ACCEL, Buttons.SET_DECEL, Buttons.CANCEL)
@@ -203,13 +204,16 @@ class CarState(CarStateBase):
       ret.stockAeb = aeb_warning and aeb_braking
 
     if self.CP.carFingerprint == CAR.KIA_STINGER:
-      # The indicator frames can appear after fingerprinting or on the camera bus.
-      lca = max((cp, cp_cam), key=lambda parser: parser.ts_nanos["LCA11"]["CF_Lca_IndLeft"])
-      timestamp = lca.ts_nanos["LCA11"]["CF_Lca_IndLeft"]
-      now = max(cp.last_nonempty_nanos, cp_cam.last_nonempty_nanos)
-      if timestamp > 0 and 0 <= now - timestamp <= LCA11_TIMEOUT_NS:
-        ret.leftBlindspot = lca.vl["LCA11"]["CF_Lca_IndLeft"] != 0
-        ret.rightBlindspot = lca.vl["LCA11"]["CF_Lca_IndRight"] != 0
+      # Multiple receive buses can report the same warning at different times.
+      lca_parsers = (cp, can_parsers[Bus.alt], cp_cam)
+      lca_samples = [(parser, parser.ts_nanos["LCA11"]["CF_Lca_IndLeft"]) for parser in lca_parsers]
+      newest = max(timestamp for _, timestamp in lca_samples)
+      now = max(parser.last_nonempty_nanos for parser in lca_parsers)
+      for parser, timestamp in lca_samples:
+        if timestamp > 0 and 0 <= now - timestamp <= LCA11_TIMEOUT_NS and newest - timestamp <= LCA11_MERGE_WINDOW_NS:
+          lca = parser.vl["LCA11"]
+          ret.leftBlindspot |= lca["CF_Lca_IndLeft"] != 0
+          ret.rightBlindspot |= lca["CF_Lca_IndRight"] != 0
     elif self.CP.flags & HyundaiFlags.HAS_BSM:
       ret.leftBlindspot = cp.vl["LCA11"]["CF_Lca_IndLeft"] != 0
       ret.rightBlindspot = cp.vl["LCA11"]["CF_Lca_IndRight"] != 0
@@ -349,17 +353,20 @@ class CarState(CarStateBase):
     if CP.flags & HyundaiFlags.CANFD:
       return self.get_can_parsers_canfd(CP)
 
-    pt_msgs = []
     cam_msgs = []
     if CP.carFingerprint == CAR.KIA_STINGER and CP.flags & HyundaiFlags.CAMERA_SCC:
       cam_msgs = [("SCC11", 50), ("SCC12", 50), ("FCA11", 50)]
     elif CP.flags & HyundaiFlags.STINGER_SCC_LEAD:
       # The SCC11 copy is optional when factory cruise state comes from CAN 0.
       cam_msgs = [("SCC11", float("nan"))]
-    if CP.carFingerprint == CAR.KIA_STINGER:
-      pt_msgs.append(("LCA11", float("nan")))
-      cam_msgs.append(("LCA11", float("nan")))
-    return {
-      Bus.pt: CANParser(DBC[CP.carFingerprint][Bus.pt], pt_msgs, 0),
-      Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], cam_msgs, 2),
+    dbc = DBC[CP.carFingerprint][Bus.pt]
+    stinger = CP.carFingerprint == CAR.KIA_STINGER
+    # Blind spot indicators are optional display inputs on all three receive buses.
+    lca_msgs = [("LCA11", float("nan"))] if stinger else []
+    parsers = {
+      Bus.pt: CANParser(dbc, lca_msgs, 0),
+      Bus.cam: CANParser(dbc, cam_msgs + lca_msgs, 2),
     }
+    if stinger:
+      parsers[Bus.alt] = CANParser(dbc, lca_msgs, 1)
+    return parsers
