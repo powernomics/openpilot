@@ -84,8 +84,10 @@ class ModelRenderer(Widget):
     return np.zeros(2, dtype=np.float32)
 
   def _render(self, rect: rl.Rectangle):
-    lane_geometry_ready = self._draw_model(rect)
-    self._draw_blind_spots(use_lane_lines=lane_geometry_ready)
+    if self._draw_model(rect):
+      self._draw_blind_spots()
+    else:
+      self._reset_blind_spots()
 
   def _draw_model(self, rect: rl.Rectangle) -> bool:
     sm = ui_state.sm
@@ -303,7 +305,7 @@ class ModelRenderer(Widget):
       effect.x = 0.0
     self._blind_spot_turn_started = [None, None]
 
-  def _draw_blind_spots(self, *, use_lane_lines: bool):
+  def _draw_blind_spots(self):
     if ui_state.CP is None or ui_state.CP.carFingerprint != HYUNDAI.KIA_STINGER:
       self._reset_blind_spots()
       return
@@ -337,9 +339,8 @@ class ModelRenderer(Widget):
       if opacity <= 0.01:
         continue
       lane_index = i + 1
-      color = tuple(round(orange + (red - orange) * urgency) for orange, red in zip(BLIND_SPOT_ORANGE, BLIND_SPOT_RED, strict=True))
-      self._draw_blind_spot_edge(side, opacity * strength, color)
-      if use_lane_lines and self._lane_line_probs[lane_index] >= 0.35:
+      if self._lane_line_probs[lane_index] >= 0.35:
+        color = tuple(round(orange + (red - orange) * urgency) for orange, red in zip(BLIND_SPOT_ORANGE, BLIND_SPOT_RED, strict=True))
         self._draw_blind_spot_ribbon(self._lane_lines[lane_index].raw_points, side, opacity * strength, color)
 
   def _draw_blind_spot_ribbon(self, lane: np.ndarray, side: int, opacity: float, color: tuple[int, ...]) -> None:
@@ -361,21 +362,6 @@ class ModelRenderer(Widget):
                           [rl.Color(*color, int(alpha * opacity)), rl.Color(*color, int(alpha * opacity * 0.75)), rl.Color(*color, 0)],
                           [0.0, 0.35, 0.80])
       draw_polygon(rect, points, gradient=gradient)
-
-  def _draw_blind_spot_edge(self, side: int, opacity: float, color: tuple[int, ...]):
-    rect = self._rect
-    width = min(176.0, rect.width * 0.12)
-    height = min(420.0, rect.height * 0.42)
-    margin = 20
-    x = rect.x + margin if side < 0 else rect.x + rect.width - width - margin
-    y = rect.y + (rect.height - height) * 0.56
-    fade = height / 4
-    glow = rl.Color(*color, round(220 * opacity))
-    clear = rl.Color(*color, 0)
-    left, right = (glow, clear) if side < 0 else (clear, glow)
-    rl.draw_rectangle_gradient_ex(rl.Rectangle(x, y, width, fade), clear, left, right, clear)
-    rl.draw_rectangle_gradient_ex(rl.Rectangle(x, y + fade, width, height - 2 * fade), left, left, right, right)
-    rl.draw_rectangle_gradient_ex(rl.Rectangle(x, y + height - fade, width, fade), left, clear, clear, right)
 
   def _draw_lead_indicator(self):
     # Draw lead vehicles if available
