@@ -46,10 +46,13 @@ class LongControl:
   def reset(self):
     self.pid.reset()
 
-  def update(self, active, CS, a_target, should_stop, accel_limits):
+  def update(self, active, CS, a_target, should_stop, accel_limits, *, accel_cap=None):
     """Update longitudinal control. This updates the state machine and runs a PID loop"""
-    self.pid.neg_limit = accel_limits[0]
-    self.pid.pos_limit = accel_limits[1]
+    accel_min, accel_max = accel_limits
+    output_max = accel_max if accel_cap is None else max(accel_min, min(accel_cap, accel_max))
+    self.pid.neg_limit = accel_min
+    # Keep the SCC braking cap out of the integrator to avoid adding braking twice.
+    self.pid.pos_limit = min(accel_max, max(0.0, output_max))
 
     self.long_control_state = long_control_state_trans(active, self.long_control_state, should_stop,
                                                        CS.brakePressed, CS.cruiseState.standstill)
@@ -70,5 +73,5 @@ class LongControl:
       output_accel = self.pid.update(error, speed=CS.vEgo,
                                      feedforward=a_target)
 
-    self.last_output_accel = np.clip(output_accel, accel_limits[0], accel_limits[1])
+    self.last_output_accel = np.clip(output_accel, accel_min, output_max)
     return self.last_output_accel
