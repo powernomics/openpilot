@@ -15,6 +15,8 @@ QUEUE_FULL_SPEED = 5.0 * CV.KPH_TO_MS
 QUEUE_BLEND_END_SPEED = 15.0 * CV.KPH_TO_MS
 MAX_CREEP_ACCEL = 0.5  # m/s² behind a nearby lead
 MAX_APPROACH_SPEED = 0.5  # m/s of extra closing speed
+COMFORT_BRAKE_START = 0.30  # m/s² of required braking before starting a gentle approach correction
+COMFORT_BRAKE_FULL = 0.45  # m/s² of required braking at which the correction stops blending in
 MIN_OPENING_SPEED = 0.2  # m/s of measured separation
 MIN_SCC_OPENING_SPEED = 0.09  # The SCC signal is quantized in 0.1 m/s steps.
 MIN_LEAD_DEPARTURE = 1.0  # m of measured movement while ego is stopped
@@ -207,6 +209,16 @@ class StingerStopAndGo:
     if self.hold or stop:
       return 0.0, stop
 
+    transition = min(1.0, max(0.0, (lead.dRel - QUEUE_LEAD_DISTANCE) / RESTART_GAP))
+    if approaching_scc_stop and required_brake > COMFORT_BRAKE_START:
+      # Start braking gently for a stopped SCC lead before the close-range guard intervenes.
+      lead_speed = max(abs(lead.vLead), abs(v_ego + lead.vRel))
+      stopped_lead_weight = max(0.0, 1.0 - lead_speed / MIN_OPENING_SPEED)
+      brake_weight = min(1.0, (required_brake - COMFORT_BRAKE_START) / (COMFORT_BRAKE_FULL - COMFORT_BRAKE_START))
+      comfort_brake = required_brake * brake_weight * stopped_lead_weight * queue_blend * (1.0 - transition)
+      if comfort_brake > 0.0:
+        return -comfort_brake, False
+
     speed_error = opening_speed
     if queue_blend > 0.0:
       standstill_gap = STOP_GAP + (1.0 - queue_blend) * (QUEUE_LEAD_DISTANCE - STOP_GAP)
@@ -218,7 +230,6 @@ class StingerStopAndGo:
         approach_speed = min(MAX_APPROACH_SPEED, remaining / CREEP_RESPONSE_TIME)
         speed_error = max(speed_error, approach_speed - v_ego)
     creep_accel = min(MAX_CREEP_ACCEL, speed_error / CREEP_RESPONSE_TIME)
-    transition = min(1.0, max(0.0, (lead.dRel - QUEUE_LEAD_DISTANCE) / RESTART_GAP))
     if queue_blend > 0.0 and CS.standstill and scc_lead_moved:
       transition = 0.0
     limit = creep_accel + transition * (ACCEL_MAX - creep_accel)
