@@ -25,6 +25,8 @@ REDLINE_UNIT_FONT_SIZE = 58
 TURN_SIGNAL_PERIOD = 0.8
 TURN_SIGNAL_X_OFFSET = REDLINE_DIGIT_ADVANCE + REDLINE_DIGIT_WIDTH / 2 + 84  # Leave room for three speed digits.
 TURN_SIGNAL_ARROW = ((0, 0), (56, 0), (-3, -38), (-3, -18), (-54, -18), (-54, 18), (-3, 18), (-3, 38), (56, 0))
+STEERING_COMMA_TAIL = ((0.075, 0.12), (0.14, -0.04), (0.04, 0.02), (0.03, 0.12), (-0.01, 0.18),
+                       (-0.09, 0.23), (-0.05, 0.32), (0.06, 0.26), (0.14, 0.17), (0.17, 0.06), (0.14, -0.04))
 
 
 @dataclass(frozen=True)
@@ -59,7 +61,6 @@ class Colors:
   REDLINE_PANEL = rl.Color(8, 17, 27, 140)
   REDLINE_STATUS_DIM_BACKGROUND = rl.Color(8, 17, 27, 76)
   REDLINE_STATUS_DIM = rl.Color(255, 255, 255, 76)
-  REDLINE_FAN = rl.Color(145, 206, 255, 255)
   REDLINE_LEAD_PANEL = rl.Color(10, 18, 31, 229)
   REDLINE_SCC = rl.Color(116, 228, 215, 255)
   REDLINE_VISION = rl.Color(203, 186, 255, 255)
@@ -87,7 +88,7 @@ class HudRenderer(Widget):
     self.stinger_hud = False
     self.brake_active = False
     self.hold_active = False
-    self.fan_active = False
+    self.steering_active = False
     self.cpu_temperature: float | None = None
     self.lead: tuple[float, bool] | None = None
     self.turn_signals = (False, False)
@@ -98,8 +99,6 @@ class HudRenderer(Widget):
     self._font_bold: rl.Font = gui_app.font(FontWeight.BOLD)
     self._font_medium: rl.Font = gui_app.font(FontWeight.MEDIUM)
     self._brake_icon = gui_app.texture("images/img_brake_disc.png", 144, 144, keep_aspect_ratio=False)
-    # Account for the transparent padding so the fan rim matches the Auto Hold ring.
-    self._fan_icon = gui_app.texture("icons/cooling_fan.png", 174, 174)
     self._redline_digits: rl.Texture | None = None
     self._redline_units: rl.Texture | None = None
     self._monopilot_logo: rl.Texture | None = None
@@ -111,14 +110,14 @@ class HudRenderer(Widget):
     self.cpu_temperature = None
     if self.stinger_hud and sm.all_checks(["deviceState"]):
       self.cpu_temperature = max((temp for temp in sm["deviceState"].cpuTempC if isfinite(temp)), default=None)
-    self.fan_active = (self.stinger_hud and ui_state.received_since_started("peripheralState")
-                       and sm.all_checks(["peripheralState"]) and sm["peripheralState"].fanSpeedRpm > 0)
     self.brake_active = False
     self.hold_active = False
     self.lead = None
     car_state = sm['carState']
     car_state_received = ui_state.received_since_started("carState")
     car_valid = self.stinger_hud and car_state_received and sm.alive['carState'] and sm.valid['carState'] and car_state.canValid
+    self.steering_active = (car_valid and ui_state.received_since_started("carControl")
+                            and sm.alive["carControl"] and sm.valid["carControl"] and sm["carControl"].latActive)
     turn_signals = (car_state.leftBlinker, car_state.rightBlinker) if car_valid else (False, False)
     if turn_signals != self.turn_signals:
       self.turn_started = monotonic()
@@ -301,21 +300,22 @@ class HudRenderer(Widget):
     step = -(BTN_SIZE + 32) if right_hand_drive else BTN_SIZE + 32
     brake_center = rl.Vector2(x + step, y)
     hold_center = rl.Vector2(x + 2 * step, y)
-    fan_center = rl.Vector2(x + 3 * step, y)
-    for center, active in ((brake_center, self.brake_active), (hold_center, self.hold_active), (fan_center, self.fan_active)):
+    steering_center = rl.Vector2(x + 3 * step, y)
+    for center, active in ((brake_center, self.brake_active), (hold_center, self.hold_active)):
       background = COLORS.REDLINE_PANEL if active else COLORS.REDLINE_STATUS_DIM_BACKGROUND
       rl.draw_circle_v(center, radius, background)
 
     brake_color = COLORS.WHITE if self.brake_active else COLORS.REDLINE_STATUS_DIM
-    fan_color = COLORS.REDLINE_FAN if self.fan_active else COLORS.REDLINE_STATUS_DIM
-    for icon, center, color in ((self._brake_icon, brake_center, brake_color), (self._fan_icon, fan_center, fan_color)):
-      pos = rl.Vector2(center.x - icon.width / 2, center.y - icon.height / 2)
-      rl.draw_texture_v(icon, pos, color)
+    brake_position = rl.Vector2(brake_center.x - self._brake_icon.width / 2, brake_center.y - self._brake_icon.height / 2)
+    rl.draw_texture_v(self._brake_icon, brake_position, brake_color)
 
     hold_color = COLORS.HOLD_GREEN if self.hold_active else COLORS.REDLINE_STATUS_DIM
     rl.draw_ring(hold_center, radius - 24, radius - 20, 0, 360, 48, hold_color)
     self._draw_centered_label("AUTO", hold_center.x, y - 52, 40, hold_color)
     self._draw_centered_label("HOLD", hold_center.x, y - 2, 40, hold_color)
+
+    if self.steering_active:
+      self._draw_steering_icon(steering_center, radius)
 
     if self._monopilot_logo is None:
       self._monopilot_logo = gui_app.texture("images/monopilot_logo.png")
@@ -324,11 +324,27 @@ class HudRenderer(Widget):
     logo_height = logo_width * logo.height / logo.width
     logo_x = rect.x + rect.width * 0.975 - logo_width
     logo_y = y - logo_height / 2
-    if right_hand_drive or logo_x < fan_center.x + radius + UI_BORDER_SIZE:
+    if right_hand_drive or logo_x < steering_center.x + radius + UI_BORDER_SIZE:
       logo_y = y - radius - UI_BORDER_SIZE - logo_height
     source = rl.Rectangle(0, 0, logo.width, logo.height)
     destination = rl.Rectangle(logo_x, logo_y, logo_width, logo_height)
     rl.draw_texture_pro(logo, source, destination, rl.Vector2(0, 0), 0, COLORS.MONOPILOT_LOGO_TINT)
+
+  def _draw_steering_icon(self, center: rl.Vector2, radius: float) -> None:
+    wheel_radius = radius - 24
+    color = COLORS.ENGAGED
+
+    def wheel_point(x: float, y: float) -> rl.Vector2:
+      return rl.Vector2(center.x + wheel_radius * x, center.y + wheel_radius * y)
+
+    rl.draw_circle_v(center, radius, COLORS.REDLINE_PANEL)
+    rl.draw_ring(center, wheel_radius * 0.85, wheel_radius, 0, 360, 64, color)
+    for direction in (-1, 1):
+      rl.draw_line_ex(wheel_point(direction * 0.88, -0.28), wheel_point(direction * 0.30, -0.03), wheel_radius * 0.12, color)
+    rl.draw_line_ex(wheel_point(0, 0.41), wheel_point(0, 0.88), wheel_radius * 0.12, color)
+    rl.draw_circle_v(wheel_point(-0.015, -0.065), wheel_radius * 0.17, color)
+    tail = [(center.x + wheel_radius * x, center.y + wheel_radius * y) for x, y in STEERING_COMMA_TAIL]
+    rl.draw_triangle_fan(tail, len(tail), color)
 
   def _draw_set_speed(self, rect: rl.Rectangle) -> None:
     """Draw the MAX speed indicator box."""
