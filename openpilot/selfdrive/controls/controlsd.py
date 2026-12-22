@@ -20,7 +20,8 @@ from openpilot.selfdrive.controls.lib.latcontrol_angle import LatControlAngle, S
 from openpilot.selfdrive.controls.lib.latcontrol_curvature import LatControlCurvature
 from openpilot.selfdrive.controls.lib.latcontrol_torque import LatControlTorque
 from openpilot.selfdrive.controls.lib.longcontrol import LongControl
-from openpilot.selfdrive.controls.lib.stinger_stop_and_go import MAX_LEAD_AGE_NS, StingerStopAndGo, stinger_radar_is_valid
+from openpilot.selfdrive.controls.lib.stinger_stop_and_go import (GAP_CORRECTION_BRAKE_RELEASE, MAX_LEAD_AGE_NS,
+                                                                 StingerStopAndGo, stinger_radar_is_valid)
 from openpilot.selfdrive.modeld.modeld import LAT_SMOOTH_SECONDS
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 
@@ -127,6 +128,7 @@ class Controls:
     # accel PID loop
     pid_accel_limits = self.CI.get_pid_accel_limits(self.CP, CS.vEgo, CS.vCruise * CV.KPH_TO_MS)
     a_target, should_stop = long_plan.aTarget, long_plan.shouldStop
+    accel_cap = None
     if self.stinger_stop_and_go is not None:
       radar_state = self.sm['radarState']
       lead = radar_state.leadOne if stinger_radar_is_valid(self.sm) else None
@@ -148,11 +150,12 @@ class Controls:
                                                             model_action=model_action, model_time_ns=model_time_ns,
                                                             resume_requested=resume_requested, plan_permits_restart=plan_permits_restart)
       if accel_cap is not None:
-        a_min, a_max = pid_accel_limits
-        pid_accel_limits = (a_min, max(a_min, min(a_max, accel_cap)))
+        if self.stinger_stop_and_go.correcting_gap and not (should_stop or hold_stop):
+          release_limit = self.LoC.last_output_accel + GAP_CORRECTION_BRAKE_RELEASE * DT_CTRL
+          accel_cap = min(accel_cap, release_limit)
         a_target = min(a_target, accel_cap) if math.isfinite(a_target) else accel_cap
       should_stop = should_stop or hold_stop
-    actuators.accel = float(self.LoC.update(CC.longActive, CS, a_target, should_stop, pid_accel_limits))
+    actuators.accel = float(self.LoC.update(CC.longActive, CS, a_target, should_stop, pid_accel_limits, accel_cap=accel_cap))
 
     # Steering PID loop and lateral MPC
     # Reset desired curvature to current to avoid violating the limits on engage
