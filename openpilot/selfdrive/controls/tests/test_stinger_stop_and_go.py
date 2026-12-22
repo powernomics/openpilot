@@ -8,7 +8,7 @@ from openpilot.cereal import log
 from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_CTRL, DT_MDL
 from openpilot.selfdrive.controls.lib.longcontrol import LongControl
-from openpilot.selfdrive.controls.lib.stinger_stop_and_go import MAX_CREEP_ACCEL, MIN_GAP, StingerStopAndGo, scc_queue_blend
+from openpilot.selfdrive.controls.lib.stinger_stop_and_go import GAP_CORRECTION_SPEED, MAX_CREEP_ACCEL, MIN_GAP, StingerStopAndGo, scc_queue_blend
 
 
 def make_lead(distance, relative_speed=0.0, radar=True, track_id=0, lead_speed=0.0):
@@ -83,6 +83,44 @@ class TestStingerStopAndGo(unittest.TestCase):
     self.assertEqual(self.step(None, active=False), (None, False))
     self.assertEqual(self.step(None), (None, False))
 
+  def test_stationary_scc_lead_allows_correction_after_a_wide_stop(self):
+    lead = make_lead(5.0)
+    for _ in range(15):
+      self.assertEqual(self.step(lead, plan_permits_restart=False), (0.0, True))
+    for _ in range(5):
+      self.assertEqual(self.step(lead), (0.0, True))
+    self.assertEqual(self.step(lead), (GAP_CORRECTION_SPEED, False))
+
+  def test_stationary_correction_requires_a_stable_gap_and_matching_lead(self):
+    for distance, track_id in ((2.1, 0), (4.0, 0), (4.0, 1)):
+      with self.subTest(distance=distance, track_id=track_id):
+        self.guard.reset()
+        self.assertEqual(self.step(make_lead(2.0)), (0.0, True))
+        for _ in range(12):
+          self.assertEqual(self.step(make_lead(distance, track_id=track_id)), (0.0, True))
+
+  def test_camera_stop_still_blocks_stationary_scc_correction(self):
+    lead = make_lead(4.5)
+    for _ in range(20):
+      self.assertEqual(self.step(lead, action=make_action(-0.25, stop=True)), (0.0, True))
+    for _ in range(10):
+      self.assertEqual(self.step(lead, action=make_action(0.5)), (0.0, True))
+    self.assertEqual(self.step(lead, action=make_action(0.5)), (GAP_CORRECTION_SPEED, False))
+
+  def test_stationary_correction_brakes_after_loss_jump_or_replacement(self):
+    for lost_lead in (None, make_lead(4.8, -0.2, radar=False), make_lead(4.8, -0.2, track_id=1), make_lead(5.6, -0.2)):
+      with self.subTest(lead=lost_lead):
+        self.guard.reset()
+        self.CS.vEgo, self.CS.standstill = 0.0, True
+        for _ in range(6):
+          cap, stop = self.step(make_lead(5.0))
+        self.assertEqual((cap, stop), (GAP_CORRECTION_SPEED, False))
+        self.CS.vEgo, self.CS.standstill = 0.2, False
+        self.assertEqual(self.step(lost_lead), (self.CP.stopAccel, True))
+        self.CS.vEgo, self.CS.standstill = 0.0, True
+        for _ in range(12):
+          self.assertEqual(self.step(make_lead(4.8)), (0.0, True))
+
   def test_rolling_scc_can_close_an_excess_gap_at_matching_speed(self):
     self.CS.standstill = False
     self.CS.vEgo = 1.0
@@ -105,8 +143,8 @@ class TestStingerStopAndGo(unittest.TestCase):
     far, stop_far = self.step(make_lead(5.0, -0.2))
     near, stop_near = self.step(make_lead(2.4, -0.2))
     self.assertFalse(stop_far or stop_near)
-    self.assertTrue(0.0 < near < far <= MAX_CREEP_ACCEL)
-    self.assertEqual(self.step(None), (0.0, True))
+    self.assertTrue(near < 0.0 < far <= MAX_CREEP_ACCEL)
+    self.assertEqual(self.step(None), (self.CP.stopAccel, True))
 
   def test_queue_distance_blend(self):
     for kph, blend in ((5, 1.0), (10, 0.5), (15, 0.0)):
@@ -156,6 +194,12 @@ class TestStingerStopAndGo(unittest.TestCase):
     self.assertEqual(self.step(make_lead(4.2, 0.4, radar=False))[1], False)
     self.assertAlmostEqual(self.step(make_lead(4.2, 0.4, radar=False))[0], 0.4)
 
+  def test_scc_stop_guard_ignores_camera_distance_before_and_after_lead_loss(self):
+    self.assertEqual(self.step(make_lead(1.0, radar=False)), (None, False))
+    self.assertEqual(self.step(make_lead(2.0)), (0.0, True))
+    for _ in range(12):
+      self.assertEqual(self.step(make_lead(5.0, radar=False)), (0.0, True))
+
   def test_guard_does_not_apply_during_manual_override_or_at_road_speed(self):
     lead = make_lead(1.9)
     self.assertEqual(self.step(lead, active=False), (None, False))
@@ -175,9 +219,9 @@ class TestStingerStopAndGo(unittest.TestCase):
   def test_stopped_scc_lead_gets_progressive_braking_before_close_hold(self):
     self.CS.standstill = False
     self.CS.vEgo = 0.6
-    far, far_stop = self.step(make_lead(3.4, -0.6))
-    early, early_stop = self.step(make_lead(2.9, -0.6))
-    closer, closer_stop = self.step(make_lead(2.75, -0.6))
+    far, far_stop = self.step(make_lead(4.0, -0.6))
+    early, early_stop = self.step(make_lead(3.4, -0.6))
+    closer, closer_stop = self.step(make_lead(2.9, -0.6))
     self.assertFalse(far_stop or early_stop or closer_stop)
     self.assertGreaterEqual(far, 0.0)
     self.assertTrue(-0.15 < early < 0.0)
@@ -187,16 +231,35 @@ class TestStingerStopAndGo(unittest.TestCase):
   def test_early_braking_uses_only_a_valid_nearly_stopped_scc_lead(self):
     self.CS.standstill = False
     self.CS.vEgo = 0.6
-    for lead in (make_lead(2.9, -0.3, lead_speed=0.3), make_lead(2.9, -0.6, radar=False)):
-      with self.subTest(radar=lead.radar, speed=lead.vLead):
-        self.guard.reset()
-        cap, stop = self.step(lead)
-        self.assertFalse(stop)
-        self.assertGreaterEqual(cap, 0.0)
+    cap, stop = self.step(make_lead(2.9, -0.3, lead_speed=0.3))
+    self.assertFalse(stop)
+    self.assertGreaterEqual(cap, 0.0)
     self.step(make_lead(2.9, -0.6))
     self.assertEqual(self.step(make_lead(2.9, -0.6), age_ns=500_000_000), (0.0, False))
     self.CS.brakePressed = True
     self.assertEqual(self.step(make_lead(2.9, -0.6)), (None, False))
+
+  def test_creeping_within_the_target_gap_requests_braking_immediately(self):
+    self.CS.vEgo = 0.2
+    self.CS.standstill = False
+    cap, stop = self.step(make_lead(2.2, -0.2))
+    self.assertLess(cap, 0.0)
+    self.assertGreater(cap, self.CP.stopAccel)
+    self.assertFalse(stop)
+
+    self.CS.vEgo = 0.04
+    self.CS.standstill = True
+    cap, stop = self.step(make_lead(1.9))
+    self.assertEqual((cap, stop), (self.CP.stopAccel, True))
+    control = LongControl(self.CP)
+    self.assertAlmostEqual(control.update(True, self.CS, cap, stop, (-3.5, 2.0), accel_cap=cap), self.CP.stopAccel)
+
+  def test_scc_braking_cap_does_not_add_braking_to_the_integrator(self):
+    self.CS.vEgo, self.CS.standstill = 0.4, False
+    control = LongControl(self.CP)
+    limits = (-3.5, 2.0)
+    for cap in (-0.15, -0.40, -0.25):
+      self.assertAlmostEqual(control.update(True, self.CS, cap, False, limits, accel_cap=cap), cap)
 
   def test_two_short_departures_with_delayed_brakes(self):
     control = LongControl(self.CP)
@@ -220,8 +283,7 @@ class TestStingerStopAndGo(unittest.TestCase):
 
       # Stress the guard with a planner that keeps requesting acceleration.
       target = 1.8 if cap is None else min(1.8, cap)
-      accel_limit = 2.0 if cap is None else max(-3.5, min(2.0, cap))
-      command = float(control.update(True, self.CS, target, hold, (-3.5, accel_limit)))
+      command = float(control.update(True, self.CS, target, hold, (-3.5, 2.0), accel_cap=cap))
       max_accel = max(max_accel, command)
 
       delayed_commands.append(command)
