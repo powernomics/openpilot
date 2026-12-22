@@ -172,6 +172,32 @@ class TestStingerStopAndGo(unittest.TestCase):
     self.assertLess(limit, -1.0)
     self.assertFalse(stop)
 
+  def test_stopped_scc_lead_gets_progressive_braking_before_close_hold(self):
+    self.CS.standstill = False
+    self.CS.vEgo = 0.6
+    far, far_stop = self.step(make_lead(3.4, -0.6))
+    early, early_stop = self.step(make_lead(2.9, -0.6))
+    closer, closer_stop = self.step(make_lead(2.75, -0.6))
+    self.assertFalse(far_stop or early_stop or closer_stop)
+    self.assertGreaterEqual(far, 0.0)
+    self.assertTrue(-0.15 < early < 0.0)
+    self.assertLess(closer, early)
+    self.assertGreater(closer, self.CP.stopAccel)
+
+  def test_early_braking_uses_only_a_valid_nearly_stopped_scc_lead(self):
+    self.CS.standstill = False
+    self.CS.vEgo = 0.6
+    for lead in (make_lead(2.9, -0.3, lead_speed=0.3), make_lead(2.9, -0.6, radar=False)):
+      with self.subTest(radar=lead.radar, speed=lead.vLead):
+        self.guard.reset()
+        cap, stop = self.step(lead)
+        self.assertFalse(stop)
+        self.assertGreaterEqual(cap, 0.0)
+    self.step(make_lead(2.9, -0.6))
+    self.assertEqual(self.step(make_lead(2.9, -0.6), age_ns=500_000_000), (0.0, False))
+    self.CS.brakePressed = True
+    self.assertEqual(self.step(make_lead(2.9, -0.6)), (None, False))
+
   def test_two_short_departures_with_delayed_brakes(self):
     control = LongControl(self.CP)
     delayed_commands = deque([0.0] * round(self.CP.longitudinalActuatorDelay / DT_CTRL))
