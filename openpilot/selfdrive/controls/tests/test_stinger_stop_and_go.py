@@ -1,5 +1,6 @@
 import unittest
 from collections import deque
+from types import SimpleNamespace
 
 from opendbc.car.hyundai.interface import CarInterface
 from opendbc.car.hyundai.values import CAR
@@ -8,7 +9,8 @@ from openpilot.cereal import log
 from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_CTRL, DT_MDL
 from openpilot.selfdrive.controls.lib.longcontrol import LongControl
-from openpilot.selfdrive.controls.lib.stinger_stop_and_go import GAP_CORRECTION_SPEED, MAX_CREEP_ACCEL, MIN_GAP, StingerStopAndGo, scc_queue_blend
+from openpilot.selfdrive.controls.lib.stinger_stop_and_go import (GAP_CORRECTION_SPEED, MAX_CREEP_ACCEL, MIN_GAP,
+                                                                 StingerStopAndGo, scc_queue_blend, stinger_scc_control_lead)
 
 
 def make_lead(distance, relative_speed=0.0, radar=True, track_id=0, lead_speed=0.0):
@@ -59,6 +61,51 @@ class TestStingerStopAndGo(unittest.TestCase):
     self.assertEqual(self.step(make_lead(2.0)), (0.0, True))
     for frame in range(1, 30):
       self.assertEqual(self.step(make_lead(2.0 + (frame % 2) * 0.1, 0.3)), (0.0, True))
+
+  def test_scc_departure_tolerates_zero_speed_samples_during_continuous_opening(self):
+    self.assertEqual(self.step(make_lead(2.1)), (0.0, True))
+    for frame in range(1, 70):
+      distance = round(2.1 + frame * DT_MDL * 0.15, 1)
+      cap, stop = self.step(make_lead(distance, 0.2 if frame % 2 else 0.0))
+      if not stop:
+        break
+    self.assertFalse(stop)
+    self.assertGreater(cap, 0.0)
+
+  def test_scc_departure_uses_supported_forward_gears(self):
+    for gear in (CarState.GearShifter.sport, CarState.GearShifter.manumatic, CarState.GearShifter.reverse):
+      with self.subTest(gear=gear):
+        self.guard.reset()
+        self.CS.gearShifter = gear
+        self.assertEqual(self.step(make_lead(2.1)), (0.0, True))
+        for frame in range(1, 60):
+          distance = round(2.1 + frame * DT_MDL * 0.5, 1)
+          _, stop = self.step(make_lead(distance, 0.5))
+          if not stop:
+            break
+        self.assertEqual(stop, gear == CarState.GearShifter.reverse)
+
+  def test_control_lead_uses_fresh_raw_scc_while_radar_state_is_between_frames(self):
+    raw = SimpleNamespace(trackId=7, dRel=2.5, vRel=0.5)
+    radar = SimpleNamespace(points=[raw], errors=SimpleNamespace(canError=False, radarFault=False,
+                                                               wrongConfig=False, radarUnavailableTemporary=False))
+
+    class Messages(dict):
+      logMonoTime = {'radarTracks': 1_000_000_000}
+      valid = True
+
+      def all_checks(self, names):
+        return self.valid and names == ['radarTracks']
+
+    sm = Messages(radarTracks=radar)
+    lead, time_ns = stinger_scc_control_lead(sm, 0.0, 1_050_000_000)
+    self.assertEqual((lead.radarTrackId, lead.dRel, lead.vRel, time_ns), (7, 2.5, 0.5, 1_000_000_000))
+    self.assertIsNone(stinger_scc_control_lead(sm, 0.0, 1_200_000_000)[0])
+    radar.errors.radarFault = True
+    self.assertIsNone(stinger_scc_control_lead(sm, 0.0, 1_050_000_000)[0])
+    radar.errors.radarFault = False
+    radar.points = []
+    self.assertIsNone(stinger_scc_control_lead(sm, 0.0, 1_050_000_000)[0])
 
   def test_track_jump_or_replacement_does_not_count_as_departure(self):
     for track_id in (0, 1):
@@ -213,6 +260,31 @@ class TestStingerStopAndGo(unittest.TestCase):
       if not stop:
         break
     self.assertEqual((cap, stop), (MAX_CREEP_ACCEL, False))
+
+  def test_model_stop_rechecks_the_original_scc_lead_after_one_missing_sample(self):
+    stop_action = make_action(0.0, stop=True)
+    neutral = make_action(0.0)
+    for track_id in (0, 1):
+      with self.subTest(track_id=track_id):
+        self.guard.reset()
+        self.assertEqual(self.step(make_lead(2.1), action=stop_action), (0.0, True))
+        self.assertEqual(self.step(None, action=neutral), (0.0, True))
+        for frame in range(80):
+          distance = round(2.1 + frame * DT_MDL * 0.5, 1)
+          _, stop = self.step(make_lead(distance, 0.5, track_id=track_id), action=neutral)
+          if not stop:
+            break
+        self.assertEqual(stop, track_id != 0)
+
+  def test_confirmed_scc_departure_survives_range_steps_until_the_model_clears(self):
+    self.assertEqual(self.step(make_lead(2.1), action=make_action(0.0, stop=True)), (0.0, True))
+    for frame in range(1, 44):
+      distance = round(2.1 + frame * DT_MDL * 0.3, 1)
+      cap, stop = self.step(make_lead(distance, 0.4 if frame % 2 else 0.0), action=make_action(0.0))
+      if not stop:
+        break
+    self.assertFalse(stop)
+    self.assertGreater(cap, 0.0)
 
   def test_vision_only_can_use_a_valid_vision_lead(self):
     self.guard = StingerStopAndGo(self.CP, prefer_scc=False)
