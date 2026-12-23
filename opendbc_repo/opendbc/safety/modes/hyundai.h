@@ -57,7 +57,11 @@ static const LongitudinalLimits HYUNDAI_LONG_LIMITS = {
 #define HYUNDAI_SCC12_ADDR_CHECK(scc_bus)                                                                            \
   {.msg = {{0x421, (scc_bus), 8, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}}, \
 
-#define ALT_EXP_ENABLE_STINGER_MADS 1024U
+#define HYUNDAI_SCC11_ADDR_CHECK(scc_bus) \
+  {.msg = {{0x420, (scc_bus), 8, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true, .frequency = 50U}, { 0 }, { 0 }}}, \
+
+#define HYUNDAI_LDA_BUTTON_ADDR_CHECK \
+  {.msg = {{0x391, 0, 8, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true, .frequency = 50U}, { 0 }, { 0 }}}, \
 
 #define HYUNDAI_FCEV_GAS_ADDR_CHECK \
   {.msg = {{0x91,  0, 8, 100U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}}, \
@@ -134,9 +138,9 @@ static uint32_t hyundai_compute_checksum(const CANPacket_t *msg) {
   return chksum;
 }
 
-static bool hyundai_stinger_mads_enabled(void) {
-  return (safety_setup.alternative_experience & ALT_EXP_ENABLE_STINGER_MADS) != 0U;
-}
+// sunnypilot's Hyundai-specific safety flags carried in the unused bits of the dev2 safety param.
+#define HYUNDAI_PARAM_SP_LONGITUDINAL_MAIN_CRUISE_TOGGLEABLE (2U << 10U)
+#define HYUNDAI_PARAM_SP_HAS_LDA_BUTTON (4U << 10U)
 
 static void hyundai_rx_hook(const CANPacket_t *msg) {
   // SCC12 is on bus 2 for camera-based SCC cars, bus 0 on all others
@@ -144,6 +148,14 @@ static void hyundai_rx_hook(const CANPacket_t *msg) {
     // 2 bits: 13-14
     bool cruise_engaged = ((GET_BYTES_LE(msg, 0, 4) >> 13) & 0x3U) != 0U;
     hyundai_common_cruise_state_check(cruise_engaged);
+  }
+
+  if (!safety_setup.hyundai_longitudinal && msg_matches(msg, 0x420U, safety_setup.hyundai_camera_scc ? 2U : 0U)) {
+    safety.acc_main_on = GET_BIT(msg, 0U);
+  }
+
+  if (msg_matches(msg, 0x391U, 0U)) {
+    safety.mads_button = GET_BIT(msg, 4U) ? MADS_BUTTON_PRESSED : MADS_BUTTON_NOT_PRESSED;
   }
 
   if (msg_matches(msg, 0x251U, 0U)) {
@@ -157,15 +169,12 @@ static void hyundai_rx_hook(const CANPacket_t *msg) {
     uint8_t cruise_button = msg->data[0] & 0x7U;
     bool main_button = GET_BIT(msg, 3U);
     hyundai_common_cruise_buttons_check(cruise_button, main_button);
-
-    // Follow sunnypilot's Hyundai MAIN toggle on the driver button, regardless of SCC wiring.
-    if (hyundai_stinger_mads_enabled()) {
-      if (main_button && !safety.stinger_mads_main_button_prev) {
-        safety.stinger_mads_allowed = !safety.stinger_mads_allowed &&
-                                      !safety.relay_malfunction && !safety.safety_rx_checks_invalid;
-        safety.stinger_mads_heartbeat_mismatches = 0U;
+    if (safety_setup.hyundai_longitudinal) {
+      if (main_button && !safety.hyundai_main_button_prev &&
+          GET_FLAG(safety_setup.current_safety_param, HYUNDAI_PARAM_SP_LONGITUDINAL_MAIN_CRUISE_TOGGLEABLE)) {
+        safety.acc_main_on = !safety.acc_main_on;
       }
-      safety.stinger_mads_main_button_prev = main_button;
+      safety.hyundai_main_button_prev = main_button;
     }
   }
 
@@ -193,9 +202,27 @@ static void hyundai_rx_hook(const CANPacket_t *msg) {
   if (msg_matches(msg, 0x394U, 0U)) {
     safety.brake_pressed = ((msg->data[5] >> 5U) & 0x3U) == 0x2U;
   }
+
+  if (safety.acc_main_on && !safety.hyundai_acc_main_prev) {
+    safety.hyundai_acc_main_mismatches = 0U;
+  }
+  safety.hyundai_acc_main_prev = safety.acc_main_on;
 }
 
 static bool hyundai_tx_hook(const CANPacket_t *msg) {
+  if (safety.mads_state.system_enabled && safety_setup.hyundai_longitudinal && msg->addr == 0x420U) {
+    const bool acc_main_on_tx = GET_BIT(msg, 0U);
+    if (safety.acc_main_on && !acc_main_on_tx) {
+      safety.hyundai_acc_main_mismatches += 1U;
+      if (safety.hyundai_acc_main_mismatches >= 3U) {
+        safety.acc_main_on = false;
+        mads_exit_controls(MADS_DISENGAGE_REASON_NON_PCM_ACC_MAIN_DESYNC);
+      }
+    } else {
+      safety.hyundai_acc_main_mismatches = 0U;
+    }
+  }
+
   const TorqueSteeringLimits HYUNDAI_STEERING_LIMITS = HYUNDAI_LIMITS(384, 3, 7);
   const TorqueSteeringLimits HYUNDAI_STEERING_LIMITS_ALT = HYUNDAI_LIMITS(270, 2, 3);
   const TorqueSteeringLimits HYUNDAI_STEERING_LIMITS_ALT_2 = HYUNDAI_LIMITS(170, 2, 3);
@@ -340,6 +367,59 @@ static safety_config hyundai_init(uint16_t param) {
       SET_RX_CHECKS(hyundai_rx_checks, ret);
     }
   }
+
+  if (safety.mads_state.system_enabled) {
+    const bool has_lda_button = GET_FLAG(param, HYUNDAI_PARAM_SP_HAS_LDA_BUTTON);
+    if (safety_setup.hyundai_longitudinal) {
+      if (has_lda_button) {
+        static const RxCheck mads_long_lda_rx_checks[] = {
+          HYUNDAI_COMMON_RX_CHECKS
+          HYUNDAI_WHL_SPD_TCS_RX_CHECKS
+          HYUNDAI_LDA_BUTTON_ADDR_CHECK
+        };
+        SET_RX_CHECKS(mads_long_lda_rx_checks, ret);
+      }
+    } else if (safety_setup.hyundai_camera_scc) {
+      static const RxCheck mads_camera_rx_checks[] = {
+        HYUNDAI_COMMON_RX_CHECKS
+        HYUNDAI_WHL_SPD_TCS_RX_CHECKS
+        HYUNDAI_SCC12_ADDR_CHECK(2)
+        HYUNDAI_SCC11_ADDR_CHECK(2)
+      };
+      static const RxCheck mads_camera_lda_rx_checks[] = {
+        HYUNDAI_COMMON_RX_CHECKS
+        HYUNDAI_WHL_SPD_TCS_RX_CHECKS
+        HYUNDAI_SCC12_ADDR_CHECK(2)
+        HYUNDAI_SCC11_ADDR_CHECK(2)
+        HYUNDAI_LDA_BUTTON_ADDR_CHECK
+      };
+      if (has_lda_button) {
+        SET_RX_CHECKS(mads_camera_lda_rx_checks, ret);
+      } else {
+        SET_RX_CHECKS(mads_camera_rx_checks, ret);
+      }
+    } else {
+      static const RxCheck mads_stock_rx_checks[] = {
+        HYUNDAI_COMMON_RX_CHECKS
+        HYUNDAI_WHL_SPD_TCS_RX_CHECKS
+        HYUNDAI_SCC12_ADDR_CHECK(0)
+        HYUNDAI_SCC11_ADDR_CHECK(0)
+      };
+      static const RxCheck mads_stock_lda_rx_checks[] = {
+        HYUNDAI_COMMON_RX_CHECKS
+        HYUNDAI_WHL_SPD_TCS_RX_CHECKS
+        HYUNDAI_SCC12_ADDR_CHECK(0)
+        HYUNDAI_SCC11_ADDR_CHECK(0)
+        HYUNDAI_LDA_BUTTON_ADDR_CHECK
+      };
+      if (has_lda_button) {
+        SET_RX_CHECKS(mads_stock_lda_rx_checks, ret);
+      } else {
+        SET_RX_CHECKS(mads_stock_rx_checks, ret);
+      }
+    }
+  }
+
   return ret;
 }
 
