@@ -273,9 +273,8 @@ class HudRenderer(Widget):
       if not signaling:
         continue
       x = center + side * TURN_SIGNAL_X_OFFSET
-      for scale, color in ((1.12, COLORS.REDLINE_PANEL), (1.0, COLORS.TURN_SIGNAL_GREEN)):
-        points = [(x + side * scale * dx, y + side * scale * dy) for dx, dy in TURN_SIGNAL_ARROW]
-        rl.draw_triangle_fan(points, len(points), color)
+      points = [(x + side * dx, y + side * dy) for dx, dy in TURN_SIGNAL_ARROW]
+      rl.draw_triangle_fan(points, len(points), COLORS.TURN_SIGNAL_GREEN)
 
   def _draw_stinger_lead(self, logo: rl.Rectangle) -> None:
     if self.lead is None:
