@@ -336,8 +336,10 @@ typedef struct {
   uint32_t heartbeat_engaged_mads_mismatches;
   bool hyundai_factory_cruise_on;
   bool hyundai_factory_limit_on;
+  bool hyundai_mode_button_pressed;
   uint32_t hyundai_factory_cruise_ts;
-  uint32_t hyundai_factory_limit_ts;
+  uint32_t hyundai_last_cruise_on_ts;
+  uint32_t hyundai_mode_button_ts;
 
   uint8_t hyundai_last_button_interaction;  // button messages since the user pressed an enable button
 

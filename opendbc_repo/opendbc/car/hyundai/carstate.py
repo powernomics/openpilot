@@ -6,7 +6,7 @@ from opendbc.can import CANDefine, CANParser
 from opendbc.car import Bus, create_button_events, structs
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.hyundai.hyundaicanfd import CanBus
-from opendbc.car.hyundai.radar_interface import get_fresh_scc11_parser
+from opendbc.car.hyundai.radar_interface import SCC11_TIMEOUT_NS, get_fresh_scc11_parser
 from opendbc.car.hyundai.values import HyundaiFlags, CAR, DBC, Buttons, CarControllerParams
 from opendbc.car.interfaces import CarStateBase
 
@@ -17,8 +17,7 @@ CLUSTER_SAMPLE_RATE = 20  # frames
 STANDSTILL_THRESHOLD = 12 * 0.03125
 LCA11_TIMEOUT_NS = 300_000_000
 LCA11_MERGE_WINDOW_NS = 60_000_000  # Allow one 20 Hz message period plus jitter.
-EMS_H12_ADDR = 0x18F
-LIMIT_MODE_TIMEOUT_NS = 200_000_000
+STINGER_MODE_BUTTON_TIMEOUT_NS = 100_000_000
 
 # Cancel button can sometimes be ACC pause/resume button, main button can also enable on some cars
 ENABLE_BUTTONS = (Buttons.RES_ACCEL, Buttons.SET_DECEL, Buttons.CANCEL)
@@ -61,6 +60,11 @@ class CarState(CarStateBase):
 
     self.cruise_info = {}
     self.stinger_scc_mode: tuple[int, int] | None = None
+    self.stinger_cruise_on = False
+    self.stinger_last_cruise_on_ns = 0
+    self.stinger_limit_selected = False
+    self.stinger_mode_button_pressed = False
+    self.stinger_mode_button_ns = 0
     if CP.openpilotLongitudinalControl and CP.flags & HyundaiFlags.STINGER_SCC_LEAD:
       self.stinger_scc_mode = (0, 0)
 
@@ -75,6 +79,36 @@ class CarState(CarStateBase):
     # To avoid re-engaging when openpilot cancels, check user engagement intention via buttons
     # Main button also can trigger an engagement on these cars
     return any(btn in ENABLE_BUTTONS for btn in self.cruise_buttons) or any(self.main_buttons)
+
+  def stinger_mads_mode_available(self, cp, cp_cruise, now: int) -> bool:
+    factory_scc = get_fresh_scc11_parser((cp_cruise,), now)
+    cruise_on = factory_scc is not None and factory_scc.vl["SCC11"]["MainMode_ACC"] == 1
+    if cruise_on:
+      self.stinger_last_cruise_on_ns = factory_scc.ts_nanos["SCC11"]["MainMode_ACC"]
+      if not self.stinger_cruise_on:
+        self.stinger_limit_selected = False
+    self.stinger_cruise_on = cruise_on
+
+    clu_ts = cp.ts_nanos["CLU11"]["CF_Clu_SldMainSW"]
+    buttons_fresh = 0 < clu_ts <= now and now - clu_ts <= STINGER_MODE_BUTTON_TIMEOUT_NS
+    if not buttons_fresh or clu_ts - self.stinger_mode_button_ns > STINGER_MODE_BUTTON_TIMEOUT_NS:
+      self.stinger_limit_selected = False
+      self.stinger_mode_button_ns = 0
+      self.stinger_mode_button_pressed = True
+
+    if buttons_fresh:
+      buttons = cp.vl_all["CLU11"]
+      for main, limit in zip(buttons["CF_Clu_CruiseSwMain"], buttons["CF_Clu_SldMainSW"], strict=True):
+        pressed = bool(main or limit)
+        if pressed and not self.stinger_mode_button_pressed and self.stinger_mode_button_ns:
+          # The limiter switch selects LIMIT before the engine starts enforcing a set speed.
+          recent_cruise = (0 < self.stinger_last_cruise_on_ns <= now
+                           and now - self.stinger_last_cruise_on_ns <= SCC11_TIMEOUT_NS)
+          self.stinger_limit_selected = bool(limit and recent_cruise and not self.stinger_limit_selected)
+        self.stinger_mode_button_pressed = pressed
+        self.stinger_mode_button_ns = clu_ts
+
+    return cruise_on or self.stinger_limit_selected
 
   def update(self, can_parsers) -> structs.CarState:
     cp = can_parsers[Bus.pt]
@@ -236,12 +270,7 @@ class CarState(CarStateBase):
                         *create_button_events(self.lda_button, prev_lda_button, {1: ButtonType.lkas})]
 
     if self.CP.carFingerprint == CAR.KIA_STINGER:
-      factory_scc = get_fresh_scc11_parser((cp_cruise,), now)
-      cruise_on = factory_scc is not None and factory_scc.vl["SCC11"]["MainMode_ACC"] == 1
-      limiter = cp.message_states.get(EMS_H12_ADDR)
-      limit_on = (limiter is not None and limiter.timestamps and 0 < limiter.timestamps[-1] <= now
-                  and now - limiter.timestamps[-1] <= LIMIT_MODE_TIMEOUT_NS and cp.vl["EMS_H12"]["CF_Ems_SldAct"] == 1)
-      ret.cruiseState.madsAvailable = cruise_on or bool(limit_on)
+      ret.cruiseState.madsAvailable = self.stinger_mads_mode_available(cp, cp_cruise, now)
 
     ret.blockPcmEnable = not self.recent_button_interaction()
 
@@ -373,7 +402,7 @@ class CarState(CarStateBase):
     # Blind spot indicators are optional display inputs on all three receive buses.
     lca_msgs = [("LCA11", float("nan"))] if stinger else []
     parsers = {
-      Bus.pt: CANParser(dbc, lca_msgs + ([("EMS_H12", float("nan"))] if stinger else []), 0),
+      Bus.pt: CANParser(dbc, lca_msgs, 0),
       Bus.cam: CANParser(dbc, cam_msgs + lca_msgs, 2),
     }
     if stinger:
