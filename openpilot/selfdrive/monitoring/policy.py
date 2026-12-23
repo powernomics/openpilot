@@ -496,7 +496,7 @@ class DriverMonitoring:
     dm.wheeltouchPolicyState.driverInteracting = self.driver_interacting
     return dat
 
-  def run_step(self, sm, demo=False):
+  def run_step(self, sm, demo=False, mads_enabled=False):
     if demo:
       car_speed = 30
       enabled = True
@@ -508,7 +508,7 @@ class DriverMonitoring:
       rpyCalib = [0., 0., 0.]
     else:
       car_speed = sm['carState'].vEgo
-      enabled = sm['selfdriveState'].enabled or sm['selfdriveState'].madsEnabled
+      enabled = sm['selfdriveState'].enabled or mads_enabled
       wrong_gear = sm['carState'].gearShifter not in (car.CarState.GearShifter.drive, car.CarState.GearShifter.low)
       lowspeed = car_speed < self.settings._ALERT_MIN_SPEED
       driver_engaged = sm['carState'].steeringPressed or sm['carState'].gasPressed
