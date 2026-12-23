@@ -800,7 +800,3 @@ FW_QUERY_CONFIG = FwQueryConfig(
 )
 
 DBC = CAR.create_dbc_map()
-
-
-# Keep in sync with ALT_EXP_ENABLE_STINGER_MADS in Hyundai Panda safety.
-STINGER_MADS_ALT_EXP = 1024

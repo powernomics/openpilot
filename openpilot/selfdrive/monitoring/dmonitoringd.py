@@ -10,7 +10,9 @@ def dmonitoringd_thread():
 
   params = Params()
   pm = messaging.PubMaster(['driverMonitoringState'])
-  sm = messaging.SubMaster(['driverStateV2', 'extrinsicsCalibration', 'carState', 'selfdriveState', 'modelV2'], poll='driverStateV2')
+  sm = messaging.SubMaster(['driverStateV2', 'extrinsicsCalibration', 'carState', 'selfdriveState', 'modelV2', 'selfdriveStateSP'],
+                           poll='driverStateV2', ignore_alive=['selfdriveStateSP'],
+                           ignore_avg_freq=['selfdriveStateSP'], ignore_valid=['selfdriveStateSP'])
 
   DM = DriverMonitoring(rhd_saved=params.get_bool("IsRhdDetected"), always_on=params.get_bool("AlwaysOnDM"))
   demo_mode=False
@@ -26,7 +28,8 @@ def dmonitoringd_thread():
     if demo_mode and sm.valid['driverStateV2']:
       DM.run_step(sm, demo=True)
     elif valid:
-      DM.run_step(sm, demo=demo_mode)
+      mads_enabled = sm.valid['selfdriveStateSP'] and sm.alive['selfdriveStateSP'] and sm['selfdriveStateSP'].mads.enabled
+      DM.run_step(sm, demo=demo_mode, mads_enabled=mads_enabled)
 
     # publish
     dat = DM.get_state_packet(valid=valid)

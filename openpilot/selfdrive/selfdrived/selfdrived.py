@@ -5,9 +5,9 @@ import threading
 
 import openpilot.cereal.messaging as messaging
 
-from openpilot.cereal import log
+from openpilot.cereal import custom, log
 from opendbc.car.structs import car
-from opendbc.car.hyundai.values import STINGER_MADS_ALT_EXP
+from opendbc.safety import ALTERNATIVE_EXPERIENCE
 from openpilot.cereal.visionipc import VisionStreamType
 from msgq.visionipc import VisionIpcClient
 
@@ -19,10 +19,13 @@ from openpilot.common.gps import get_gps_location_service
 
 from openpilot.selfdrive.car.car_events import CarEvents
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
-from openpilot.selfdrive.selfdrived.events import EVENTS, ET, Events
+from openpilot.selfdrive.selfdrived.events import Events, ET
 from openpilot.selfdrive.selfdrived.helpers import ExcessiveActuationCheck
 from openpilot.selfdrive.selfdrived.state import StateMachine
 from openpilot.selfdrive.selfdrived.alertmanager import AlertManager, set_offroad_alert
+from openpilot.sunnypilot.mads.events import EventsSP
+from openpilot.sunnypilot.mads.helpers import set_car_specific_params
+from openpilot.sunnypilot.mads.mads import ModularAssistiveDrivingSystem
 
 from openpilot.common.version import get_build_metadata
 from openpilot.common.hardware import HARDWARE
@@ -45,15 +48,6 @@ AlertLevel = log.DriverMonitoringState.AlertLevel
 MonitoringPolicy = log.DriverMonitoringState.MonitoringPolicy
 
 IGNORED_SAFETY_MODES = (SafetyModel.silent, SafetyModel.noOutput)
-
-# These events gate ACC engagement and control. MADS has its own MAIN and
-# remains available when the brake disengages longitudinal control.
-STINGER_MADS_ACC_EVENTS = frozenset((
-  EventName.belowEngageSpeed, EventName.buttonCancel, EventName.buttonEnable, EventName.cruiseDisabled,
-  EventName.manualRestart, EventName.pcmDisable, EventName.pcmEnable, EventName.pedalPressed,
-  EventName.preEnableStandstill, EventName.resumeBlocked, EventName.speedTooLow, EventName.wrongCarMode,
-  EventName.wrongCruiseMode,
-))
 
 
 class SelfdriveD:
@@ -82,7 +76,7 @@ class SelfdriveD:
     self.big_model_ready_t = 0.
 
     # Setup sockets
-    self.pm = messaging.PubMaster(['selfdriveState', 'onroadEvents'])
+    self.pm = messaging.PubMaster(['selfdriveState', 'onroadEvents', 'selfdriveStateSP', 'onroadEventsSP'])
 
     self.gps_location_service = get_gps_location_service(self.params)
     self.gps_packets = [self.gps_location_service]
@@ -142,10 +136,14 @@ class SelfdriveD:
     self.dm_lockout_set = False
     self.dm_uncertain_alerted = False
     self.state_machine = StateMachine()
-    self.stinger_mads = bool(self.CP.alternativeExperience & STINGER_MADS_ALT_EXP)
-    self.mads_enabled = self.mads_active = self.mads_permission_prev = False
-    self.mads_events = Events()
-    self.mads_state_machine = StateMachine()
+    self.events_sp = EventsSP()
+    self.events_sp_prev = []
+    self.mads = None
+    if self.CP.alternativeExperience & ALTERNATIVE_EXPERIENCE.ENABLE_MADS:
+      self.CS_prev = self.CS_prev.as_reader()
+      self.CP_SP = custom.CarParamsSP.new_message()
+      set_car_specific_params(self.CP, self.CP_SP, self.params)
+      self.mads = ModularAssistiveDrivingSystem(self)
     self.rk = Ratekeeper(100, print_delay_threshold=None)
 
     # Determine startup event
@@ -169,6 +167,7 @@ class SelfdriveD:
     """Compute onroadEvents from carState"""
 
     self.events.clear()
+    self.events_sp.clear()
 
     if self.sm['controlsState'].lateralControlState.which() == 'debugState':
       self.events.add(EventName.joystickDebug)
@@ -535,37 +534,6 @@ class SelfdriveD:
 
     return CS
 
-  def update_mads(self, CS):
-    if not self.stinger_mads:
-      return
-
-    self.mads_events.clear()
-    for event in self.events.names:
-      if event not in STINGER_MADS_ACC_EVENTS:
-        self.mads_events.add(event)
-
-    panda_permission = self.sm.all_checks(['pandaStates']) and any(
-      ps.safetyModel == SafetyModel.hyundai and ps.alternativeExperience & STINGER_MADS_ALT_EXP and
-      ps.controlsAllowedLateral and not ps.safetyRxChecksInvalid and not ps.heartbeatLost for ps in self.sm['pandaStates'])
-    permission = self.initialized and not self.CP.passive and CS.canValid and panda_permission
-
-    if CS.gearShifter != car.CarState.GearShifter.drive:
-      self.mads_events.add(EventName.wrongGear)
-
-    if permission and not self.mads_permission_prev:
-      no_entry_events = {e for e in self.mads_events.names if ET.NO_ENTRY in EVENTS.get(e, {})}
-      # Do not consume the MAIN request while the Stinger's car interface is still
-      # becoming ready. Panda must keep granting steering permission throughout.
-      if no_entry_events != {EventName.carNotReady}:
-        self.mads_events.add(EventName.stingerMadsEnable)
-        self.mads_permission_prev = True
-    elif not permission:
-      self.mads_permission_prev = False
-      if self.mads_enabled:
-        self.mads_events.add(EventName.stingerMadsDisable)
-
-    self.mads_enabled, self.mads_active = self.mads_state_machine.update(self.mads_events)
-
   def update_alerts(self, CS):
     clear_event_types = set()
     if ET.WARNING not in self.state_machine.current_alert_types:
@@ -574,15 +542,10 @@ class SelfdriveD:
       clear_event_types.add(ET.NO_ENTRY)
 
     pers = LONGITUDINAL_PERSONALITY_MAP[self.personality]
-    alerts = self.events.create_alerts(self.state_machine.current_alert_types, [self.CP, CS, self.sm, self.is_metric,
-                                                                                self.state_machine.soft_disable_timer, pers])
-    if self.stinger_mads and not self.enabled:
-      mads_alert_types = [et for et in self.mads_state_machine.current_alert_types if et != ET.PERMANENT]
-      if ET.WARNING in mads_alert_types:
-        clear_event_types.discard(ET.WARNING)
-      alerts += self.mads_events.create_alerts(mads_alert_types, [self.CP, CS, self.sm, self.is_metric,
-                                                                 self.mads_state_machine.soft_disable_timer, pers])
-    self.AM.add_many(self.sm.frame, alerts)
+    callback_args = [self.CP, CS, self.sm, self.is_metric, self.state_machine.soft_disable_timer, pers]
+    alerts = self.events.create_alerts(self.state_machine.current_alert_types, callback_args)
+    alerts_sp = self.events_sp.create_alerts(self.state_machine.current_alert_types, callback_args)
+    self.AM.add_many(self.sm.frame, alerts + alerts_sp)
     self.AM.process_alerts(self.sm.frame, clear_event_types)
 
   def publish_selfdriveState(self, CS):
@@ -592,8 +555,6 @@ class SelfdriveD:
     ss = ss_msg.selfdriveState
     ss.enabled = self.enabled
     ss.active = self.active
-    ss.madsEnabled = self.mads_enabled
-    ss.madsActive = self.mads_active
     ss.state = self.state_machine.state
     ss.engageable = not self.events.contains(ET.NO_ENTRY)
     ss.personality = self.personality
@@ -619,12 +580,50 @@ class SelfdriveD:
       self.pm.send('onroadEvents', ce_send)
     self.events_prev = self.events.names.copy()
 
+    ss_sp_msg = messaging.new_message('selfdriveStateSP')
+    ss_sp_msg.valid = True
+    if self.mads is not None:
+      mads = ss_sp_msg.selfdriveStateSP.mads
+      mads.state = self.mads.state_machine.state
+      mads.enabled = self.mads.enabled
+      mads.active = self.mads.active
+      mads.available = self.mads.enabled_toggle
+    self.pm.send('selfdriveStateSP', ss_sp_msg)
+
+    if self.mads is not None and ((self.sm.frame % int(1. / DT_CTRL) == 0) or
+                                  (self.events_sp.names != self.events_sp_prev)):
+      ce_send_sp = messaging.new_message('onroadEventsSP')
+      ce_send_sp.valid = True
+      ce_send_sp.onroadEventsSP.events = self.events_sp.to_msg()
+      self.pm.send('onroadEventsSP', ce_send_sp)
+    self.events_sp_prev = self.events_sp.names.copy()
+
+  @staticmethod
+  def mads_car_state(CS):
+    mads_CS = CS.as_builder()
+    mads_CS.cruiseState.available = CS.cruiseState.madsAvailable
+    return mads_CS.as_reader()
+
+  def update_mads(self, CS):
+    if not self.CP.openpilotLongitudinalControl:
+      self.mads.update(CS)
+      return
+
+    # The Stinger's existing longitudinal controller keeps its own SCC readiness.
+    prev = self.CS_prev
+    self.CS_prev = self.mads_car_state(prev)
+    try:
+      self.mads.update(self.mads_car_state(CS))
+    finally:
+      self.CS_prev = prev
+
   def step(self):
     CS = self.data_sample()
     self.update_events(CS)
     if not self.CP.passive and self.initialized:
       self.enabled, self.active = self.state_machine.update(self.events)
-    self.update_mads(CS)
+    if self.mads is not None:
+      self.update_mads(CS)
     self.update_alerts(CS)
 
     self.publish_selfdriveState(CS)
@@ -642,6 +641,8 @@ class SelfdriveD:
       personality = self.params.get("LongitudinalPersonality", return_default=True)
       if personality != self._personality_param:
         self.personality = self._personality_param = personality
+      if self.mads is not None:
+        self.mads.read_params()
       time.sleep(0.1)
 
   def run(self):

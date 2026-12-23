@@ -75,7 +75,7 @@ class Controls:
     if self.CP.openpilotLongitudinalControl and uses_scc_following(self.CP):
       self.stinger_stop_and_go = StingerStopAndGo(self.CP, prefer_scc=True)
       services.extend(['radarState', 'radarTracks'])
-    self.sm = messaging.SubMaster(services, poll='selfdriveState')
+    self.sm = messaging.SubMaster([*services, 'selfdriveStateSP'], poll='selfdriveState')
     self.pm = messaging.PubMaster(['carControl', 'controlsState'])
 
     self.steer_limited_by_safety = False
@@ -132,9 +132,9 @@ class Controls:
 
     # Check which actuators can be enabled
     standstill = abs(CS.vEgo) <= max(self.CP.minSteerSpeed, 0.3) or CS.standstill
-    ss = self.sm['selfdriveState']
-    mads_active = ss.madsActive and CS.canValid and CS.gearShifter == car.CarState.GearShifter.drive
-    CC.latActive = (ss.active or mads_active) and not CS.steerFaultTemporary and not CS.steerFaultPermanent and \
+    mads = self.sm['selfdriveStateSP'].mads
+    lat_active = mads.active if mads.available else self.sm['selfdriveState'].active
+    CC.latActive = lat_active and not CS.steerFaultTemporary and not CS.steerFaultPermanent and \
                    (not standstill or self.CP.steerAtStandstill)
     CC.longActive = CC.enabled and not any(e.overrideLongitudinal for e in self.sm['onroadEvents']) and self.CP.openpilotLongitudinalControl
     if self.stinger_stop_and_go is not None:
