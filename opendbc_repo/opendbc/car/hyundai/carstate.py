@@ -1,5 +1,4 @@
 from collections import deque
-from types import SimpleNamespace
 import copy
 import math
 
@@ -10,8 +9,6 @@ from opendbc.car.hyundai.hyundaicanfd import CanBus
 from opendbc.car.hyundai.radar_interface import get_fresh_scc11_parser
 from opendbc.car.hyundai.values import HyundaiFlags, CAR, DBC, Buttons, CarControllerParams
 from opendbc.car.interfaces import CarStateBase
-from opendbc.sunnypilot.car.hyundai.mads import MadsCarState
-from opendbc.sunnypilot.car.hyundai.values import HyundaiFlagsSP
 
 ButtonType = structs.CarState.ButtonEvent.Type
 
@@ -20,6 +17,8 @@ CLUSTER_SAMPLE_RATE = 20  # frames
 STANDSTILL_THRESHOLD = 12 * 0.03125
 LCA11_TIMEOUT_NS = 300_000_000
 LCA11_MERGE_WINDOW_NS = 60_000_000  # Allow one 20 Hz message period plus jitter.
+EMS_H12_ADDR = 0x18F
+LIMIT_MODE_TIMEOUT_NS = 200_000_000
 
 # Cancel button can sometimes be ACC pause/resume button, main button can also enable on some cars
 ENABLE_BUTTONS = (Buttons.RES_ACCEL, Buttons.SET_DECEL, Buttons.CANCEL)
@@ -31,9 +30,6 @@ class CarState(CarStateBase):
   def __init__(self, CP):
     super().__init__(CP)
     can_define = CANDefine(DBC[CP.carFingerprint][Bus.pt])
-    self.mads_car_state = MadsCarState(SimpleNamespace(flags=HyundaiFlagsSP.LONGITUDINAL_MAIN_CRUISE_TOGGLEABLE)) \
-      if CP.carFingerprint == CAR.KIA_STINGER and CP.openpilotLongitudinalControl else None
-
     self.cruise_buttons: deque = deque([Buttons.NONE] * PREV_BUTTON_SAMPLES, maxlen=PREV_BUTTON_SAMPLES)
     self.main_buttons: deque = deque([Buttons.NONE] * PREV_BUTTON_SAMPLES, maxlen=PREV_BUTTON_SAMPLES)
     self.lda_button = 0
@@ -128,8 +124,8 @@ class CarState(CarStateBase):
     ret.steerFaultTemporary = cp.vl["MDPS12"]["CF_Mdps_ToiUnavail"] != 0 or cp.vl["MDPS12"]["CF_Mdps_ToiFlt"] != 0
 
     scc = None
+    now = max(cp.last_nonempty_nanos, cp_cam.last_nonempty_nanos)
     if self.CP.flags & HyundaiFlags.STINGER_SCC_LEAD:
-      now = max(cp.last_nonempty_nanos, cp_cam.last_nonempty_nanos)
       other_bus = cp if cp_cruise is cp_cam else cp_cam
       scc_parsers = (cp_cruise,) if self.CP.openpilotLongitudinalControl else (cp_cruise, other_bus)
       scc = get_fresh_scc11_parser(scc_parsers, now)
@@ -239,11 +235,13 @@ class CarState(CarStateBase):
                         *create_button_events(self.main_buttons[-1], prev_main_buttons, {1: ButtonType.mainCruise}),
                         *create_button_events(self.lda_button, prev_lda_button, {1: ButtonType.lkas})]
 
-    if self.mads_car_state is not None:
-      # Feed the sunnypilot MAIN logic independently of the factory SCC input used by longitudinal control.
-      mads_cruise = structs.CarState.CruiseState.new_message(available=cp.vl["TCS13"]["ACCEnable"] == 0)
-      ret.cruiseState.madsAvailable = self.mads_car_state.get_main_cruise(
-        SimpleNamespace(cruiseState=mads_cruise, buttonEvents=ret.buttonEvents))
+    if self.CP.carFingerprint == CAR.KIA_STINGER:
+      factory_scc = get_fresh_scc11_parser((cp_cruise,), now)
+      cruise_on = factory_scc is not None and factory_scc.vl["SCC11"]["MainMode_ACC"] == 1
+      limiter = cp.message_states.get(EMS_H12_ADDR)
+      limit_on = (limiter is not None and limiter.timestamps and 0 < limiter.timestamps[-1] <= now
+                  and now - limiter.timestamps[-1] <= LIMIT_MODE_TIMEOUT_NS and cp.vl["EMS_H12"]["CF_Ems_SldAct"] == 1)
+      ret.cruiseState.madsAvailable = cruise_on or bool(limit_on)
 
     ret.blockPcmEnable = not self.recent_button_interaction()
 
@@ -375,7 +373,7 @@ class CarState(CarStateBase):
     # Blind spot indicators are optional display inputs on all three receive buses.
     lca_msgs = [("LCA11", float("nan"))] if stinger else []
     parsers = {
-      Bus.pt: CANParser(dbc, lca_msgs, 0),
+      Bus.pt: CANParser(dbc, lca_msgs + ([("EMS_H12", float("nan"))] if stinger else []), 0),
       Bus.cam: CANParser(dbc, cam_msgs + lca_msgs, 2),
     }
     if stinger:
