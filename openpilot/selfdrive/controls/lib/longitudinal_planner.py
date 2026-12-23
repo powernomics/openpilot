@@ -13,7 +13,9 @@ from openpilot.selfdrive.controls.lib.longcontrol import LongCtrlState
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import LongitudinalMpc, LongitudinalPlanSource
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import LEAD_DANGER_FACTOR, STOP_DISTANCE, T_IDXS as T_IDXS_MPC
 from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N, get_accel_from_plan, should_stop
-from openpilot.selfdrive.controls.lib.stinger_stop_and_go import MAX_LEAD_AGE_NS, STOP_GAP, scc_queue_blend, stinger_radar_is_valid
+from openpilot.selfdrive.controls.lib.stinger_stop_and_go import (MAX_CREEP_ACCEL, MAX_LEAD_AGE_NS, MIN_SCC_OPENING_SPEED,
+                                                                 MODEL_STOP_CAPTURE_SPEED, SCC_DEPARTURE_GAP, STOP_GAP,
+                                                                 scc_queue_blend, stinger_radar_is_valid)
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
 from openpilot.selfdrive.car.scc_following import scc_following_time, stinger_long_control_ready, uses_scc_following
 from openpilot.common.swaglog import cloudlog
@@ -129,13 +131,20 @@ class LongitudinalPlanner:
       # The confirmed SCC stop and model stop are still enforced in controlsd.
       output_should_stop_mpc = False
     curve_offset = self.curve_speed.update(sm['modelV2'], sm['vehicleParameters'].roll)
-    output_a_target_e2e = sm['modelV2'].action.desiredAcceleration + curve_offset
-    output_should_stop_e2e = sm['modelV2'].action.shouldStop
+    model_action = sm['modelV2'].action
+    output_a_target_e2e = model_action.desiredAcceleration + curve_offset
+    output_should_stop_e2e = model_action.shouldStop
 
     self.a_cruise = get_cruise_accel(v_cruise, self.v_desired_filter.x, self.a_cruise, self.output_a_target, self.dt, a_cruise_min)
     cruise_should_stop = should_stop(v_ego, self.a_cruise)
 
     output_a_target_e2e = self.accel_boost.update(sm, output_a_target_e2e, curve_offset)
+    if (queue_blend > 0.0 and v_ego <= MODEL_STOP_CAPTURE_SPEED and not output_should_stop_e2e
+        and 0.0 <= model_action.desiredAcceleration < 0.1 and curve_offset == 0.0 and sm.all_checks(['modelV2'])
+        and radar_state.leadOne.dRel >= SCC_DEPARTURE_GAP and radar_state.leadOne.vRel >= MIN_SCC_OPENING_SPEED):
+      # Let a neutral model yield to the SCC plan while the stopped lead opens the gap.
+      # controlsd still requires continuous movement from the tracked SCC lead before releasing a hold.
+      output_a_target_e2e = max(output_a_target_e2e, min(MAX_CREEP_ACCEL, output_a_target_mpc))
 
     candidates = [(output_a_target_mpc, self.mpc.source, output_should_stop_mpc),
                   (self.a_cruise, LongitudinalPlanSource.cruise, cruise_should_stop),

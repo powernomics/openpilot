@@ -31,6 +31,8 @@ LaneChangeDirection = log.LaneChangeDirection
 ButtonType = car.CarState.ButtonEvent.Type
 
 ACTUATOR_FIELDS = tuple(car.CarControl.Actuators.schema.fields.keys())
+STINGER_OPEN_ROAD_ACCEL = 1.0  # m/s²
+STINGER_OPEN_ROAD_ACCEL_RATE = 0.6  # m/s³
 
 
 class Controls:
@@ -149,6 +151,10 @@ class Controls:
       accel_cap, hold_stop = self.stinger_stop_and_go.update(CS, CC.longActive, lead, lead_time_ns, now_ns,
                                                             model_action=model_action, model_time_ns=model_time_ns,
                                                             resume_requested=resume_requested, plan_permits_restart=plan_permits_restart)
+      if (CC.longActive and math.isfinite(a_target) and a_target > 0.0
+          and not (radar_state.leadOne.present or radar_state.leadTwo.present or should_stop or hold_stop)):
+        open_road_cap = min(STINGER_OPEN_ROAD_ACCEL, max(0.0, self.LoC.last_output_accel) + STINGER_OPEN_ROAD_ACCEL_RATE * DT_CTRL)
+        accel_cap = open_road_cap if accel_cap is None else min(accel_cap, open_road_cap)
       if accel_cap is not None:
         if self.stinger_stop_and_go.correcting_gap and not (should_stop or hold_stop):
           release_limit = self.LoC.last_output_accel + GAP_CORRECTION_BRAKE_RELEASE * DT_CTRL
