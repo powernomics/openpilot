@@ -57,11 +57,20 @@ static const LongitudinalLimits HYUNDAI_LONG_LIMITS = {
 #define HYUNDAI_SCC12_ADDR_CHECK(scc_bus)                                                                            \
   {.msg = {{0x421, (scc_bus), 8, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}}, \
 
-#define HYUNDAI_SCC11_ADDR_CHECK(scc_bus) \
-  {.msg = {{0x420, (scc_bus), 8, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true, .frequency = 50U}, { 0 }, { 0 }}}, \
+#define HYUNDAI_SCC11_ADDR_CHECK(scc_bus, optional_check) \
+  {.msg = {{0x420, (scc_bus), 8, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true, .frequency = 50U}, { 0 }, { 0 }}, .optional = (optional_check)}, \
+
+#define HYUNDAI_STINGER_LIMIT_ADDR_CHECK \
+  {.msg = {{0x18F, 0, 8, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true, .frequency = 10U}, { 0 }, { 0 }}, .optional = true}, \
 
 #define HYUNDAI_LDA_BUTTON_ADDR_CHECK \
   {.msg = {{0x391, 0, 8, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true, .frequency = 50U}, { 0 }, { 0 }}}, \
+
+#define HYUNDAI_STINGER_FACTORY_RX_CHECKS(scc_bus, long_control) \
+  HYUNDAI_COMMON_RX_CHECKS \
+  HYUNDAI_WHL_SPD_TCS_RX_CHECKS \
+  HYUNDAI_SCC11_ADDR_CHECK(scc_bus, long_control) \
+  HYUNDAI_STINGER_LIMIT_ADDR_CHECK
 
 #define HYUNDAI_FCEV_GAS_ADDR_CHECK \
   {.msg = {{0x91,  0, 8, 100U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}}, \
@@ -138,9 +147,18 @@ static uint32_t hyundai_compute_checksum(const CANPacket_t *msg) {
   return chksum;
 }
 
-// sunnypilot's Hyundai-specific safety flags carried in the unused bits of the dev2 safety param.
-#define HYUNDAI_PARAM_SP_LONGITUDINAL_MAIN_CRUISE_TOGGLEABLE (2U << 10U)
+#define HYUNDAI_PARAM_SP_STINGER_FACTORY_MODES (2U << 10U)
 #define HYUNDAI_PARAM_SP_HAS_LDA_BUTTON (4U << 10U)
+
+static bool hyundai_stinger_factory_modes(void) {
+  return safety.mads_state.system_enabled && GET_FLAG(safety_setup.current_safety_param, HYUNDAI_PARAM_SP_STINGER_FACTORY_MODES);
+}
+
+static bool hyundai_stinger_driving_mode_on(void) {
+  const bool cruise_on = safety.hyundai_factory_cruise_on && safety_get_ts_elapsed(safety_ts, safety.hyundai_factory_cruise_ts) <= 100000U;
+  const bool limit_on = safety.hyundai_factory_limit_on && safety_get_ts_elapsed(safety_ts, safety.hyundai_factory_limit_ts) <= 200000U;
+  return cruise_on || limit_on;
+}
 
 static void hyundai_rx_hook(const CANPacket_t *msg) {
   // SCC12 is on bus 2 for camera-based SCC cars, bus 0 on all others
@@ -150,8 +168,21 @@ static void hyundai_rx_hook(const CANPacket_t *msg) {
     hyundai_common_cruise_state_check(cruise_engaged);
   }
 
-  if (!safety_setup.hyundai_longitudinal && msg_matches(msg, 0x420U, safety_setup.hyundai_camera_scc ? 2U : 0U)) {
-    safety.acc_main_on = GET_BIT(msg, 0U);
+  const bool stinger_factory_modes = hyundai_stinger_factory_modes();
+  if (msg_matches(msg, 0x420U, safety_setup.hyundai_camera_scc ? 2U : 0U)) {
+    if (stinger_factory_modes) {
+      safety.hyundai_factory_cruise_on = GET_BIT(msg, 0U);  // SCC11.MainMode_ACC
+      safety.hyundai_factory_cruise_ts = safety_ts;
+    } else if (!safety_setup.hyundai_longitudinal) {
+      safety.acc_main_on = GET_BIT(msg, 0U);
+    }
+  }
+  if (stinger_factory_modes) {
+    if (msg_matches(msg, 0x18FU, 0U)) {
+      safety.hyundai_factory_limit_on = GET_BIT(msg, 54U);  // EMS_H12.CF_Ems_SldAct
+      safety.hyundai_factory_limit_ts = safety_ts;
+    }
+    safety.acc_main_on = hyundai_stinger_driving_mode_on();
   }
 
   if (msg_matches(msg, 0x391U, 0U)) {
@@ -169,13 +200,6 @@ static void hyundai_rx_hook(const CANPacket_t *msg) {
     uint8_t cruise_button = msg->data[0] & 0x7U;
     bool main_button = GET_BIT(msg, 3U);
     hyundai_common_cruise_buttons_check(cruise_button, main_button);
-    if (safety_setup.hyundai_longitudinal) {
-      if (main_button && !safety.hyundai_main_button_prev &&
-          GET_FLAG(safety_setup.current_safety_param, HYUNDAI_PARAM_SP_LONGITUDINAL_MAIN_CRUISE_TOGGLEABLE)) {
-        safety.acc_main_on = !safety.acc_main_on;
-      }
-      safety.hyundai_main_button_prev = main_button;
-    }
   }
 
   // gas press, different for EV, hybrid, and ICE models
@@ -202,27 +226,9 @@ static void hyundai_rx_hook(const CANPacket_t *msg) {
   if (msg_matches(msg, 0x394U, 0U)) {
     safety.brake_pressed = ((msg->data[5] >> 5U) & 0x3U) == 0x2U;
   }
-
-  if (safety.acc_main_on && !safety.hyundai_acc_main_prev) {
-    safety.hyundai_acc_main_mismatches = 0U;
-  }
-  safety.hyundai_acc_main_prev = safety.acc_main_on;
 }
 
 static bool hyundai_tx_hook(const CANPacket_t *msg) {
-  if (safety.mads_state.system_enabled && safety_setup.hyundai_longitudinal && msg->addr == 0x420U) {
-    const bool acc_main_on_tx = GET_BIT(msg, 0U);
-    if (safety.acc_main_on && !acc_main_on_tx) {
-      safety.hyundai_acc_main_mismatches += 1U;
-      if (safety.hyundai_acc_main_mismatches >= 3U) {
-        safety.acc_main_on = false;
-        mads_exit_controls(MADS_DISENGAGE_REASON_NON_PCM_ACC_MAIN_DESYNC);
-      }
-    } else {
-      safety.hyundai_acc_main_mismatches = 0U;
-    }
-  }
-
   const TorqueSteeringLimits HYUNDAI_STEERING_LIMITS = HYUNDAI_LIMITS(384, 3, 7);
   const TorqueSteeringLimits HYUNDAI_STEERING_LIMITS_ALT = HYUNDAI_LIMITS(270, 2, 3);
   const TorqueSteeringLimits HYUNDAI_STEERING_LIMITS_ALT_2 = HYUNDAI_LIMITS(170, 2, 3);
@@ -263,6 +269,9 @@ static bool hyundai_tx_hook(const CANPacket_t *msg) {
 
   // LKA STEER: safety check
   if (msg->addr == 0x340U) {
+    if (hyundai_stinger_factory_modes() && !hyundai_stinger_driving_mode_on()) {
+      mads_exit_controls(MADS_DISENGAGE_REASON_ACC_MAIN_OFF);
+    }
     int desired_torque = from_offset((GET_BYTES_LE(msg, 0, 4) >> 16) & 0x7ffU, 1024);
     bool steer_req = GET_BIT(msg, 27U);
 
@@ -370,7 +379,33 @@ static safety_config hyundai_init(uint16_t param) {
 
   if (safety.mads_state.system_enabled) {
     const bool has_lda_button = GET_FLAG(param, HYUNDAI_PARAM_SP_HAS_LDA_BUTTON);
-    if (safety_setup.hyundai_longitudinal) {
+    const bool stinger_factory_modes = GET_FLAG(param, HYUNDAI_PARAM_SP_STINGER_FACTORY_MODES);
+    if (stinger_factory_modes) {
+      static const RxCheck stinger_mads_long_rx_checks[] = {
+        HYUNDAI_STINGER_FACTORY_RX_CHECKS(2, true)
+        HYUNDAI_LDA_BUTTON_ADDR_CHECK
+      };
+      static const RxCheck stinger_mads_camera_rx_checks[] = {
+        HYUNDAI_STINGER_FACTORY_RX_CHECKS(2, false)
+        HYUNDAI_SCC12_ADDR_CHECK(2)
+        HYUNDAI_LDA_BUTTON_ADDR_CHECK
+      };
+      static const RxCheck stinger_mads_stock_rx_checks[] = {
+        HYUNDAI_STINGER_FACTORY_RX_CHECKS(0, false)
+        HYUNDAI_SCC12_ADDR_CHECK(0)
+        HYUNDAI_LDA_BUTTON_ADDR_CHECK
+      };
+      if (safety_setup.hyundai_longitudinal) {
+        SET_RX_CHECKS(stinger_mads_long_rx_checks, ret);
+      } else if (safety_setup.hyundai_camera_scc) {
+        SET_RX_CHECKS(stinger_mads_camera_rx_checks, ret);
+      } else {
+        SET_RX_CHECKS(stinger_mads_stock_rx_checks, ret);
+      }
+      if (!has_lda_button) {
+        ret.rx_checks_len -= 1;
+      }
+    } else if (safety_setup.hyundai_longitudinal) {
       if (has_lda_button) {
         static const RxCheck mads_long_lda_rx_checks[] = {
           HYUNDAI_COMMON_RX_CHECKS
@@ -384,13 +419,13 @@ static safety_config hyundai_init(uint16_t param) {
         HYUNDAI_COMMON_RX_CHECKS
         HYUNDAI_WHL_SPD_TCS_RX_CHECKS
         HYUNDAI_SCC12_ADDR_CHECK(2)
-        HYUNDAI_SCC11_ADDR_CHECK(2)
+        HYUNDAI_SCC11_ADDR_CHECK(2, false)
       };
       static const RxCheck mads_camera_lda_rx_checks[] = {
         HYUNDAI_COMMON_RX_CHECKS
         HYUNDAI_WHL_SPD_TCS_RX_CHECKS
         HYUNDAI_SCC12_ADDR_CHECK(2)
-        HYUNDAI_SCC11_ADDR_CHECK(2)
+        HYUNDAI_SCC11_ADDR_CHECK(2, false)
         HYUNDAI_LDA_BUTTON_ADDR_CHECK
       };
       if (has_lda_button) {
@@ -403,13 +438,13 @@ static safety_config hyundai_init(uint16_t param) {
         HYUNDAI_COMMON_RX_CHECKS
         HYUNDAI_WHL_SPD_TCS_RX_CHECKS
         HYUNDAI_SCC12_ADDR_CHECK(0)
-        HYUNDAI_SCC11_ADDR_CHECK(0)
+        HYUNDAI_SCC11_ADDR_CHECK(0, false)
       };
       static const RxCheck mads_stock_lda_rx_checks[] = {
         HYUNDAI_COMMON_RX_CHECKS
         HYUNDAI_WHL_SPD_TCS_RX_CHECKS
         HYUNDAI_SCC12_ADDR_CHECK(0)
-        HYUNDAI_SCC11_ADDR_CHECK(0)
+        HYUNDAI_SCC11_ADDR_CHECK(0, false)
         HYUNDAI_LDA_BUTTON_ADDR_CHECK
       };
       if (has_lda_button) {
