@@ -605,11 +605,7 @@ class SelfdriveD:
     return mads_CS.as_reader()
 
   def update_mads(self, CS):
-    if not self.CP.openpilotLongitudinalControl:
-      self.mads.update(CS)
-      return
-
-    # The Stinger's existing longitudinal controller keeps its own SCC readiness.
+    # MADS uses the Stinger's factory cruise or limiter mode. Keep SCC readiness for longitudinal control.
     prev = self.CS_prev
     self.CS_prev = self.mads_car_state(prev)
     try:
