@@ -8,6 +8,7 @@
 #include "opendbc/safety/longitudinal.h"
 #include "opendbc/safety/declarations.h"
 #include "opendbc/safety/can.h"
+#include "opendbc/safety/sunnypilot/mads.h"
 
 // all the safety modes
 #include "opendbc/safety/modes/defaults.h"
@@ -181,7 +182,9 @@ static bool rx_msg_safety_check(const CANPacket_t *msg,
   }
   bool valid = is_msg_valid(index);
   if (!valid) {
-    safety.stinger_mads_allowed = false;
+    if (safety.mads_state.system_enabled) {
+      mads_exit_controls(MADS_DISENGAGE_REASON_LAG);
+    }
     exit_controls();
   }
   return valid;
@@ -208,6 +211,10 @@ static bool rx_hook_copy(const CANPacket_t *msg) {
     }
   }
 
+  if (safety.mads_state.system_enabled) {
+    mads_state_update(safety.vehicle_moving, safety.acc_main_on, safety.controls_allowed,
+                      safety.brake_pressed || safety.regen_braking, safety.steering_disengage);
+  }
   return valid;
 }
 
@@ -284,7 +291,9 @@ static void tick_copy(void) {
     status->lagging = elapsed_time > 1000000U;
     if (status->lagging || !is_msg_valid(i)) {
       rx_checks_invalid = true;
-      safety.stinger_mads_allowed = false;
+      if (safety.mads_state.system_enabled) {
+        mads_exit_controls(MADS_DISENGAGE_REASON_LAG);
+      }
       exit_controls();
     }
   }
@@ -293,15 +302,7 @@ static void tick_copy(void) {
 }
 
 static void heartbeat_check_copy(void) {
-  if (safety.stinger_mads_allowed && !safety.stinger_mads_heartbeat) {
-    safety.stinger_mads_heartbeat_mismatches += 1U;
-    if (safety.stinger_mads_heartbeat_mismatches >= 3U) {
-      safety.stinger_mads_allowed = false;
-    }
-  } else {
-    safety.stinger_mads_heartbeat_mismatches = 0U;
-  }
-
+  mads_heartbeat_engaged_check();
   // exit controls allowed if unused by openpilot for a few seconds
   if (safety.controls_allowed && !safety.heartbeat_engaged) {
     safety.heartbeat_engaged_mismatches += 1U;
@@ -315,7 +316,6 @@ static void heartbeat_check_copy(void) {
 
 static void relay_malfunction_set(void) {
   safety.relay_malfunction = true;
-  safety.stinger_mads_allowed = false;
 }
 
 // exit controls on rising edge of a press, or on any press when while_held
@@ -331,9 +331,6 @@ static void generic_rx_checks(void) {
   // brake and regen also exit controls while held and moving
   disengage_on_press(safety.brake_pressed, &safety.brake_pressed_prev, safety.vehicle_moving);
   disengage_on_press(safety.regen_braking, &safety.regen_braking_prev, safety.vehicle_moving);
-  if (safety.steering_disengage) {
-    safety.stinger_mads_allowed = false;
-  }
   disengage_on_press(safety.steering_disengage, &safety.steering_disengage_prev, false);
 }
 
@@ -387,8 +384,11 @@ static int set_hooks_copy(uint16_t mode, uint16_t param) {
   safety = (SafetyState){
     .heartbeat_engaged = safety.heartbeat_engaged,
     .heartbeat_engaged_mismatches = safety.heartbeat_engaged_mismatches,
+    .mads_button = MADS_BUTTON_UNAVAILABLE,
   };
 
+  const int alternative_experience = (mode == SAFETY_HYUNDAI) ? (int)safety_setup.alternative_experience : 0;
+  mads_set_alternative_experience(&alternative_experience);
   safety_config cfg = {0};
 
   int set_status = -1;  // not set
@@ -457,9 +457,9 @@ void safety_heartbeat(bool engaged) {
   safety_b.state.heartbeat_engaged = engaged;
 }
 
-void safety_lateral_heartbeat(bool engaged) {
-  safety_a.state.stinger_mads_heartbeat = engaged;
-  safety_b.state.stinger_mads_heartbeat = engaged;
+void safety_mads_heartbeat(bool engaged) {
+  safety_a.state.heartbeat_engaged_mads = engaged;
+  safety_b.state.heartbeat_engaged_mads = engaged;
 }
 
 void safety_alternative_experience(int alt_exp) {

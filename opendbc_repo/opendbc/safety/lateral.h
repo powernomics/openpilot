@@ -71,7 +71,8 @@ static bool rt_torque_rate_limit_check(int val, int val_last, const int MAX_RT_D
 
 // Safety checks for torque-based steering commands
 static bool steer_torque_cmd_checks(int desired_torque, bool steer_req, const TorqueSteeringLimits limits) {
-  const bool steering_allowed = safety.controls_allowed || safety.stinger_mads_allowed;
+  const bool steering_allowed = safety.controls_allowed ||
+                                (safety.controls_allowed_lateral && !safety.safety_rx_checks_invalid);
   bool violation = false;
   uint32_t ts = safety_ts;
 
