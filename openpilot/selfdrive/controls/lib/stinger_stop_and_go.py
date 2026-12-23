@@ -2,6 +2,7 @@ import math
 
 from opendbc.car.interfaces import ACCEL_MAX
 from opendbc.car.structs import CarState
+from openpilot.cereal import log
 from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.car.scc_following import scc_following_time
@@ -34,6 +35,7 @@ RESTART_CONFIRM_NS = round(5 * DT_MDL * 1e9)
 SCC_DEPARTURE_CONFIRM_NS = round(3 * DT_MDL * 1e9)
 MODEL_STOP_CAPTURE_SPEED = 0.5  # m/s, before reporting standstill
 MODEL_CLEAR_CONFIRM_NS = 500_000_000
+SCC_FORWARD_GEARS = (CarState.GearShifter.drive, CarState.GearShifter.sport, CarState.GearShifter.manumatic)
 
 
 def scc_queue_blend(v_ego, lead) -> float:
@@ -44,9 +46,24 @@ def scc_queue_blend(v_ego, lead) -> float:
   return min(1.0, max(0.0, (QUEUE_BLEND_END_SPEED - speed) / (QUEUE_BLEND_END_SPEED - QUEUE_FULL_SPEED)))
 
 
-def stinger_radar_is_valid(sm) -> bool:
-  errors = sm['radarState'].radarErrors
-  return sm.all_checks(['radarState']) and not (errors.canError or errors.radarFault or errors.wrongConfig or errors.radarUnavailableTemporary)
+def stinger_radar_is_valid(sm, service='radarState') -> bool:
+  data = sm[service]
+  errors = data.radarErrors if service == 'radarState' else data.errors
+  return sm.all_checks([service]) and not (errors.canError or errors.radarFault or errors.wrongConfig or errors.radarUnavailableTemporary)
+
+
+def stinger_scc_control_lead(sm, v_ego, now_ns):
+  # The Stinger controller's radarTracks come from the isolated factory SCC.
+  # radarState is published on the model clock and can lag this sample.
+  tracks = sm['radarTracks'].points
+  lead_time_ns = sm.logMonoTime['radarTracks']
+  if (len(tracks) != 1 or not stinger_radar_is_valid(sm, 'radarTracks')
+      or lead_time_ns <= 0 or not 0 <= now_ns - lead_time_ns <= MAX_LEAD_AGE_NS):
+    return None, lead_time_ns
+  point = tracks[0]
+  lead = log.RadarState.LeadData.new_message(present=True, radar=True, radarTrackId=point.trackId, dRel=point.dRel,
+                                            vRel=point.vRel, vLead=v_ego + point.vRel)
+  return lead, lead_time_ns
 
 
 class StingerModelStop:
@@ -70,8 +87,9 @@ class StingerModelStop:
     if not self.holding:
       return False
 
-    # Loss or replacement of the lead cannot turn a model stop into an automatic departure.
-    if self.stopped_lead_id != queue_lead_id:
+    # A missing sample keeps the model stop in force. A different track cannot
+    # inherit the identity of the lead that was present when the stop began.
+    if queue_lead_id is not None and self.stopped_lead_id != queue_lead_id:
       self.stopped_lead_id = None
     same_lead_departing = scc_departing and self.stopped_lead_id is not None
     clear_accel = 0.0 if same_lead_departing else 0.1
@@ -111,6 +129,7 @@ class StingerStopAndGo:
     self.stopped_lead_sample = None
     self.stationary_since_ns = None
     self.departure_open_since_ns = None
+    self.last_opening_sample_ns = None
     self.stopped_lead_distance = 0.0
     self.stopped_lead_travel = 0.0
     self.released_lead_id = None
@@ -124,6 +143,7 @@ class StingerStopAndGo:
       self.stopped_lead_sample = None
       self.stationary_since_ns = None
       self.departure_open_since_ns = None
+      self.last_opening_sample_ns = None
       return False
 
     sample = (lead.radarTrackId, lead_time_ns, lead.dRel)
@@ -134,6 +154,8 @@ class StingerStopAndGo:
     expected_change = lead.vRel * dt_ns * 1e-9
     continuous = (previous is not None and previous[0] == sample[0] and 0 <= dt_ns <= MAX_LEAD_AGE_NS
                   and abs(distance_change - expected_change) <= SCC_RANGE_TOLERANCE)
+    if previous is not None and not continuous and not self.correcting_gap:
+      self.released_lead_id = None
     if previous is not None and abs(distance_change - expected_change) > 2 * SCC_RANGE_TOLERANCE:
       self.hold_lead_id = None
     if abs(lead.vRel) > SCC_REL_SPEED_TOLERANCE or v_ego > SCC_REL_SPEED_TOLERANCE:
@@ -144,14 +166,18 @@ class StingerStopAndGo:
       self.stopped_lead_distance = lead.dRel
       self.stopped_lead_travel = 0.0
       self.departure_open_since_ns = None
+      self.last_opening_sample_ns = None
     elif dt_ns > 0:
       self.stopped_lead_travel = max(0.0, self.stopped_lead_travel + expected_change)
 
-    if lead.vRel < MIN_SCC_OPENING_SPEED:
-      self.departure_open_since_ns = None
+    if lead.vRel >= MIN_SCC_OPENING_SPEED:
+      if self.last_opening_sample_ns is None or lead_time_ns - self.last_opening_sample_ns > MAX_LEAD_AGE_NS:
+        self.departure_open_since_ns = lead_time_ns
+      self.last_opening_sample_ns = lead_time_ns
+    elif (lead.vRel < -SCC_REL_SPEED_TOLERANCE or self.last_opening_sample_ns is None
+          or lead_time_ns - self.last_opening_sample_ns > MAX_LEAD_AGE_NS):
+      self.departure_open_since_ns = self.last_opening_sample_ns = None
       return False
-    if self.departure_open_since_ns is None:
-      self.departure_open_since_ns = lead_time_ns
 
     distance_moved = lead.dRel - self.stopped_lead_distance
     return (lead.dRel >= SCC_DEPARTURE_GAP and distance_moved + 1e-5 >= MIN_LEAD_DEPARTURE
@@ -177,8 +203,8 @@ class StingerStopAndGo:
     scc_lead = lead_valid and self.prefer_scc and lead.radar
     queue_blend = scc_queue_blend(v_ego, lead) if scc_lead else 0.0
     approaching_scc_stop = queue_blend > 0.0 and not CS.standstill
-    stopped_in_drive = CS.standstill and CS.gearShifter == CarState.GearShifter.drive
-    scc_lead_moved = self._lead_has_moved(lead if scc_lead and stopped_in_drive else None, lead_time_ns, v_ego)
+    stopped_in_forward_gear = CS.standstill and CS.gearShifter in SCC_FORWARD_GEARS
+    scc_lead_moved = self._lead_has_moved(lead if scc_lead and stopped_in_forward_gear else None, lead_time_ns, v_ego)
     close_scc_lead = scc_lead and lead.dRel <= QUEUE_LEAD_DISTANCE
     if self.correcting_gap and (not scc_lead or lead.radarTrackId != self.released_lead_id
                                 or lead.vRel + v_ego < -MIN_OPENING_SPEED
@@ -212,7 +238,7 @@ class StingerStopAndGo:
       self.hold_requires_radar |= scc_lead
     if not lead_valid and recent_queue_lead and self.last_queue_lead_was_scc and self.last_queue_lead_was_close:
       self.hold = self.hold_requires_radar = True
-    can_correct_gap = (close_scc_lead and queue_blend > 0.0 and stopped_in_drive
+    can_correct_gap = (close_scc_lead and queue_blend > 0.0 and CS.standstill and CS.gearShifter == CarState.GearShifter.drive
                        and lead.dRel >= GAP_CORRECTION_START and lead.radarTrackId == self.hold_lead_id
                        and self.stationary_since_ns is not None and plan_permits_restart)
     if self.hold:
@@ -241,7 +267,12 @@ class StingerStopAndGo:
 
     nearly_stopped = should_stop(v_ego, 0.0)
     tracked_lead_id = lead.radarTrackId if scc_lead and lead.radarTrackId >= 0 and (close_scc_lead or self.model_stop.holding) else None
-    scc_departing = scc_lead_moved and not self.hold
+    # The model also needs time to clear its stop. Retain a confirmed SCC
+    # release while new samples from the same lead still show it opening.
+    confirmed_opening = (creep_released and not self.correcting_gap and lead.dRel >= SCC_DEPARTURE_GAP
+                         and self.last_opening_sample_ns is not None
+                         and 0 <= lead_time_ns - self.last_opening_sample_ns <= MAX_LEAD_AGE_NS)
+    scc_departing = not self.hold and (scc_lead_moved or confirmed_opening)
     model_holding = self.model_stop.update(v_ego, now_ns, model_action, model_time_ns, tracked_lead_id,
                                           scc_departing, self.correcting_gap,
                                           resume_requested and not self.hold, plan_permits_restart)
