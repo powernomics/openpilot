@@ -8,7 +8,7 @@ See the LICENSE.md file in the root directory for more details.
 from openpilot.cereal import log, custom
 
 from opendbc.car import structs
-from opendbc.car.hyundai.values import HyundaiFlags
+from opendbc.car.hyundai.values import CAR, HyundaiFlags
 from openpilot.common.params import Params
 from openpilot.sunnypilot.mads.helpers import MadsSteeringModeOnBrake, read_steering_mode_param, MADS_NO_ACC_MAIN_BUTTON
 from openpilot.sunnypilot.mads.state import StateMachine, GEARS_ALLOW_PAUSED_SILENT
@@ -198,6 +198,18 @@ class ModularAssistiveDrivingSystem:
     if self.should_silent_lkas_enable(CS):
       if self.state_machine.state == State.paused:
         self.events_sp.add(EventNameSP.silentLkasEnable)
+
+    if self.CP.carFingerprint == CAR.KIA_STINGER:
+      if not CS.cruiseState.available:
+        # Factory OFF fully disengages even when Park or a pedal has paused steering.
+        self.events_sp.remove(EventNameSP.silentLkasDisable)
+        self.events_sp.remove(EventNameSP.silentLkasEnable)
+        self.events_sp.remove(EventNameSP.lkasEnable)
+        self.events.remove(EventName.pcmEnable)
+        if self.enabled and not self.events_sp.has(EventNameSP.lkasDisable):
+          self.events_sp.add(EventNameSP.lkasDisable)
+      elif self.selfdrive.enabled and self.enabled and CS.gearShifter == GearShifter.park:
+        self.transition_paused_state()
 
     if self.lateral_mismatch_counter >= 200:
       self.events_sp.add(EventNameSP.controlsMismatchLateral)
