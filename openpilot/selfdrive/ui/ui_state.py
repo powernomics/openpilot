@@ -66,6 +66,7 @@ class UIState:
         "onroadEvents",
         "extrinsicsCalibration",
         "radarState",
+        "radarTracks",
         "deviceState",
         "peripheralState",
         "pandaStates",

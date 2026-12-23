@@ -5,6 +5,7 @@ from time import monotonic
 from opendbc.car.hyundai.values import CAR as HYUNDAI
 from openpilot.common.constants import CV
 from openpilot.selfdrive.car.scc_following import uses_scc_following
+from openpilot.selfdrive.controls.lib.stinger_stop_and_go import MAX_LEAD_AGE_NS
 from openpilot.selfdrive.ui import UI_BORDER_SIZE
 from openpilot.selfdrive.ui.onroad.driver_state import BTN_SIZE
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
@@ -88,7 +89,7 @@ class HudRenderer(Widget):
     self.hold_active = False
     self.steering_active = False
     self.cpu_temperature: float | None = None
-    self.lead: tuple[float, bool] | None = None
+    self.lead: tuple[float | None, bool] | None = None
     self.turn_signals = (False, False)
     self.turn_started = 0.0
 
@@ -127,11 +128,18 @@ class HudRenderer(Widget):
 
     self.brake_active = car_valid and (car_state.brakePressed or car_state.deprecated.brakeLights)
     self.hold_active = car_valid and car_state.brakeHoldActive
-    if (car_valid and not car_state.carNotReady and not car_state.accFaulted
-        and ui_state.received_since_started("radarState") and sm.all_checks(["radarState"])):
-      lead = sm["radarState"].leadOne
-      if lead.present and 0.0 < lead.dRel < float("inf") and (not lead.radar or uses_scc_following(ui_state.CP)):
-        self.lead = (lead.dRel, lead.radar)
+    if car_valid and not car_state.carNotReady and not car_state.accFaulted:
+      use_scc = uses_scc_following(ui_state.CP)
+      scc_only = use_scc and not ui_state.CP.openpilotLongitudinalControl and not car_state.cruiseState.nonAdaptive
+      stopped_with_scc = use_scc and (car_state.standstill or (scc_only and car_state.cruiseState.standstill))
+      if stopped_with_scc:
+        distance = self._stopped_scc_distance()
+        if distance is not None or scc_only:
+          self.lead = (distance, True)
+      if self.lead is None and ui_state.received_since_started("radarState") and sm.all_checks(["radarState"]):
+        lead = sm["radarState"].leadOne
+        if lead.present and 0.0 < lead.dRel < float("inf") and (not lead.radar or (use_scc and not stopped_with_scc)):
+          self.lead = (lead.dRel, lead.radar)
 
     self.set_speed = car_state.vCruiseCluster
     self.is_cruise_set = 0 < self.set_speed < SET_SPEED_NA
@@ -145,6 +153,26 @@ class HudRenderer(Widget):
     v_ego = v_ego_cluster if self.v_ego_cluster_seen else car_state.vEgo
     speed_conversion = CV.MS_TO_KPH if ui_state.is_metric else CV.MS_TO_MPH
     self.speed = max(0.0, v_ego * speed_conversion) if isfinite(v_ego) else 0.0
+
+  def _stopped_scc_distance(self) -> float | None:
+    sm = ui_state.sm
+    # The latest measured sample can still be good if the UI missed earlier updates.
+    if not ui_state.received_since_started("radarTracks") or not sm.valid["radarTracks"]:
+      return None
+
+    radar = sm["radarTracks"]
+    errors = radar.errors
+    if len(radar.points) != 1 or (errors.canError or errors.radarFault or errors.wrongConfig or errors.radarUnavailableTemporary):
+      return None
+
+    sample_time = sm.logMonoTime["radarTracks"]
+    now_ns = max(sm.logMonoTime["carState"], sm.logMonoTime["modelV2"], sample_time)
+    if (sample_time <= 0 or now_ns - sample_time > MAX_LEAD_AGE_NS
+        or monotonic() - sm.recv_time["radarTracks"] > MAX_LEAD_AGE_NS * 1e-9):
+      return None
+
+    distance = radar.points[0].dRel
+    return distance if 0.0 < distance < float("inf") else None
 
   def _render(self, rect: rl.Rectangle) -> None:
     """Render HUD elements to the screen."""
@@ -225,7 +253,6 @@ class HudRenderer(Widget):
 
     unit = tr("km/h") if ui_state.is_metric else tr("mph")
     unit_scale = 0.7 if ui_state.is_metric else 1.0
-    unit_height = round(REDLINE_UNIT_FONT_SIZE * unit_scale)
     if unit in ("km/h", "mph"):
       if self._redline_units is None:
         self._redline_units = gui_app.texture("images/redline_speed_units.png")
@@ -237,8 +264,7 @@ class HudRenderer(Widget):
       destination = rl.Rectangle(center - width / 2, unit_y, width, unit_height)
       rl.draw_texture_pro(self._redline_units, source, destination, origin, 0.0, COLORS.WHITE)
     else:
-      self._draw_centered_label(unit, center, unit_y, unit_height, COLORS.WHITE)
-    self._draw_stinger_lead(center, unit_y + unit_height + 18)
+      self._draw_centered_label(unit, center, unit_y, round(REDLINE_UNIT_FONT_SIZE * unit_scale), COLORS.WHITE)
 
   def _draw_turn_signals(self, center: float, y: float) -> None:
     if (monotonic() - self.turn_started) % TURN_SIGNAL_PERIOD >= TURN_SIGNAL_PERIOD / 2:
@@ -251,37 +277,41 @@ class HudRenderer(Widget):
         points = [(x + side * scale * dx, y + side * scale * dy) for dx, dy in TURN_SIGNAL_ARROW]
         rl.draw_triangle_fan(points, len(points), color)
 
-  def _draw_stinger_lead(self, center: float, y: float) -> None:
+  def _draw_stinger_lead(self, logo: rl.Rectangle) -> None:
     if self.lead is None:
       return
 
     distance, radar = self.lead
     source = "SCC" if radar else "VISION"
     accent = COLORS.REDLINE_SCC if radar else COLORS.REDLINE_VISION
-    value = f"{distance:.1f}" if radar else f"{distance:.0f}"
-    approx = "" if radar else tr("Approx.")
-    source_size, value_size, detail_size = 36, 68, 33
-    height, gap = 106, 12
-    source_width = measure_text_cached(self._font_bold, source, source_size).x + 40
-    value_width = measure_text_cached(self._font_bold, value, value_size).x
-    approx_width = measure_text_cached(self._font_semi_bold, approx, detail_size).x + gap if approx else 0
-    unit_width = measure_text_cached(self._font_semi_bold, "m", detail_size).x
-    width = source_width + approx_width + value_width + unit_width + 58
-    x = center - width / 2
+    value = CRUISE_DISABLED_CHAR if distance is None else f"{distance:.{1 if radar else 0}f}"
+    height, gap, tag_padding = 106, 12, 18
+    panel = rl.Rectangle(logo.x, logo.y - height - 12, logo.width, height)
+    rl.draw_rectangle_rounded(panel, 1.0, 16, COLORS.REDLINE_LEAD_PANEL)
+    rl.draw_rectangle_rounded_lines_ex(panel, 1.0, 16, 2, rl.Color(accent.r, accent.g, accent.b, 132))
 
-    pill = rl.Rectangle(x, y, width, height)
-    rl.draw_rectangle_rounded(pill, 1.0, 16, COLORS.REDLINE_LEAD_PANEL)
-    rl.draw_rectangle_rounded_lines_ex(pill, 1.0, 16, 2, rl.Color(accent.r, accent.g, accent.b, 90))
-    tag = rl.Rectangle(x + 12, y + 14, source_width, 78)
-    rl.draw_rectangle_rounded(tag, 1.0, 16, rl.Color(accent.r, accent.g, accent.b, 43))
-    rl.draw_text_ex(self._font_bold, source, rl.Vector2(tag.x + 20, y + 35), source_size, 0, accent)
+    fields = [
+      (source, self._font_bold, 76, accent),
+      ("" if radar else tr("Approx."), self._font_semi_bold, 38, COLORS.WHITE_TRANSLUCENT),
+      (value, self._font_bold, 76, COLORS.WHITE),
+      ("" if distance is None else "m", self._font_semi_bold, 38, COLORS.WHITE_TRANSLUCENT),
+    ]
+    fields = [field for field in fields if field[0]]
+    spacing = 2 * tag_padding + gap * (len(fields) - 1)
+    natural_width = sum(measure_text_cached(font, text, size).x for text, font, size, _ in fields)
+    scale = min(1.0, max(1.0, panel.width - spacing - 24) / natural_width)
+    sizes = [max(1, int(size * scale)) for _, _, size, _ in fields]
+    bounds = [measure_text_cached(font, text, size) for (text, font, _, _), size in zip(fields, sizes, strict=True)]
+    content_width = sum(bound.x for bound in bounds) + spacing
+    x = panel.x + (panel.width - content_width) / 2
+    tag = rl.Rectangle(x, panel.y + 9, bounds[0].x + 2 * tag_padding, panel.height - 18)
+    rl.draw_rectangle_rounded(tag, 1.0, 16, rl.Color(accent.r, accent.g, accent.b, 54))
 
-    text_x = tag.x + tag.width + 18
-    if approx:
-      rl.draw_text_ex(self._font_semi_bold, approx, rl.Vector2(text_x, y + 43), detail_size, 0, COLORS.WHITE_TRANSLUCENT)
-      text_x += approx_width
-    rl.draw_text_ex(self._font_bold, value, rl.Vector2(text_x, y + 16), value_size, 0, COLORS.WHITE)
-    rl.draw_text_ex(self._font_semi_bold, "m", rl.Vector2(text_x + value_width + gap, y + 43), detail_size, 0, COLORS.WHITE_TRANSLUCENT)
+    x += tag_padding
+    for index, ((text, font, _, color), size, bound) in enumerate(zip(fields, sizes, bounds, strict=True)):
+      position = rl.Vector2(x, panel.y + (panel.height - bound.y) / 2)
+      rl.draw_text_ex(font, text, position, size, 0, color)
+      x += bound.x + gap + (tag_padding if index == 0 else 0)
 
   def _draw_stinger_status(self, rect: rl.Rectangle) -> None:
     radius = BTN_SIZE // 2
@@ -321,6 +351,7 @@ class HudRenderer(Widget):
     source = rl.Rectangle(0, 0, logo.width, logo.height)
     destination = rl.Rectangle(logo_x, logo_y, logo_width, logo_height)
     rl.draw_texture_pro(logo, source, destination, rl.Vector2(0, 0), 0, COLORS.MONOPILOT_LOGO_TINT)
+    self._draw_stinger_lead(destination)
 
   def _draw_steering_icon(self, center: rl.Vector2, radius: float) -> None:
     wheel_radius = radius - 24
