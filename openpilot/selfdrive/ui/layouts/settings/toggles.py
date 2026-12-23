@@ -54,6 +54,12 @@ class TogglesLayout(Widget):
       initial_state=self._scc_settings.use_scc, callback=self._set_scc_source,
       icon="road.png", enabled=ui_state.is_offroad,
     )
+    self._mads_toggle = toggle_item(
+      lambda: tr("Stinger MADS"),
+      lambda: tr("On the 2018–20 Stinger, Cruise Main enables steering assist before setting a cruise speed. Applies next drive."),
+      initial_state=self._params.get_bool("StingerMads"), callback=self._set_mads,
+      icon="chffr_wheel.png", enabled=ui_state.is_offroad,
+    )
     self._scc_vehicle = ListItem(
       title=lambda: tr("Vehicle Settings"), icon="settings.png",
       description=lambda: tr("Select the profile that matches the vehicle and SCC wiring. Applies next drive."),
@@ -166,6 +172,7 @@ class TogglesLayout(Widget):
         self._toggles["InitialCruiseSpeedKph"] = self._initial_cruise_speed
         self._toggles["SccSource"] = self._scc_source
         self._toggles["SccVehicle"] = self._scc_vehicle
+        self._toggles["StingerMads"] = self._mads_toggle
         self._toggles["RainbowPath"] = self._rainbow_path_toggle
 
     self._scroller = Scroller(list(self._toggles.values()), line_separator=True, spacing=0)
@@ -188,6 +195,8 @@ class TogglesLayout(Widget):
     ui_state.update_params()
     self._scc_settings = read_scc_settings(self._params)
     self._scc_source.action_item.set_state(self._scc_settings.use_scc)
+    self._mads_toggle.action_item.set_state(self._params.get_bool("StingerMads"))
+    self._mads_toggle.action_item.set_enabled(ui_state.is_offroad)
     self._rainbow_path_toggle.action_item.set_state(ui_state.rainbow_path_enabled)
     self._initial_cruise_speed.action_item.refresh()
     self._scc_vehicle.action_item.set_value(lambda: tr(SCC_VEHICLE_LABELS[self._scc_settings.vehicle]))
@@ -218,6 +227,10 @@ class TogglesLayout(Widget):
 
   def _set_longitudinal_personality(self, button_index: int):
     self._params.put("LongitudinalPersonality", button_index, block=True)
+
+  def _set_mads(self, enabled: bool) -> None:
+    if ui_state.is_offroad:
+      self._params.put_bool("StingerMads", enabled, block=True)
 
   def _scc_source_description(self) -> str:
     if self._scc_settings.use_scc and ui_state.CP is not None and not uses_scc_following(ui_state.CP):
