@@ -7,6 +7,7 @@ import openpilot.cereal.messaging as messaging
 
 from openpilot.cereal import log
 from opendbc.car.structs import car
+from opendbc.car.hyundai.values import STINGER_MADS_ALT_EXP
 from openpilot.cereal.visionipc import VisionStreamType
 from msgq.visionipc import VisionIpcClient
 
@@ -44,6 +45,15 @@ AlertLevel = log.DriverMonitoringState.AlertLevel
 MonitoringPolicy = log.DriverMonitoringState.MonitoringPolicy
 
 IGNORED_SAFETY_MODES = (SafetyModel.silent, SafetyModel.noOutput)
+
+# These events gate ACC engagement and control. MADS has its own MAIN and
+# remains available when the brake disengages longitudinal control.
+STINGER_MADS_ACC_EVENTS = frozenset((
+  EventName.belowEngageSpeed, EventName.buttonCancel, EventName.buttonEnable, EventName.cruiseDisabled,
+  EventName.manualRestart, EventName.pcmDisable, EventName.pcmEnable, EventName.pedalPressed,
+  EventName.preEnableStandstill, EventName.resumeBlocked, EventName.speedTooLow, EventName.wrongCarMode,
+  EventName.wrongCruiseMode,
+))
 
 
 class SelfdriveD:
@@ -132,6 +142,10 @@ class SelfdriveD:
     self.dm_lockout_set = False
     self.dm_uncertain_alerted = False
     self.state_machine = StateMachine()
+    self.stinger_mads = bool(self.CP.alternativeExperience & STINGER_MADS_ALT_EXP)
+    self.mads_enabled = self.mads_active = self.mads_permission_prev = False
+    self.mads_events = Events()
+    self.mads_state_machine = StateMachine()
     self.rk = Ratekeeper(100, print_delay_threshold=None)
 
     # Determine startup event
@@ -521,6 +535,30 @@ class SelfdriveD:
 
     return CS
 
+  def update_mads(self, CS):
+    if not self.stinger_mads:
+      return
+
+    self.mads_events.clear()
+    for event in self.events.names:
+      if event not in STINGER_MADS_ACC_EVENTS:
+        self.mads_events.add(event)
+
+    panda_permission = self.sm.all_checks(['pandaStates']) and any(
+      ps.safetyModel == SafetyModel.hyundai and ps.alternativeExperience & STINGER_MADS_ALT_EXP and
+      ps.controlsAllowedLateral and not ps.safetyRxChecksInvalid and not ps.heartbeatLost for ps in self.sm['pandaStates'])
+    permission = self.initialized and not self.CP.passive and CS.canValid and panda_permission
+    if permission and not self.mads_permission_prev:
+      self.mads_events.add(EventName.stingerMadsEnable)
+    elif not permission and self.mads_enabled:
+      self.mads_events.add(EventName.stingerMadsDisable)
+    self.mads_permission_prev = permission
+
+    if CS.gearShifter != car.CarState.GearShifter.drive:
+      self.mads_events.add(EventName.wrongGear)
+
+    self.mads_enabled, self.mads_active = self.mads_state_machine.update(self.mads_events)
+
   def update_alerts(self, CS):
     clear_event_types = set()
     if ET.WARNING not in self.state_machine.current_alert_types:
@@ -531,6 +569,12 @@ class SelfdriveD:
     pers = LONGITUDINAL_PERSONALITY_MAP[self.personality]
     alerts = self.events.create_alerts(self.state_machine.current_alert_types, [self.CP, CS, self.sm, self.is_metric,
                                                                                 self.state_machine.soft_disable_timer, pers])
+    if self.stinger_mads and not self.enabled:
+      mads_alert_types = [et for et in self.mads_state_machine.current_alert_types if et != ET.PERMANENT]
+      if ET.WARNING in mads_alert_types:
+        clear_event_types.discard(ET.WARNING)
+      alerts += self.mads_events.create_alerts(mads_alert_types, [self.CP, CS, self.sm, self.is_metric,
+                                                                 self.mads_state_machine.soft_disable_timer, pers])
     self.AM.add_many(self.sm.frame, alerts)
     self.AM.process_alerts(self.sm.frame, clear_event_types)
 
@@ -541,6 +585,8 @@ class SelfdriveD:
     ss = ss_msg.selfdriveState
     ss.enabled = self.enabled
     ss.active = self.active
+    ss.madsEnabled = self.mads_enabled
+    ss.madsActive = self.mads_active
     ss.state = self.state_machine.state
     ss.engageable = not self.events.contains(ET.NO_ENTRY)
     ss.personality = self.personality
@@ -571,6 +617,7 @@ class SelfdriveD:
     self.update_events(CS)
     if not self.CP.passive and self.initialized:
       self.enabled, self.active = self.state_machine.update(self.events)
+    self.update_mads(CS)
     self.update_alerts(CS)
 
     self.publish_selfdriveState(CS)
