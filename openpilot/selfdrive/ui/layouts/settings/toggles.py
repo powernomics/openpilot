@@ -5,7 +5,7 @@ from openpilot.common.params import Params, UnknownKeyName
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.widgets import DialogResult, Widget
 from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
-from openpilot.system.ui.widgets.list_view import ButtonAction, ListItem, multiple_button_item, toggle_item
+from openpilot.system.ui.widgets.list_view import ButtonAction, ListItem, button_item, multiple_button_item, toggle_item
 from openpilot.system.ui.widgets.option_dialog import MultiOptionDialog
 from openpilot.system.ui.widgets.scroller_tici import Scroller
 from openpilot.system.ui.lib.multilang import tr, tr_noop
@@ -15,6 +15,7 @@ from openpilot.selfdrive.car.scc_following import (STINGER_CAN2_PROFILE, STINGER
                                                 read_scc_settings, uses_scc_following, write_scc_settings)
 
 PERSONALITY_TO_INT = log.LongitudinalPersonality.schema.enumerants
+MADS_TOGGLES = ("Mads", "MadsMainCruiseAllowed")
 SCC_VEHICLE_LABELS = {
   "auto": tr_noop("Auto detect"),
   STINGER_STOCK_PROFILE: tr_noop("Kia Stinger 2018–20 (factory wiring)"),
@@ -82,7 +83,7 @@ class TogglesLayout(Widget):
         False,
       ),
       "Mads": (
-        lambda: tr("MADS"),
+        lambda: tr("Enable MADS"),
         tr_noop("Enable Modular Assistive Driving System steering assist for the Stinger."),
         "chffr_wheel.png",
         True,
@@ -180,7 +181,15 @@ class TogglesLayout(Widget):
         self._toggles["SccVehicle"] = self._scc_vehicle
         self._toggles["RainbowPath"] = self._rainbow_path_toggle
 
-    self._scroller = Scroller(list(self._toggles.values()), line_separator=True, spacing=0)
+    mads_menu = ListItem(title=lambda: tr("MADS Settings"), icon="chffr_wheel.png",
+                         action_item=ButtonAction(lambda: tr("OPEN")), callback=lambda: self._show_mads_settings(True))
+    mads_back = button_item(lambda: tr("MADS Settings"), lambda: tr("Back"),
+                            callback=lambda: self._show_mads_settings(False))
+    main_items = [toggle for key, toggle in self._toggles.items() if key not in MADS_TOGGLES]
+    main_items.insert(1, mads_menu)
+    self._scroller = Scroller(main_items, line_separator=True, spacing=0)
+    self._mads_scroller = Scroller([mads_back, *(self._toggles[key] for key in MADS_TOGGLES)], line_separator=True, spacing=0)
+    self._mads_settings_open = False
 
     ui_state.add_engaged_transition_callback(self._update_toggles)
 
@@ -193,8 +202,16 @@ class TogglesLayout(Widget):
 
   def show_event(self):
     super().show_event()
-    self._scroller.show_event()
+    self._show_mads_settings(False)
+
+  def _show_mads_settings(self, show: bool):
+    self._mads_settings_open = show
+    (self._mads_scroller if show else self._scroller).show_event()
     self._update_toggles()
+
+  @staticmethod
+  def _can_restart_for_mads() -> bool:
+    return not (ui_state.engaged or (ui_state.started and ui_state.sm["selfdriveStateSP"].mads.active))
 
   def _update_toggles(self):
     ui_state.update_params()
@@ -215,12 +232,16 @@ class TogglesLayout(Widget):
     # these toggles need restart, block while engaged
     for toggle_def in self._toggle_defs:
       if self._toggle_defs[toggle_def][3] and toggle_def not in self._locked_toggles:
-        self._toggles[toggle_def].action_item.set_enabled(not ui_state.engaged)
+        enabled = self._can_restart_for_mads if toggle_def == "Mads" else not ui_state.engaged
+        self._toggles[toggle_def].action_item.set_enabled(enabled)
 
   def _render(self, rect):
-    self._scroller.render(rect)
+    (self._mads_scroller if self._mads_settings_open else self._scroller).render(rect)
 
   def _toggle_callback(self, state: bool, param: str):
+    if param == "Mads" and not self._can_restart_for_mads():
+      self._toggles[param].action_item.set_state(self._params.get_bool(param))
+      return
     self._params.put_bool(param, state, block=True)
     if param == "IsMetric":
       self._update_toggles()
