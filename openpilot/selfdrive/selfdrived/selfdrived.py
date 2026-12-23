@@ -19,7 +19,7 @@ from openpilot.common.gps import get_gps_location_service
 
 from openpilot.selfdrive.car.car_events import CarEvents
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
-from openpilot.selfdrive.selfdrived.events import Events, ET
+from openpilot.selfdrive.selfdrived.events import EVENTS, ET, Events
 from openpilot.selfdrive.selfdrived.helpers import ExcessiveActuationCheck
 from openpilot.selfdrive.selfdrived.state import StateMachine
 from openpilot.selfdrive.selfdrived.alertmanager import AlertManager, set_offroad_alert
@@ -548,14 +548,21 @@ class SelfdriveD:
       ps.safetyModel == SafetyModel.hyundai and ps.alternativeExperience & STINGER_MADS_ALT_EXP and
       ps.controlsAllowedLateral and not ps.safetyRxChecksInvalid and not ps.heartbeatLost for ps in self.sm['pandaStates'])
     permission = self.initialized and not self.CP.passive and CS.canValid and panda_permission
-    if permission and not self.mads_permission_prev:
-      self.mads_events.add(EventName.stingerMadsEnable)
-    elif not permission and self.mads_enabled:
-      self.mads_events.add(EventName.stingerMadsDisable)
-    self.mads_permission_prev = permission
 
     if CS.gearShifter != car.CarState.GearShifter.drive:
       self.mads_events.add(EventName.wrongGear)
+
+    if permission and not self.mads_permission_prev:
+      no_entry_events = {e for e in self.mads_events.names if ET.NO_ENTRY in EVENTS.get(e, {})}
+      # Do not consume the MAIN request while the Stinger's car interface is still
+      # becoming ready. Panda must keep granting steering permission throughout.
+      if no_entry_events != {EventName.carNotReady}:
+        self.mads_events.add(EventName.stingerMadsEnable)
+        self.mads_permission_prev = True
+    elif not permission:
+      self.mads_permission_prev = False
+      if self.mads_enabled:
+        self.mads_events.add(EventName.stingerMadsDisable)
 
     self.mads_enabled, self.mads_active = self.mads_state_machine.update(self.mads_events)
 
