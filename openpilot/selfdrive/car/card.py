@@ -20,7 +20,7 @@ from opendbc.car.carlog import carlog
 from opendbc.car.fw_versions import ObdCallback
 from opendbc.car.car_helpers import get_car, interfaces
 from opendbc.car.hyundai.radar_interface import get_fresh_scc11_parser
-from opendbc.car.hyundai.values import CAR as HYUNDAI, HyundaiFlags
+from opendbc.car.hyundai.values import CAR as HYUNDAI, HyundaiFlags, STINGER_MADS_ALT_EXP
 from opendbc.car.interfaces import CarInterfaceBase, RadarInterfaceBase
 from openpilot.selfdrive.pandad import can_capnp_to_list, can_list_to_can_capnp
 from openpilot.selfdrive.car.cruise import VCruiseHelper
@@ -125,6 +125,9 @@ class Car:
       safety_config = structs.CarParams.SafetyConfig()
       safety_config.safetyModel = structs.CarParams.SafetyModel.noOutput
       self.CP.safetyConfigs = [safety_config]
+    elif (self.CP.carFingerprint == HYUNDAI.KIA_STINGER and self.params.get_bool("StingerMads") and
+          self.CP.safetyConfigs[0].safetyModel == structs.CarParams.SafetyModel.hyundai):
+      self.CP.alternativeExperience |= STINGER_MADS_ALT_EXP
 
     verify_stinger_bus = (not self.CP.passive and self.CP.carFingerprint == HYUNDAI.KIA_STINGER
                           and bool(self.CP.flags & HyundaiFlags.CAMERA_SCC))
@@ -317,6 +320,9 @@ class Car:
           return
         # Keep the factory receiver alive without requesting acceleration or braking.
         idle_control = car.CarControl.new_message()
+        if check.ready:
+          idle_control.latActive = CC.latActive
+          idle_control.actuators.torque = CC.actuators.torque
         idle_control.hudControl.leadDistanceBars = scc_following_bars(CS.cruiseState.leadDistanceBars)
         CC = idle_control.as_reader()
 

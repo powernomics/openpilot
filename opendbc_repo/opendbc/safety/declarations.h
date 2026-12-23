@@ -249,6 +249,7 @@ uint32_t microsecond_timer_get(void);
 
 void safety_tick(void);
 void safety_heartbeat(bool engaged);
+void safety_lateral_heartbeat(bool engaged);
 void safety_heartbeat_check(void);
 void safety_alternative_experience(int alt_exp);
 
@@ -291,6 +292,12 @@ typedef struct {
   struct sample_t vehicle_speed;
   struct sample_t vehicle_speed_2;
   bool vehicle_moving;
+  // Stinger MADS uses an independent lateral permission and heartbeat.
+  bool stinger_mads_main_button_prev;
+  bool stinger_mads_allowed;
+  bool stinger_mads_heartbeat;
+  uint8_t stinger_mads_heartbeat_mismatches;
+
   bool acc_main_on; // referred to as "ACC off" in ISO 15622:2018
   uint8_t cruise_button_prev;
   bool safety_rx_checks_invalid;
