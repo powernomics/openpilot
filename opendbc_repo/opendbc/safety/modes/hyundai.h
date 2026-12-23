@@ -57,6 +57,8 @@ static const LongitudinalLimits HYUNDAI_LONG_LIMITS = {
 #define HYUNDAI_SCC12_ADDR_CHECK(scc_bus)                                                                            \
   {.msg = {{0x421, (scc_bus), 8, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}}, \
 
+#define ALT_EXP_ENABLE_STINGER_MADS 1024U
+
 #define HYUNDAI_FCEV_GAS_ADDR_CHECK \
   {.msg = {{0x91,  0, 8, 100U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}}, \
 
@@ -132,6 +134,10 @@ static uint32_t hyundai_compute_checksum(const CANPacket_t *msg) {
   return chksum;
 }
 
+static bool hyundai_stinger_mads_enabled(void) {
+  return (safety_setup.alternative_experience & ALT_EXP_ENABLE_STINGER_MADS) != 0U;
+}
+
 static void hyundai_rx_hook(const CANPacket_t *msg) {
   // SCC12 is on bus 2 for camera-based SCC cars, bus 0 on all others
   if (!safety_setup.hyundai_longitudinal && msg_matches(msg, 0x421U, safety_setup.hyundai_camera_scc ? 2U : 0U)) {
@@ -151,6 +157,16 @@ static void hyundai_rx_hook(const CANPacket_t *msg) {
     uint8_t cruise_button = msg->data[0] & 0x7U;
     bool main_button = GET_BIT(msg, 3U);
     hyundai_common_cruise_buttons_check(cruise_button, main_button);
+
+    // Follow sunnypilot's Hyundai MAIN toggle on the driver button, regardless of SCC wiring.
+    if (hyundai_stinger_mads_enabled()) {
+      if (main_button && !safety.stinger_mads_main_button_prev) {
+        safety.stinger_mads_allowed = !safety.stinger_mads_allowed &&
+                                      !safety.relay_malfunction && !safety.safety_rx_checks_invalid;
+        safety.stinger_mads_heartbeat_mismatches = 0U;
+      }
+      safety.stinger_mads_main_button_prev = main_button;
+    }
   }
 
   // gas press, different for EV, hybrid, and ICE models
