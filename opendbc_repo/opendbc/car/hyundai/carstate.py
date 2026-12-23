@@ -1,4 +1,5 @@
 from collections import deque
+from types import SimpleNamespace
 import copy
 import math
 
@@ -9,6 +10,8 @@ from opendbc.car.hyundai.hyundaicanfd import CanBus
 from opendbc.car.hyundai.radar_interface import get_fresh_scc11_parser
 from opendbc.car.hyundai.values import HyundaiFlags, CAR, DBC, Buttons, CarControllerParams
 from opendbc.car.interfaces import CarStateBase
+from opendbc.sunnypilot.car.hyundai.mads import MadsCarState
+from opendbc.sunnypilot.car.hyundai.values import HyundaiFlagsSP
 
 ButtonType = structs.CarState.ButtonEvent.Type
 
@@ -28,6 +31,8 @@ class CarState(CarStateBase):
   def __init__(self, CP):
     super().__init__(CP)
     can_define = CANDefine(DBC[CP.carFingerprint][Bus.pt])
+    self.mads_car_state = MadsCarState(SimpleNamespace(flags=HyundaiFlagsSP.LONGITUDINAL_MAIN_CRUISE_TOGGLEABLE)) \
+      if CP.carFingerprint == CAR.KIA_STINGER and CP.openpilotLongitudinalControl else None
 
     self.cruise_buttons: deque = deque([Buttons.NONE] * PREV_BUTTON_SAMPLES, maxlen=PREV_BUTTON_SAMPLES)
     self.main_buttons: deque = deque([Buttons.NONE] * PREV_BUTTON_SAMPLES, maxlen=PREV_BUTTON_SAMPLES)
@@ -233,6 +238,12 @@ class CarState(CarStateBase):
     ret.buttonEvents = [*create_button_events(self.cruise_buttons[-1], prev_cruise_buttons, BUTTONS_DICT),
                         *create_button_events(self.main_buttons[-1], prev_main_buttons, {1: ButtonType.mainCruise}),
                         *create_button_events(self.lda_button, prev_lda_button, {1: ButtonType.lkas})]
+
+    if self.mads_car_state is not None:
+      # Feed the sunnypilot MAIN logic independently of the factory SCC input used by longitudinal control.
+      mads_cruise = structs.CarState.CruiseState.new_message(available=cp.vl["TCS13"]["ACCEnable"] == 0)
+      ret.cruiseState.madsAvailable = self.mads_car_state.get_main_cruise(
+        SimpleNamespace(cruiseState=mads_cruise, buttonEvents=ret.buttonEvents))
 
     ret.blockPcmEnable = not self.recent_button_interaction()
 
