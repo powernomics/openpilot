@@ -106,8 +106,9 @@ class AugmentedRoadView(CameraView):
   def _draw_border(self, rect: rl.Rectangle):
     rl.draw_rectangle_lines_ex(rect, UI_BORDER_SIZE, rl.BLACK)
     border_roundness = 0.12
-    ss = ui_state.sm["selfdriveState"]
-    border_color = MADS_BORDER_COLOR if ss.madsEnabled and not ss.enabled else BORDER_COLORS[ui_state.status]
+    border_color = BORDER_COLORS.get(ui_state.status, BORDER_COLORS[UIStatus.DISENGAGED])
+    if ui_state.sm["selfdriveStateSP"].mads.enabled and not ui_state.sm["selfdriveState"].enabled:
+      border_color = MADS_BORDER_COLOR
     border_rect = rl.Rectangle(rect.x + UI_BORDER_SIZE, rect.y + UI_BORDER_SIZE,
                                rect.width - 2 * UI_BORDER_SIZE, rect.height - 2 * UI_BORDER_SIZE)
     rl.draw_rectangle_rounded_lines_ex(border_rect, border_roundness, 10, UI_BORDER_SIZE, border_color)
