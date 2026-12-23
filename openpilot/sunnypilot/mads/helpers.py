@@ -10,7 +10,8 @@ from __future__ import annotations
 from openpilot.common.params import Params
 from opendbc.car import structs
 from opendbc.safety import ALTERNATIVE_EXPERIENCE
-from opendbc.sunnypilot.car.hyundai.values import HyundaiFlagsSP, HyundaiSafetyFlagsSP
+from opendbc.car.hyundai.values import CAR
+from opendbc.sunnypilot.car.hyundai.values import HyundaiSafetyFlagsSP
 from opendbc.sunnypilot.car.tesla.values import TeslaFlagsSP
 
 
@@ -53,13 +54,8 @@ def set_alternative_experience(CP: structs.CarParams, CP_SP: structs.CarParamsSP
 
 
 def set_car_specific_params(CP: structs.CarParams, CP_SP: structs.CarParamsSP, params: Params):
-  if CP.brand == "hyundai":
-    # TODO-SP: This should be separated from MADS module for future implementations
-    #          Use "HyundaiLongitudinalMainCruiseToggleable" param
-    hyundai_cruise_main_toggleable = True
-    if hyundai_cruise_main_toggleable:
-      CP_SP.flags |= HyundaiFlagsSP.LONGITUDINAL_MAIN_CRUISE_TOGGLEABLE.value
-      CP_SP.safetyParam |= HyundaiSafetyFlagsSP.LONG_MAIN_CRUISE_TOGGLEABLE
+  if CP.carFingerprint == CAR.KIA_STINGER:
+    CP_SP.safetyParam |= HyundaiSafetyFlagsSP.STINGER_FACTORY_MODES
 
   # MADS Partial Support
   # MADS is currently partially supported for these platforms due to lack of consistent states to engage controls

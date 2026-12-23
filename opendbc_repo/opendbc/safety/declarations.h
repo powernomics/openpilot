@@ -210,6 +210,7 @@ typedef struct {
 // constant: the state of the current safety config's checks is in rx_status, indexed alike
 typedef struct {
   const CanMsgCheck msg[MAX_ADDR_CHECK_MSGS];  // check either messages (e.g. honda steer)
+  const bool optional;  // receipt is validated, but the mode handles freshness for this input
 } RxCheck;
 
 typedef struct {
@@ -333,9 +334,10 @@ typedef struct {
   bool controls_allowed_lateral;
   bool heartbeat_engaged_mads;
   uint32_t heartbeat_engaged_mads_mismatches;
-  bool hyundai_main_button_prev;
-  bool hyundai_acc_main_prev;
-  uint32_t hyundai_acc_main_mismatches;
+  bool hyundai_factory_cruise_on;
+  bool hyundai_factory_limit_on;
+  uint32_t hyundai_factory_cruise_ts;
+  uint32_t hyundai_factory_limit_ts;
 
   uint8_t hyundai_last_button_interaction;  // button messages since the user pressed an enable button
 

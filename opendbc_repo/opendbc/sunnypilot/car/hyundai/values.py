@@ -11,7 +11,7 @@ from enum import IntFlag
 class HyundaiSafetyFlagsSP:
   DEFAULT = 0
   ESCC = 1
-  LONG_MAIN_CRUISE_TOGGLEABLE = 2
+  STINGER_FACTORY_MODES = 2
   HAS_LDA_BUTTON = 4
   NON_SCC = 8
 

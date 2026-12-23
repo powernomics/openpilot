@@ -1,6 +1,6 @@
 import numpy as np
 import raylib_nb as rl
-from openpilot.cereal import log
+from openpilot.cereal import custom, log
 from openpilot.cereal.visionipc import VisionStreamType
 from openpilot.selfdrive.ui import UI_BORDER_SIZE
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
@@ -14,6 +14,7 @@ from openpilot.common.transformations.camera import DEVICE_CAMERAS, DeviceCamera
 from openpilot.common.transformations.orientation import rot_from_euler
 
 OpState = log.SelfdriveState.OpenpilotState
+MADSState = custom.ModularAssistiveDrivingSystem.ModularAssistiveDrivingSystemState
 CALIBRATED = log.ExtrinsicsCalibration.Status.calibrated
 NARROW_ROAD_CAM = VisionStreamType.VISION_STREAM_NARROW_ROAD
 WIDE_CAM = VisionStreamType.VISION_STREAM_WIDE_ROAD
@@ -107,7 +108,10 @@ class AugmentedRoadView(CameraView):
     rl.draw_rectangle_lines_ex(rect, UI_BORDER_SIZE, rl.BLACK)
     border_roundness = 0.12
     border_color = BORDER_COLORS.get(ui_state.status, BORDER_COLORS[UIStatus.DISENGAGED])
-    if ui_state.sm["selfdriveStateSP"].mads.enabled and not ui_state.sm["selfdriveState"].enabled:
+    mads = ui_state.sm["selfdriveStateSP"].mads
+    if mads.state in (MADSState.paused, MADSState.overriding):
+      border_color = BORDER_COLORS[UIStatus.OVERRIDE]
+    elif mads.enabled and not ui_state.sm["selfdriveState"].enabled:
       border_color = MADS_BORDER_COLOR
     border_rect = rl.Rectangle(rect.x + UI_BORDER_SIZE, rect.y + UI_BORDER_SIZE,
                                rect.width - 2 * UI_BORDER_SIZE, rect.height - 2 * UI_BORDER_SIZE)
