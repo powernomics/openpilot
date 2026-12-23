@@ -128,8 +128,6 @@ struct OnroadEvent @0xc4fa6047f024e718 {
     aeb @92;
     userBookmark @95;
     userBookmarkNotPaired @104;
-    stingerMadsEnable @107;
-    stingerMadsDisable @108;
     excessiveActuation @96;
     bigModelLoading @100;
     bigModelFailed @102;
@@ -819,8 +817,6 @@ struct SelfdriveState {
   enabled @1 :Bool;
   active @2 :Bool;
   engageable @9 :Bool;  # can OP be engaged?
-  madsEnabled @14 :Bool;
-  madsActive @15 :Bool;
 
   # UI alerts
   alertText1 @3 :Text;
@@ -2658,11 +2654,11 @@ struct Event {
     # DO change the name of the field and struct
     # DON'T change the ID (e.g. @107)
     # DON'T change which struct it points to
-    customReserved0 @107 :Custom.CustomReserved0;
+    selfdriveStateSP @107 :Custom.SelfdriveStateSP;
     customReserved1 @108 :Custom.CustomReserved1;
     customReserved2 @109 :Custom.CustomReserved2;
-    customReserved3 @110 :Custom.CustomReserved3;
-    customReserved4 @111 :Custom.CustomReserved4;
+    onroadEventsSP @110 :Custom.OnroadEventSP;
+    carParamsSP @111 :Custom.CarParamsSP;
     customReserved5 @112 :Custom.CustomReserved5;
     customReserved6 @113 :Custom.CustomReserved6;
     customReserved7 @114 :Custom.CustomReserved7;
