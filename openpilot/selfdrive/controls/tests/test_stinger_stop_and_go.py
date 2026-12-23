@@ -9,7 +9,7 @@ from openpilot.cereal import log
 from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_CTRL, DT_MDL
 from openpilot.selfdrive.controls.lib.longcontrol import LongControl
-from openpilot.selfdrive.controls.lib.stinger_stop_and_go import (GAP_CORRECTION_SPEED, MAX_CREEP_ACCEL, MIN_GAP,
+from openpilot.selfdrive.controls.lib.stinger_stop_and_go import (CRAWL_STOP_DECEL, GAP_CORRECTION_SPEED, MAX_CREEP_ACCEL, MIN_GAP,
                                                                  StingerStopAndGo, scc_queue_blend, stinger_scc_control_lead)
 
 
@@ -335,6 +335,21 @@ class TestStingerStopAndGo(unittest.TestCase):
     self.assertEqual(self.step(make_lead(2.9, -0.6), age_ns=500_000_000), (0.0, False))
     self.CS.brakePressed = True
     self.assertEqual(self.step(make_lead(2.9, -0.6)), (None, False))
+
+  def test_crawl_settles_before_the_close_range_brake(self):
+    self.CS.vEgo, self.CS.standstill = 0.1, False
+    cap, stop = self.step(make_lead(2.1, -0.1))
+    self.assertEqual((cap, stop), (-CRAWL_STOP_DECEL, True))
+    control = LongControl(self.CP)
+    self.assertAlmostEqual(control.update(True, self.CS, cap, stop, (-3.5, 2.0), accel_cap=cap), -CRAWL_STOP_DECEL)
+    self.CS.vEgo, self.CS.standstill = 0.0, True
+    for _ in range(6):
+      self.assertEqual(self.step(make_lead(2.1)), (0.0, True))
+
+  def test_crawl_settling_waits_while_the_lead_is_still_moving_forward(self):
+    self.CS.vEgo, self.CS.standstill = 0.1, False
+    _, stop = self.step(make_lead(2.1, 0.1, lead_speed=0.2))
+    self.assertFalse(stop)
 
   def test_creeping_within_the_target_gap_requests_braking_immediately(self):
     self.CS.vEgo = 0.2
