@@ -21,6 +21,7 @@ from openpilot.selfdrive.controls.lib.latcontrol_angle import LatControlAngle, S
 from openpilot.selfdrive.controls.lib.latcontrol_curvature import LatControlCurvature
 from openpilot.selfdrive.controls.lib.latcontrol_torque import LatControlTorque
 from openpilot.selfdrive.controls.lib.longcontrol import LongControl
+from openpilot.selfdrive.controls.lib.stinger_lane_centering import StingerLaneCentering
 from openpilot.selfdrive.controls.lib.stinger_stop_and_go import (GAP_CORRECTION_BRAKE_RELEASE, MAX_LEAD_AGE_NS,
                                                                  StingerStopAndGo, stinger_scc_control_lead)
 from openpilot.selfdrive.modeld.modeld import LAT_SMOOTH_SECONDS
@@ -81,6 +82,7 @@ class Controls:
     self.steer_limited_by_safety = False
     self.curvature = 0.0
     self.desired_curvature = 0.0
+    self.stinger_lane_centering = StingerLaneCentering() if self.CP.carFingerprint == HYUNDAI.KIA_STINGER else None
 
     self.pose_calibrator = PoseCalibrator()
     self.calibrated_pose: Pose | None = None
@@ -189,10 +191,17 @@ class Controls:
       new_desired_curvature = self.sm['lateralManeuverPlan'].desiredCurvature if CC.latActive else self.curvature
     else:
       new_desired_curvature = model_v2.action.desiredCurvature if CC.latActive else self.curvature
-      if (self.CP.carFingerprint == HYUNDAI.KIA_STINGER and CC.latActive and CS.canValid
-          and model_v2.meta.laneChangeState == LaneChangeState.off and self.sm.all_checks(['modelV2'])
+    if self.stinger_lane_centering is not None:
+      if (CC.latActive and CS.canValid and not self.sm.valid['lateralManeuverPlan']
+          and model_v2.meta.laneChangeState == LaneChangeState.off and not model_v2.meta.hardBrakePredicted
+          and self.sm.all_checks(['modelV2', 'carState'])
           and not (CS.steeringPressed or CS.leftBlinker or CS.rightBlinker or self.steer_limited_by_safety)):
+        model_time_ns = self.sm.logMonoTime['modelV2']
+        now_ns = max(model_time_ns, self.sm.logMonoTime['carState'], self.sm.logMonoTime['selfdriveState'])
+        new_desired_curvature = self.stinger_lane_centering.update(model_v2, CS.vEgo, new_desired_curvature, model_time_ns, now_ns)
         new_desired_curvature = smooth_stinger_lane_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature)
+      else:
+        self.stinger_lane_centering.reset()
     self.desired_curvature, curvature_limited = clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll)
     lat_delay = self.sm["lateralDelay"].lateralDelay + LAT_SMOOTH_SECONDS
 
