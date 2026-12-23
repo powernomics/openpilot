@@ -128,6 +128,8 @@ struct OnroadEvent @0xc4fa6047f024e718 {
     aeb @92;
     userBookmark @95;
     userBookmarkNotPaired @104;
+    stingerMadsEnable @107;
+    stingerMadsDisable @108;
     excessiveActuation @96;
     bigModelLoading @100;
     bigModelFailed @102;
@@ -570,7 +572,7 @@ struct PandaState @0xa7649e2575e4591e {
 
   # these fields are not used by openpilot, but they're
   # reserved for forks building alternate experiences.
-  controlsAllowedRESERVED1 @38 :Bool;
+  controlsAllowedLateral @38 :Bool;
   controlsAllowedRESERVED2 @39 :Bool;
 
   nmiReset @40 :Bool;
@@ -817,6 +819,8 @@ struct SelfdriveState {
   enabled @1 :Bool;
   active @2 :Bool;
   engageable @9 :Bool;  # can OP be engaged?
+  madsEnabled @14 :Bool;
+  madsActive @15 :Bool;
 
   # UI alerts
   alertText1 @3 :Text;
