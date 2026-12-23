@@ -289,7 +289,8 @@ static void tick_copy(void) {
     // lagging after 1s, at least 10 missed messages since RX checks are >= 10Hz (see TestSafetyConfigs)
     // 2s of lag is worst case, since the function is called at 1Hz
     status->lagging = elapsed_time > 1000000U;
-    if (status->lagging || !is_msg_valid(i)) {
+    const bool optional = safety_setup.current_safety_config.rx_checks[i].optional;
+    if ((!optional && status->lagging) || ((!optional || status->msg_seen) && !is_msg_valid(i))) {
       rx_checks_invalid = true;
       if (safety.mads_state.system_enabled) {
         mads_exit_controls(MADS_DISENGAGE_REASON_LAG);
