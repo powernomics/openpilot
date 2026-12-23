@@ -22,6 +22,8 @@ MAX_APPROACH_SPEED = 0.5  # m/s of extra closing speed
 GAP_CORRECTION_SPEED = 0.35  # m/s, when reapproaching a stopped lead
 GAP_CORRECTION_TAPER = 2.2  # s of remaining travel to start tapering creep speed
 GAP_CORRECTION_BRAKE_RELEASE = 0.8  # m/s³, while easing out of a hold
+CRAWL_STOP_SPEED = 0.12  # m/s, just above the wheel-speed standstill threshold
+CRAWL_STOP_DECEL = 0.30  # m/s², initial request for a gentle stop
 COMFORT_BRAKE_START = 0.30  # m/s² of required braking before starting a gentle approach correction
 COMFORT_BRAKE_FULL = 0.45  # m/s² of required braking at which the correction stops blending in
 MIN_OPENING_SPEED = 0.2  # m/s of measured separation
@@ -231,7 +233,10 @@ class StingerStopAndGo:
     # A missing or changing lead cannot clear a confirmed close stop.
     hold_gap = STOP_GAP if approaching_scc_stop or creep_released else RESTART_GAP
     waiting_for_scc = close_scc_lead and CS.standstill and not (scc_lead_moved or creep_released)
-    if lead_valid and (lead.dRel <= hold_gap or waiting_for_scc):
+    settling_at_stop = (scc_lead and CS.gearShifter in SCC_FORWARD_GEARS and STOP_GAP < lead.dRel < GAP_CORRECTION_START
+                        and 0.0 < v_ego <= CRAWL_STOP_SPEED
+                        and max(abs(lead.vLead), abs(v_ego + lead.vRel)) <= SCC_REL_SPEED_TOLERANCE)
+    if lead_valid and (lead.dRel <= hold_gap or waiting_for_scc or settling_at_stop):
       if not self.hold and scc_lead:
         self.hold_lead_id = lead.radarTrackId
       self.hold = True
@@ -303,6 +308,11 @@ class StingerStopAndGo:
     required_brake = speed_after_delay ** 2 / (2.0 * remaining)
     if required_brake >= self.brake_limit / 2.0:
       return -min(required_brake, self.brake_limit), stop
+    if settling_at_stop:
+      # Settle just outside the target before the close-range brake is needed.
+      self.correcting_gap = False
+      self.released_lead_id = None
+      return -min(self.brake_limit, max(CRAWL_STOP_DECEL, required_brake)), True
     if self.hold or stop:
       return 0.0, stop
 
