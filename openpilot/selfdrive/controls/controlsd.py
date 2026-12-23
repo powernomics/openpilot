@@ -21,7 +21,7 @@ from openpilot.selfdrive.controls.lib.latcontrol_curvature import LatControlCurv
 from openpilot.selfdrive.controls.lib.latcontrol_torque import LatControlTorque
 from openpilot.selfdrive.controls.lib.longcontrol import LongControl
 from openpilot.selfdrive.controls.lib.stinger_stop_and_go import (GAP_CORRECTION_BRAKE_RELEASE, MAX_LEAD_AGE_NS,
-                                                                 StingerStopAndGo, stinger_radar_is_valid)
+                                                                 StingerStopAndGo, stinger_scc_control_lead)
 from openpilot.selfdrive.modeld.modeld import LAT_SMOOTH_SECONDS
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 
@@ -133,15 +133,9 @@ class Controls:
     accel_cap = None
     if self.stinger_stop_and_go is not None:
       radar_state = self.sm['radarState']
-      lead = radar_state.leadOne if stinger_radar_is_valid(self.sm) else None
-      lead_time_ns = radar_state.mdMonoTime
-      if lead is not None and lead.radar:
-        tracks = self.sm['radarTracks'].points
-        if not self.sm.all_checks(['radarTracks']) or len(tracks) != 1 or tracks[0].trackId != lead.radarTrackId:
-          lead = None
-        lead_time_ns = min(lead_time_ns, self.sm.logMonoTime['radarTracks'])
       model_time_ns = self.sm.logMonoTime['modelV2']
-      now_ns = max(self.sm.logMonoTime['carState'], model_time_ns)
+      now_ns = max(self.sm.logMonoTime['carState'], model_time_ns, self.sm.logMonoTime['radarTracks'])
+      lead, lead_time_ns = stinger_scc_control_lead(self.sm, CS.vEgo, now_ns)
       model_action = model_v2.action if self.sm.all_checks(['modelV2']) else None
       resume_requested = self.sm.updated['carState'] and any(
         button.pressed and button.type in (ButtonType.accelCruise, ButtonType.resumeCruise) for button in CS.buttonEvents)
