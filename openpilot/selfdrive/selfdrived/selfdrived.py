@@ -5,8 +5,9 @@ import threading
 
 import openpilot.cereal.messaging as messaging
 
-from openpilot.cereal import log
+from openpilot.cereal import custom, log
 from opendbc.car.structs import car
+from opendbc.safety import ALTERNATIVE_EXPERIENCE
 from openpilot.cereal.visionipc import VisionStreamType
 from msgq.visionipc import VisionIpcClient
 
@@ -22,6 +23,9 @@ from openpilot.selfdrive.selfdrived.events import Events, ET
 from openpilot.selfdrive.selfdrived.helpers import ExcessiveActuationCheck
 from openpilot.selfdrive.selfdrived.state import StateMachine
 from openpilot.selfdrive.selfdrived.alertmanager import AlertManager, set_offroad_alert
+from openpilot.sunnypilot.mads.events import EventsSP
+from openpilot.sunnypilot.mads.helpers import set_car_specific_params
+from openpilot.sunnypilot.mads.mads import ModularAssistiveDrivingSystem
 
 from openpilot.common.version import get_build_metadata
 from openpilot.common.hardware import HARDWARE
@@ -72,7 +76,7 @@ class SelfdriveD:
     self.big_model_ready_t = 0.
 
     # Setup sockets
-    self.pm = messaging.PubMaster(['selfdriveState', 'onroadEvents'])
+    self.pm = messaging.PubMaster(['selfdriveState', 'onroadEvents', 'selfdriveStateSP', 'onroadEventsSP'])
 
     self.gps_location_service = get_gps_location_service(self.params)
     self.gps_packets = [self.gps_location_service]
@@ -132,6 +136,14 @@ class SelfdriveD:
     self.dm_lockout_set = False
     self.dm_uncertain_alerted = False
     self.state_machine = StateMachine()
+    self.events_sp = EventsSP()
+    self.events_sp_prev = []
+    self.mads = None
+    if self.CP.alternativeExperience & ALTERNATIVE_EXPERIENCE.ENABLE_MADS:
+      self.CS_prev = self.CS_prev.as_reader()
+      self.CP_SP = custom.CarParamsSP.new_message()
+      set_car_specific_params(self.CP, self.CP_SP, self.params)
+      self.mads = ModularAssistiveDrivingSystem(self)
     self.rk = Ratekeeper(100, print_delay_threshold=None)
 
     # Determine startup event
@@ -155,6 +167,7 @@ class SelfdriveD:
     """Compute onroadEvents from carState"""
 
     self.events.clear()
+    self.events_sp.clear()
 
     if self.sm['controlsState'].lateralControlState.which() == 'debugState':
       self.events.add(EventName.joystickDebug)
@@ -529,9 +542,10 @@ class SelfdriveD:
       clear_event_types.add(ET.NO_ENTRY)
 
     pers = LONGITUDINAL_PERSONALITY_MAP[self.personality]
-    alerts = self.events.create_alerts(self.state_machine.current_alert_types, [self.CP, CS, self.sm, self.is_metric,
-                                                                                self.state_machine.soft_disable_timer, pers])
-    self.AM.add_many(self.sm.frame, alerts)
+    callback_args = [self.CP, CS, self.sm, self.is_metric, self.state_machine.soft_disable_timer, pers]
+    alerts = self.events.create_alerts(self.state_machine.current_alert_types, callback_args)
+    alerts_sp = self.events_sp.create_alerts(self.state_machine.current_alert_types, callback_args)
+    self.AM.add_many(self.sm.frame, alerts + alerts_sp)
     self.AM.process_alerts(self.sm.frame, clear_event_types)
 
   def publish_selfdriveState(self, CS):
@@ -566,11 +580,46 @@ class SelfdriveD:
       self.pm.send('onroadEvents', ce_send)
     self.events_prev = self.events.names.copy()
 
+    ss_sp_msg = messaging.new_message('selfdriveStateSP')
+    ss_sp_msg.valid = True
+    if self.mads is not None:
+      mads = ss_sp_msg.selfdriveStateSP.mads
+      mads.state = self.mads.state_machine.state
+      mads.enabled = self.mads.enabled
+      mads.active = self.mads.active
+      mads.available = self.mads.enabled_toggle
+    self.pm.send('selfdriveStateSP', ss_sp_msg)
+
+    if self.mads is not None and ((self.sm.frame % int(1. / DT_CTRL) == 0) or
+                                  (self.events_sp.names != self.events_sp_prev)):
+      ce_send_sp = messaging.new_message('onroadEventsSP')
+      ce_send_sp.valid = True
+      ce_send_sp.onroadEventsSP.events = self.events_sp.to_msg()
+      self.pm.send('onroadEventsSP', ce_send_sp)
+    self.events_sp_prev = self.events_sp.names.copy()
+
+  @staticmethod
+  def mads_car_state(CS):
+    mads_CS = CS.as_builder()
+    mads_CS.cruiseState.available = CS.cruiseState.madsAvailable
+    return mads_CS.as_reader()
+
+  def update_mads(self, CS):
+    # MADS uses the Stinger's factory cruise or limiter mode. Keep SCC readiness for longitudinal control.
+    prev = self.CS_prev
+    self.CS_prev = self.mads_car_state(prev)
+    try:
+      self.mads.update(self.mads_car_state(CS))
+    finally:
+      self.CS_prev = prev
+
   def step(self):
     CS = self.data_sample()
     self.update_events(CS)
     if not self.CP.passive and self.initialized:
       self.enabled, self.active = self.state_machine.update(self.events)
+    if self.mads is not None:
+      self.update_mads(CS)
     self.update_alerts(CS)
 
     self.publish_selfdriveState(CS)
@@ -588,6 +637,8 @@ class SelfdriveD:
       personality = self.params.get("LongitudinalPersonality", return_default=True)
       if personality != self._personality_param:
         self.personality = self._personality_param = personality
+      if self.mads is not None:
+        self.mads.read_params()
       time.sleep(0.1)
 
   def run(self):

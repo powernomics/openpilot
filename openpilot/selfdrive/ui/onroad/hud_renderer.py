@@ -273,9 +273,8 @@ class HudRenderer(Widget):
       if not signaling:
         continue
       x = center + side * TURN_SIGNAL_X_OFFSET
-      for scale, color in ((1.12, COLORS.REDLINE_PANEL), (1.0, COLORS.TURN_SIGNAL_GREEN)):
-        points = [(x + side * scale * dx, y + side * scale * dy) for dx, dy in TURN_SIGNAL_ARROW]
-        rl.draw_triangle_fan(points, len(points), color)
+      points = [(x + side * dx, y + side * dy) for dx, dy in TURN_SIGNAL_ARROW]
+      rl.draw_triangle_fan(points, len(points), COLORS.TURN_SIGNAL_GREEN)
 
   def _draw_stinger_lead(self, logo: rl.Rectangle) -> None:
     if self.lead is None:
@@ -336,8 +335,7 @@ class HudRenderer(Widget):
     self._draw_centered_label("AUTO", hold_center.x, y - 52, 40, hold_color)
     self._draw_centered_label("HOLD", hold_center.x, y - 2, 40, hold_color)
 
-    if self.steering_active:
-      self._draw_steering_icon(steering_center, radius)
+    self._draw_steering_icon(steering_center, radius)
 
     if self._monopilot_logo is None:
       self._monopilot_logo = gui_app.texture("images/monopilot_logo.png")
@@ -355,12 +353,13 @@ class HudRenderer(Widget):
 
   def _draw_steering_icon(self, center: rl.Vector2, radius: float) -> None:
     wheel_radius = radius - 24
-    color = COLORS.ENGAGED
+    color = COLORS.ENGAGED if self.steering_active else COLORS.REDLINE_STATUS_DIM
+    background = COLORS.REDLINE_PANEL if self.steering_active else COLORS.REDLINE_STATUS_DIM_BACKGROUND
 
     def wheel_point(x: float, y: float) -> rl.Vector2:
       return rl.Vector2(center.x + wheel_radius * x, center.y + wheel_radius * y)
 
-    rl.draw_circle_v(center, radius, COLORS.REDLINE_PANEL)
+    rl.draw_circle_v(center, radius, background)
     rl.draw_ring(center, wheel_radius * 0.85, wheel_radius, 0, 360, 64, color)
     for direction in (-1, 1):
       rl.draw_line_ex(wheel_point(direction * 0.88, -0.28), wheel_point(direction * 0.30, -0.03), wheel_radius * 0.12, color)
@@ -391,12 +390,13 @@ class HudRenderer(Widget):
         max_color = COLORS.OVERRIDE
 
     max_text = tr("MAX")
-    max_text_width = measure_text_cached(self._font_semi_bold, max_text, FONT_SIZES.max_speed).x
+    max_font_size = 54
+    max_text_width = measure_text_cached(self._font_semi_bold, max_text, max_font_size).x
     rl.draw_text_ex(
       self._font_semi_bold,
       max_text,
-      rl.Vector2(x + (set_speed_width - max_text_width) / 2, y + 27),
-      FONT_SIZES.max_speed,
+      rl.Vector2(x + (set_speed_width - max_text_width) / 2, y + 13),
+      max_font_size,
       0,
       max_color,
     )

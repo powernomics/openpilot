@@ -97,6 +97,9 @@ msgstr "정말 제거하시겠습니까?"
 msgid "Back"
 msgstr "뒤로"
 
+msgid "Enable Modular Assistive Driving System steering assist for the Stinger."
+msgstr "스팅어의 MADS 조향 보조를 켭니다."
+
 #: openpilot/selfdrive/ui/widgets/prime.py
 msgid "Become a comma prime member at connect.comma.ai"
 msgstr "connect.comma.ai에서 comma prime 회원이 되세요"

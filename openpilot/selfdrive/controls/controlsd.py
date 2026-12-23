@@ -11,15 +11,17 @@ from openpilot.common.realtime import config_realtime_process, DT_CTRL, Priority
 from openpilot.common.swaglog import cloudlog
 
 from opendbc.car.car_helpers import interfaces
+from opendbc.car.hyundai.values import CAR as HYUNDAI
 from opendbc.car.vehicle_model import VehicleModel
 from openpilot.selfdrive.car.scc_following import scc_following_bars, stinger_long_control_ready, uses_scc_following
-from openpilot.selfdrive.controls.lib.drive_helpers import clip_curvature
+from openpilot.selfdrive.controls.lib.drive_helpers import clip_curvature, smooth_value
 from openpilot.selfdrive.controls.lib.latcontrol import LatControl
 from openpilot.selfdrive.controls.lib.latcontrol_pid import LatControlPID
 from openpilot.selfdrive.controls.lib.latcontrol_angle import LatControlAngle, STEER_ANGLE_SATURATION_THRESHOLD
 from openpilot.selfdrive.controls.lib.latcontrol_curvature import LatControlCurvature
 from openpilot.selfdrive.controls.lib.latcontrol_torque import LatControlTorque
 from openpilot.selfdrive.controls.lib.longcontrol import LongControl
+from openpilot.selfdrive.controls.lib.stinger_lane_centering import StingerLaneCentering
 from openpilot.selfdrive.controls.lib.stinger_stop_and_go import (GAP_CORRECTION_BRAKE_RELEASE, MAX_LEAD_AGE_NS,
                                                                  StingerStopAndGo, stinger_scc_control_lead)
 from openpilot.selfdrive.modeld.modeld import LAT_SMOOTH_SECONDS
@@ -33,6 +35,29 @@ ButtonType = car.CarState.ButtonEvent.Type
 ACTUATOR_FIELDS = tuple(car.CarControl.Actuators.schema.fields.keys())
 STINGER_OPEN_ROAD_ACCEL = 1.0  # m/s²
 STINGER_OPEN_ROAD_ACCEL_RATE = 0.6  # m/s³
+STINGER_LANE_SMOOTH_REFERENCE_SPEED = 45 * CV.KPH_TO_MS
+STINGER_LANE_SMOOTH_FULL_SPEED = 115 * CV.KPH_TO_MS
+STINGER_LANE_SMOOTH_MIN_SECONDS = 0.004
+STINGER_LANE_SMOOTH_MAX_SECONDS = 0.08
+
+
+def smooth_stinger_lane_curvature(v_ego: float, previous: float, target: float) -> float:
+  if v_ego <= 0.0 or not all(map(math.isfinite, (v_ego, previous, target))):
+    return target
+
+  # Keep tight turns out of the filter at low speeds, where lateral acceleration alone is small.
+  speed_squared = max(v_ego, STINGER_LANE_SMOOTH_REFERENCE_SPEED) ** 2
+  correction = abs(target - previous) * speed_squared
+  lateral_accel = max(abs(previous), abs(target)) * speed_squared
+  if correction >= 0.20 or lateral_accel >= 0.60:
+    return target
+
+  speed_weight = min(1.0, v_ego / STINGER_LANE_SMOOTH_FULL_SPEED) ** 2
+  speed_time_constant = STINGER_LANE_SMOOTH_MIN_SECONDS + speed_weight * (STINGER_LANE_SMOOTH_MAX_SECONDS - STINGER_LANE_SMOOTH_MIN_SECONDS)
+  correction_weight = min(1.0, (0.20 - correction) / 0.12)
+  straight_weight = min(1.0, (0.60 - lateral_accel) / 0.30)
+  time_constant = speed_time_constant * correction_weight * straight_weight
+  return float(smooth_value(target, previous, time_constant, dt=DT_CTRL))
 
 
 class Controls:
@@ -51,12 +76,13 @@ class Controls:
     if self.CP.openpilotLongitudinalControl and uses_scc_following(self.CP):
       self.stinger_stop_and_go = StingerStopAndGo(self.CP, prefer_scc=True)
       services.extend(['radarState', 'radarTracks'])
-    self.sm = messaging.SubMaster(services, poll='selfdriveState')
+    self.sm = messaging.SubMaster([*services, 'selfdriveStateSP'], poll='selfdriveState')
     self.pm = messaging.PubMaster(['carControl', 'controlsState'])
 
     self.steer_limited_by_safety = False
     self.curvature = 0.0
     self.desired_curvature = 0.0
+    self.stinger_lane_centering = StingerLaneCentering() if self.CP.carFingerprint == HYUNDAI.KIA_STINGER else None
 
     self.pose_calibrator = PoseCalibrator()
     self.calibrated_pose: Pose | None = None
@@ -108,7 +134,9 @@ class Controls:
 
     # Check which actuators can be enabled
     standstill = abs(CS.vEgo) <= max(self.CP.minSteerSpeed, 0.3) or CS.standstill
-    CC.latActive = self.sm['selfdriveState'].active and not CS.steerFaultTemporary and not CS.steerFaultPermanent and \
+    mads = self.sm['selfdriveStateSP'].mads
+    lat_active = mads.active if mads.available else self.sm['selfdriveState'].active
+    CC.latActive = lat_active and not CS.steerFaultTemporary and not CS.steerFaultPermanent and \
                    (not standstill or self.CP.steerAtStandstill)
     CC.longActive = CC.enabled and not any(e.overrideLongitudinal for e in self.sm['onroadEvents']) and self.CP.openpilotLongitudinalControl
     if self.stinger_stop_and_go is not None:
@@ -163,6 +191,17 @@ class Controls:
       new_desired_curvature = self.sm['lateralManeuverPlan'].desiredCurvature if CC.latActive else self.curvature
     else:
       new_desired_curvature = model_v2.action.desiredCurvature if CC.latActive else self.curvature
+    if self.stinger_lane_centering is not None:
+      if (CC.latActive and CS.canValid and not self.sm.valid['lateralManeuverPlan']
+          and model_v2.meta.laneChangeState == LaneChangeState.off and not model_v2.meta.hardBrakePredicted
+          and self.sm.all_checks(['modelV2', 'carState'])
+          and not (CS.steeringPressed or CS.leftBlinker or CS.rightBlinker or self.steer_limited_by_safety)):
+        model_time_ns = self.sm.logMonoTime['modelV2']
+        now_ns = max(model_time_ns, self.sm.logMonoTime['carState'], self.sm.logMonoTime['selfdriveState'])
+        new_desired_curvature = self.stinger_lane_centering.update(model_v2, CS.vEgo, new_desired_curvature, model_time_ns, now_ns)
+        new_desired_curvature = smooth_stinger_lane_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature)
+      else:
+        self.stinger_lane_centering.reset()
     self.desired_curvature, curvature_limited = clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll)
     lat_delay = self.sm["lateralDelay"].lateralDelay + LAT_SMOOTH_SECONDS
 

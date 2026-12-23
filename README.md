@@ -113,3 +113,5 @@ The driver-facing camera and microphone are only logged if you explicitly opt-in
 
 By using openpilot, you agree to [our Privacy Policy](https://comma.ai/privacy). You understand that use of this software or its related services will generate certain types of user data, which may be logged and stored at the sole discretion of comma. By accepting this agreement, you grant an irrevocable, perpetual, worldwide right to comma for the use of this data.
 </details>
+
+The MADS implementation uses software from Haibin Wen and SUNNYPILOT LLC and is licensed under a custom license requiring permission for use. [MADS license](openpilot/sunnypilot/LICENSE.md)

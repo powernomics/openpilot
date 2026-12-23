@@ -57,6 +57,17 @@ static const LongitudinalLimits HYUNDAI_LONG_LIMITS = {
 #define HYUNDAI_SCC12_ADDR_CHECK(scc_bus)                                                                            \
   {.msg = {{0x421, (scc_bus), 8, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}}, \
 
+#define HYUNDAI_SCC11_ADDR_CHECK(scc_bus, optional_check) \
+  {.msg = {{0x420, (scc_bus), 8, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true, .frequency = 50U}, { 0 }, { 0 }}, .optional = (optional_check)}, \
+
+#define HYUNDAI_LDA_BUTTON_ADDR_CHECK \
+  {.msg = {{0x391, 0, 8, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true, .frequency = 50U}, { 0 }, { 0 }}}, \
+
+#define HYUNDAI_STINGER_FACTORY_RX_CHECKS(scc_bus, long_control) \
+  HYUNDAI_COMMON_RX_CHECKS \
+  HYUNDAI_WHL_SPD_TCS_RX_CHECKS \
+  HYUNDAI_SCC11_ADDR_CHECK(scc_bus, long_control)
+
 #define HYUNDAI_FCEV_GAS_ADDR_CHECK \
   {.msg = {{0x91,  0, 8, 100U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}}, \
 
@@ -132,12 +143,52 @@ static uint32_t hyundai_compute_checksum(const CANPacket_t *msg) {
   return chksum;
 }
 
+#define HYUNDAI_PARAM_SP_STINGER_FACTORY_MODES (2U << 10U)
+#define HYUNDAI_PARAM_SP_HAS_LDA_BUTTON (4U << 10U)
+#define HYUNDAI_STINGER_MODE_TIMEOUT_US 100000U
+
+static bool hyundai_stinger_factory_modes(void) {
+  return safety.mads_state.system_enabled && GET_FLAG(safety_setup.current_safety_param, HYUNDAI_PARAM_SP_STINGER_FACTORY_MODES);
+}
+
+static bool hyundai_stinger_mode_button_fresh(void) {
+  return (safety.hyundai_mode_button_ts != 0U) &&
+         (safety_get_ts_elapsed(safety_ts, safety.hyundai_mode_button_ts) <= HYUNDAI_STINGER_MODE_TIMEOUT_US);
+}
+
+static bool hyundai_stinger_driving_mode_on(void) {
+  const bool cruise_on = safety.hyundai_factory_cruise_on &&
+                         (safety_get_ts_elapsed(safety_ts, safety.hyundai_factory_cruise_ts) <= HYUNDAI_STINGER_MODE_TIMEOUT_US);
+  const bool limit_on = safety.hyundai_factory_limit_on && hyundai_stinger_mode_button_fresh();
+  return cruise_on || limit_on;
+}
+
 static void hyundai_rx_hook(const CANPacket_t *msg) {
   // SCC12 is on bus 2 for camera-based SCC cars, bus 0 on all others
   if (!safety_setup.hyundai_longitudinal && msg_matches(msg, 0x421U, safety_setup.hyundai_camera_scc ? 2U : 0U)) {
     // 2 bits: 13-14
     bool cruise_engaged = ((GET_BYTES_LE(msg, 0, 4) >> 13) & 0x3U) != 0U;
     hyundai_common_cruise_state_check(cruise_engaged);
+  }
+
+  const bool stinger_factory_modes = hyundai_stinger_factory_modes();
+  if (msg_matches(msg, 0x420U, safety_setup.hyundai_camera_scc ? 2U : 0U)) {
+    if (stinger_factory_modes) {
+      const bool cruise_on = GET_BIT(msg, 0U);  // SCC11.MainMode_ACC
+      if (cruise_on) {
+        safety.hyundai_last_cruise_on_ts = safety_ts;
+        if (!safety.hyundai_factory_cruise_on) {
+          safety.hyundai_factory_limit_on = false;
+        }
+      }
+      safety.hyundai_factory_cruise_on = cruise_on;
+      safety.hyundai_factory_cruise_ts = safety_ts;
+    } else if (!safety_setup.hyundai_longitudinal) {
+      safety.acc_main_on = GET_BIT(msg, 0U);
+    }
+  }
+  if (msg_matches(msg, 0x391U, 0U)) {
+    safety.mads_button = GET_BIT(msg, 4U) ? MADS_BUTTON_PRESSED : MADS_BUTTON_NOT_PRESSED;
   }
 
   if (msg_matches(msg, 0x251U, 0U)) {
@@ -151,6 +202,19 @@ static void hyundai_rx_hook(const CANPacket_t *msg) {
     uint8_t cruise_button = msg->data[0] & 0x7U;
     bool main_button = GET_BIT(msg, 3U);
     hyundai_common_cruise_buttons_check(cruise_button, main_button);
+    if (stinger_factory_modes) {
+      const bool limit_button = GET_BIT(msg, 4U);  // CLU11.CF_Clu_SldMainSW
+      const bool mode_button = main_button || limit_button;
+      if (!hyundai_stinger_mode_button_fresh()) {
+        safety.hyundai_factory_limit_on = false;
+      } else if (mode_button && !safety.hyundai_mode_button_pressed) {
+        const bool recent_cruise = (safety.hyundai_last_cruise_on_ts != 0U) &&
+                                   (safety_get_ts_elapsed(safety_ts, safety.hyundai_last_cruise_on_ts) <= HYUNDAI_STINGER_MODE_TIMEOUT_US);
+        safety.hyundai_factory_limit_on = limit_button && recent_cruise && !safety.hyundai_factory_limit_on;
+      }
+      safety.hyundai_mode_button_pressed = mode_button;
+      safety.hyundai_mode_button_ts = safety_ts;
+    }
   }
 
   // gas press, different for EV, hybrid, and ICE models
@@ -176,6 +240,9 @@ static void hyundai_rx_hook(const CANPacket_t *msg) {
 
   if (msg_matches(msg, 0x394U, 0U)) {
     safety.brake_pressed = ((msg->data[5] >> 5U) & 0x3U) == 0x2U;
+  }
+  if (stinger_factory_modes) {
+    safety.acc_main_on = hyundai_stinger_driving_mode_on();
   }
 }
 
@@ -220,6 +287,9 @@ static bool hyundai_tx_hook(const CANPacket_t *msg) {
 
   // LKA STEER: safety check
   if (msg->addr == 0x340U) {
+    if (hyundai_stinger_factory_modes() && !hyundai_stinger_driving_mode_on()) {
+      mads_exit_controls(MADS_DISENGAGE_REASON_ACC_MAIN_OFF);
+    }
     int desired_torque = from_offset((GET_BYTES_LE(msg, 0, 4) >> 16) & 0x7ffU, 1024);
     bool steer_req = GET_BIT(msg, 27U);
 
@@ -324,6 +394,85 @@ static safety_config hyundai_init(uint16_t param) {
       SET_RX_CHECKS(hyundai_rx_checks, ret);
     }
   }
+
+  if (safety.mads_state.system_enabled) {
+    const bool has_lda_button = GET_FLAG(param, HYUNDAI_PARAM_SP_HAS_LDA_BUTTON);
+    const bool stinger_factory_modes = GET_FLAG(param, HYUNDAI_PARAM_SP_STINGER_FACTORY_MODES);
+    if (stinger_factory_modes) {
+      static const RxCheck stinger_mads_long_rx_checks[] = {
+        HYUNDAI_STINGER_FACTORY_RX_CHECKS(2, true)
+        HYUNDAI_LDA_BUTTON_ADDR_CHECK
+      };
+      static const RxCheck stinger_mads_camera_rx_checks[] = {
+        HYUNDAI_STINGER_FACTORY_RX_CHECKS(2, false)
+        HYUNDAI_SCC12_ADDR_CHECK(2)
+        HYUNDAI_LDA_BUTTON_ADDR_CHECK
+      };
+      static const RxCheck stinger_mads_stock_rx_checks[] = {
+        HYUNDAI_STINGER_FACTORY_RX_CHECKS(0, false)
+        HYUNDAI_SCC12_ADDR_CHECK(0)
+        HYUNDAI_LDA_BUTTON_ADDR_CHECK
+      };
+      if (safety_setup.hyundai_longitudinal) {
+        SET_RX_CHECKS(stinger_mads_long_rx_checks, ret);
+      } else if (safety_setup.hyundai_camera_scc) {
+        SET_RX_CHECKS(stinger_mads_camera_rx_checks, ret);
+      } else {
+        SET_RX_CHECKS(stinger_mads_stock_rx_checks, ret);
+      }
+      if (!has_lda_button) {
+        ret.rx_checks_len -= 1;
+      }
+    } else if (safety_setup.hyundai_longitudinal) {
+      if (has_lda_button) {
+        static const RxCheck mads_long_lda_rx_checks[] = {
+          HYUNDAI_COMMON_RX_CHECKS
+          HYUNDAI_WHL_SPD_TCS_RX_CHECKS
+          HYUNDAI_LDA_BUTTON_ADDR_CHECK
+        };
+        SET_RX_CHECKS(mads_long_lda_rx_checks, ret);
+      }
+    } else if (safety_setup.hyundai_camera_scc) {
+      static const RxCheck mads_camera_rx_checks[] = {
+        HYUNDAI_COMMON_RX_CHECKS
+        HYUNDAI_WHL_SPD_TCS_RX_CHECKS
+        HYUNDAI_SCC12_ADDR_CHECK(2)
+        HYUNDAI_SCC11_ADDR_CHECK(2, false)
+      };
+      static const RxCheck mads_camera_lda_rx_checks[] = {
+        HYUNDAI_COMMON_RX_CHECKS
+        HYUNDAI_WHL_SPD_TCS_RX_CHECKS
+        HYUNDAI_SCC12_ADDR_CHECK(2)
+        HYUNDAI_SCC11_ADDR_CHECK(2, false)
+        HYUNDAI_LDA_BUTTON_ADDR_CHECK
+      };
+      if (has_lda_button) {
+        SET_RX_CHECKS(mads_camera_lda_rx_checks, ret);
+      } else {
+        SET_RX_CHECKS(mads_camera_rx_checks, ret);
+      }
+    } else {
+      static const RxCheck mads_stock_rx_checks[] = {
+        HYUNDAI_COMMON_RX_CHECKS
+        HYUNDAI_WHL_SPD_TCS_RX_CHECKS
+        HYUNDAI_SCC12_ADDR_CHECK(0)
+        HYUNDAI_SCC11_ADDR_CHECK(0, false)
+      };
+      static const RxCheck mads_stock_lda_rx_checks[] = {
+        HYUNDAI_COMMON_RX_CHECKS
+        HYUNDAI_WHL_SPD_TCS_RX_CHECKS
+        HYUNDAI_SCC12_ADDR_CHECK(0)
+        HYUNDAI_SCC11_ADDR_CHECK(0, false)
+        HYUNDAI_LDA_BUTTON_ADDR_CHECK
+      };
+      if (has_lda_button) {
+        SET_RX_CHECKS(mads_stock_lda_rx_checks, ret);
+      } else {
+        SET_RX_CHECKS(mads_stock_rx_checks, ret);
+      }
+    }
+  }
+
   return ret;
 }
 

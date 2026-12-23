@@ -75,6 +75,12 @@ class TogglesLayout(Widget):
         "chffr_wheel.png",
         True,
       ),
+      "Mads": (
+        "MADS",
+        tr_noop("Enable Modular Assistive Driving System steering assist for the Stinger."),
+        "chffr_wheel.png",
+        True,
+      ),
       "DisengageOnAccelerator": (
         lambda: tr("Disengage on Accelerator Pedal"),
         DESCRIPTIONS["DisengageOnAccelerator"],
@@ -184,6 +190,10 @@ class TogglesLayout(Widget):
     self._scroller.show_event()
     self._update_toggles()
 
+  @staticmethod
+  def _can_restart_for_mads() -> bool:
+    return not (ui_state.engaged or (ui_state.started and ui_state.sm["selfdriveStateSP"].mads.active))
+
   def _update_toggles(self):
     ui_state.update_params()
     self._scc_settings = read_scc_settings(self._params)
@@ -203,12 +213,16 @@ class TogglesLayout(Widget):
     # these toggles need restart, block while engaged
     for toggle_def in self._toggle_defs:
       if self._toggle_defs[toggle_def][3] and toggle_def not in self._locked_toggles:
-        self._toggles[toggle_def].action_item.set_enabled(not ui_state.engaged)
+        enabled = self._can_restart_for_mads if toggle_def == "Mads" else not ui_state.engaged
+        self._toggles[toggle_def].action_item.set_enabled(enabled)
 
   def _render(self, rect):
     self._scroller.render(rect)
 
   def _toggle_callback(self, state: bool, param: str):
+    if param == "Mads" and not self._can_restart_for_mads():
+      self._toggles[param].action_item.set_state(self._params.get_bool(param))
+      return
     self._params.put_bool(param, state, block=True)
     if param == "IsMetric":
       self._update_toggles()

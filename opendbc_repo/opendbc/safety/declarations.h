@@ -5,6 +5,7 @@
 #include <stdbool.h>
 
 #include "opendbc/safety/can.h"
+#include "opendbc/safety/sunnypilot/mads_declarations.h"
 
 // from cereal.car.CarParams.SafetyModel
 #define SAFETY_SILENT 0U
@@ -209,6 +210,7 @@ typedef struct {
 // constant: the state of the current safety config's checks is in rx_status, indexed alike
 typedef struct {
   const CanMsgCheck msg[MAX_ADDR_CHECK_MSGS];  // check either messages (e.g. honda steer)
+  const bool optional;  // receipt is validated, but the mode handles freshness for this input
 } RxCheck;
 
 typedef struct {
@@ -249,6 +251,7 @@ uint32_t microsecond_timer_get(void);
 
 void safety_tick(void);
 void safety_heartbeat(bool engaged);
+void safety_mads_heartbeat(bool engaged);
 void safety_heartbeat_check(void);
 void safety_alternative_experience(int alt_exp);
 
@@ -325,6 +328,18 @@ typedef struct {
   uint32_t honda_brake;
   bool honda_brake_switch_prev;
   bool honda_fwd_brake;
+
+  MADSState mads_state;
+  ButtonState mads_button;
+  bool controls_allowed_lateral;
+  bool heartbeat_engaged_mads;
+  uint32_t heartbeat_engaged_mads_mismatches;
+  bool hyundai_factory_cruise_on;
+  bool hyundai_factory_limit_on;
+  bool hyundai_mode_button_pressed;
+  uint32_t hyundai_factory_cruise_ts;
+  uint32_t hyundai_last_cruise_on_ts;
+  uint32_t hyundai_mode_button_ts;
 
   uint8_t hyundai_last_button_interaction;  // button messages since the user pressed an enable button
 

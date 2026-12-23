@@ -6,7 +6,7 @@ from functools import partial
 
 import openpilot.cereal.messaging as messaging
 
-from openpilot.cereal import log
+from openpilot.cereal import custom, log
 from opendbc.car.structs import car
 
 from openpilot.common.params import Params
@@ -22,8 +22,11 @@ from opendbc.car.car_helpers import get_car, interfaces
 from opendbc.car.hyundai.radar_interface import get_fresh_scc11_parser
 from opendbc.car.hyundai.values import CAR as HYUNDAI, HyundaiFlags
 from opendbc.car.interfaces import CarInterfaceBase, RadarInterfaceBase
+from opendbc.safety import ALTERNATIVE_EXPERIENCE
+from opendbc.sunnypilot.car.hyundai.values import HyundaiSafetyFlagsSP
 from openpilot.selfdrive.pandad import can_capnp_to_list, can_list_to_can_capnp
 from openpilot.selfdrive.car.cruise import VCruiseHelper
+from openpilot.sunnypilot.mads.helpers import set_alternative_experience, set_car_specific_params
 from openpilot.selfdrive.car.scc_following import (FACTORY_SCC_MESSAGES, STINGER_CAN2_PROFILE, StingerSccBusCheck, configure_stinger_scc,
                                                 read_scc_settings, scc_following_bars, stinger_firmware_matches, stinger_long_control_ready)
 
@@ -125,6 +128,15 @@ class Car:
       safety_config = structs.CarParams.SafetyConfig()
       safety_config.safetyModel = structs.CarParams.SafetyModel.noOutput
       self.CP.safetyConfigs = [safety_config]
+    elif (self.CP.carFingerprint == HYUNDAI.KIA_STINGER and
+          self.CP.safetyConfigs[0].safetyModel == structs.CarParams.SafetyModel.hyundai):
+      CP_SP = custom.CarParamsSP.new_message()
+      set_car_specific_params(self.CP, CP_SP, self.params)
+      set_alternative_experience(self.CP, CP_SP, self.params)
+      if self.CP.alternativeExperience & ALTERNATIVE_EXPERIENCE.ENABLE_MADS:
+        if self.CP.flags & HyundaiFlags.HAS_LDA_BUTTON:
+          CP_SP.safetyParam |= HyundaiSafetyFlagsSP.HAS_LDA_BUTTON
+        self.CP.safetyConfigs[0].safetyParam |= CP_SP.safetyParam << 10
 
     verify_stinger_bus = (not self.CP.passive and self.CP.carFingerprint == HYUNDAI.KIA_STINGER
                           and bool(self.CP.flags & HyundaiFlags.CAMERA_SCC))
@@ -317,6 +329,9 @@ class Car:
           return
         # Keep the factory receiver alive without requesting acceleration or braking.
         idle_control = car.CarControl.new_message()
+        if check.ready and self.CP.alternativeExperience & ALTERNATIVE_EXPERIENCE.ENABLE_MADS:
+          idle_control.latActive = CC.latActive
+          idle_control.actuators.torque = CC.actuators.torque
         idle_control.hudControl.leadDistanceBars = scc_following_bars(CS.cruiseState.leadDistanceBars)
         CC = idle_control.as_reader()
 
