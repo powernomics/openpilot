@@ -112,13 +112,12 @@ def get_alert(sm: messaging.SubMaster) -> Alert | None:
 class AlertRenderer(Widget):
   def __init__(self):
     super().__init__()
-    self.font_regular: rl.Font = gui_app.font(FontWeight.NORMAL)
-    self.font_bold: rl.Font = gui_app.font(FontWeight.BOLD)
+    self.font_bold: rl.Font = gui_app.font(FontWeight.ALERT)
 
     # font size is set dynamically
-    self._full_text1_label = Label("", font_size=0, font_weight=FontWeight.BOLD, text_alignment=TextAlignment.CENTER,
+    self._full_text1_label = Label("", font_size=0, font_weight=FontWeight.ALERT, text_alignment=TextAlignment.CENTER,
                                    text_alignment_vertical=TextAlignmentVertical.TOP)
-    self._full_text2_label = Label("", font_size=ALERT_FONT_BIG, text_alignment=TextAlignment.CENTER,
+    self._full_text2_label = Label("", font_size=ALERT_FONT_BIG, font_weight=FontWeight.ALERT, text_alignment=TextAlignment.CENTER,
                                    text_alignment_vertical=TextAlignmentVertical.TOP)
 
   def _render(self, rect: rl.Rectangle):
@@ -161,7 +160,7 @@ class AlertRenderer(Widget):
     elif alert.size == AlertSize.mid:
       self._draw_centered(alert.text1, rect, self.font_bold, ALERT_FONT_BIG, center_y=False)
       rect.y += ALERT_FONT_BIG + ALERT_LINE_SPACING
-      self._draw_centered(alert.text2, rect, self.font_regular, ALERT_FONT_SMALL, center_y=False)
+      self._draw_centered(alert.text2, rect, self.font_bold, ALERT_FONT_SMALL, center_y=False)
 
     else:
       is_long = len(alert.text1) > 15

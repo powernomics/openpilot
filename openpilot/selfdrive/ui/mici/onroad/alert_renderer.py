@@ -57,9 +57,9 @@ class AlertRenderer(Widget):
     super().__init__()
     self._alert_source = alert_source or (lambda: get_alert(ui_state.sm))
 
-    self._alert_text1_label = UnifiedLabel(text="", font_size=ALERT_FONT_BIG, font_weight=FontWeight.DISPLAY, line_height=0.86,
+    self._alert_text1_label = UnifiedLabel(text="", font_size=ALERT_FONT_BIG, font_weight=FontWeight.ALERT, line_height=0.86,
                                            letter_spacing=ALERT_TITLE_LETTER_SPACING)
-    self._alert_text2_label = UnifiedLabel(text="", font_size=ALERT_FONT_SMALL, font_weight=FontWeight.ROMAN, line_height=0.86,
+    self._alert_text2_label = UnifiedLabel(text="", font_size=ALERT_FONT_SMALL, font_weight=FontWeight.ALERT, line_height=0.86,
                                            letter_spacing=0.025)
 
     self._prev_alert: Alert | None = None
@@ -252,7 +252,7 @@ class AlertRenderer(Widget):
 
     # keep one-line titles on one line next to the confidence ball
     if '\n' not in alert_text1 and ' ' in alert_text1:
-      font = gui_app.font(FontWeight.DISPLAY)
+      font = gui_app.font(FontWeight.ALERT)
       while font_size > ALERT_TITLE_MIN_FONT and \
             measure_text_cached(font, alert_text1, font_size, font_size * ALERT_TITLE_LETTER_SPACING).x > alert_layout.text_rect.width:
         font_size -= 2
