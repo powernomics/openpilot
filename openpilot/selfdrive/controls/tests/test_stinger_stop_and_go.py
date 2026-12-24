@@ -63,6 +63,23 @@ class TestStingerStopAndGo(unittest.TestCase):
     for frame in range(1, 30):
       self.assertEqual(self.step(make_lead(2.0 + (frame % 2) * 0.1, 0.3)), (0.0, True))
 
+  def test_close_stop_departure_needs_a_fresh_sample_after_reaching_clearance(self):
+    self.assertEqual(self.step(make_lead(1.8)), (0.0, True))
+    for frame in range(1, 10):
+      lead = make_lead(round(1.8 + frame * DT_MDL, 2), 1.0)
+      self.assertEqual(self.step(lead), (0.0, True))
+    self.assertEqual(self.step(lead, age_ns=round(DT_MDL * 1e9)), (0.0, True))
+    cap, stop = self.step(make_lead(2.35, 1.0))
+    self.assertFalse(stop)
+    self.assertGreater(cap, 0.0)
+
+    self.guard.reset()
+    self.assertEqual(self.step(make_lead(2.1)), (0.0, True))
+    for frame in range(1, 9):
+      lead = make_lead(round(2.1 + frame * DT_MDL, 2), 1.0)
+      self.assertEqual(self.step(lead), (0.0, True))
+    self.assertFalse(self.step(make_lead(2.55, 1.0))[1])
+
   def test_scc_departure_tolerates_zero_speed_samples_during_continuous_opening(self):
     self.assertEqual(self.step(make_lead(2.1)), (0.0, True))
     for frame in range(1, 70):
@@ -178,6 +195,28 @@ class TestStingerStopAndGo(unittest.TestCase):
         for _ in range(12):
           self.assertEqual(self.step(make_lead(4.8)), (0.0, True))
 
+  def test_confirmed_departure_leaves_gap_correction_before_ego_rolls(self):
+    stop_action = make_action(-0.25, stop=True)
+    go_action = make_action(0.5)
+    for _ in range(20):
+      self.assertEqual(self.step(make_lead(4.5), action=stop_action), (0.0, True))
+    for _ in range(11):
+      self.step(make_lead(4.5), action=go_action)
+    self.assertTrue(self.guard.correcting_gap)
+
+    for frame in range(1, 12):
+      distance = round(4.5 + frame * DT_MDL, 1)
+      lead = make_lead(distance, 1.0)
+      self.step(lead, action=go_action, plan_permits_restart=False)
+      self.assertTrue(self.guard.correcting_gap)
+      if self.guard.scc_restart_lead_id == lead.radarTrackId:
+        break
+    self.assertEqual(self.guard.scc_restart_lead_id, lead.radarTrackId)
+    cap, stop = self.step(lead, action=go_action)
+    self.assertFalse(stop or self.guard.correcting_gap)
+    self.assertEqual(cap, MAX_CREEP_ACCEL)
+    self.assertEqual(self.step(lead, action=stop_action), (0.0, True))
+
   def test_stationary_correction_can_resume_after_a_matching_brief_scc_loss(self):
     for _ in range(6):
       self.step(make_lead(4.5))
@@ -273,6 +312,20 @@ class TestStingerStopAndGo(unittest.TestCase):
       if not stop:
         break
     self.assertEqual((cap, stop), (MAX_CREEP_ACCEL, False))
+
+  def test_model_clear_confirmation_overlaps_same_lead_departure(self):
+    self.assertEqual(self.step(make_lead(2.1), action=make_action(-0.25, stop=True)), (0.0, True))
+    weak_clear = make_action(-0.05)
+    for _ in range(12):
+      self.assertEqual(self.step(make_lead(2.1), action=weak_clear), (0.0, True))
+
+    for frame in range(1, 40):
+      lead = make_lead(round(2.1 + frame * DT_MDL * 0.5, 1), 0.5)
+      self.assertEqual(self.step(lead, action=weak_clear, plan_permits_restart=False), (0.0, True))
+      if self.guard.scc_restart_lead_id == lead.radarTrackId:
+        break
+    self.assertEqual(self.guard.scc_restart_lead_id, lead.radarTrackId)
+    self.assertEqual(self.step(lead, action=weak_clear), (MAX_CREEP_ACCEL, False))
 
   def test_new_lead_cannot_release_an_unaccompanied_model_stop(self):
     self.assertEqual(self.step(None, action=make_action(-0.25, stop=True)), (0.0, True))
