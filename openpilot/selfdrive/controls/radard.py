@@ -25,6 +25,7 @@ SPEED, ACCEL = 0, 1     # Kalman filter states enum
 V_EGO_STATIONARY = 4.   # no stationary object flag below this speed
 
 RADAR_TO_CAMERA = 1.52  # RADAR is ~ 1.5m ahead from center of mesh frame
+STINGER_VISION_STOP_SPEED = 0.3  # m/s
 
 
 class KalmanParams:
@@ -168,7 +169,8 @@ def get_stinger_vision_obstacle(v_ego, model, scc_lead):
   separation = scc_lead.dRel - distance
   # Keep the SCC gap for matched leads, and supply a separate obstacle only
   # when vision sees a materially closer stopped or slower vehicle.
-  if (distance <= 0.0 or abs(lateral) > 1.5 or v_ego - speed < 1.0 or separation < 0.5
+  closing_on_moving_lead = v_ego - speed >= 1.0
+  if (distance <= 0.0 or abs(lateral) > 1.5 or (speed > STINGER_VISION_STOP_SPEED and not closing_on_moving_lead) or separation < 0.5
       or (separation < max(5.0, 0.25 * distance) and scc_lead.vLead - speed < 2.0)):
     return None
 

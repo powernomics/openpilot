@@ -37,6 +37,7 @@ MAX_LEAD_AGE_NS = round(3 * DT_MDL * 1e9)
 RESTART_CONFIRM_NS = round(5 * DT_MDL * 1e9)
 SCC_DEPARTURE_CONFIRM_NS = round(3 * DT_MDL * 1e9)
 SCC_REACQUIRE_MAX_NS = round(4 * DT_MDL * 1e9)
+SCC_STOP_REACQUIRE_MAX_NS = 1_000_000_000
 SCC_REACQUIRE_LATERAL_TOLERANCE = 0.25  # m
 SCC_REACQUIRE_SPEED_TOLERANCE = 0.6  # m/s
 SCC_STOP_LEAD_RECOVERY_NS = 600_000_000
@@ -150,13 +151,21 @@ class StoppedLeadSample(NamedTuple):
   lateral_position: float
 
 
-def scc_reacquired(previous, lead, lead_time_ns) -> bool:
+def scc_reacquired(previous, lead, lead_time_ns, *, max_age_ns=SCC_REACQUIRE_MAX_NS) -> bool:
   dt_ns = lead_time_ns - previous.time_ns
   predicted_change = (previous.relative_speed + lead.vRel) * 0.5 * dt_ns * 1e-9
-  return (0 < dt_ns <= SCC_REACQUIRE_MAX_NS
+  return (0 < dt_ns <= max_age_ns
           and abs(lead.vRel - previous.relative_speed) <= SCC_REACQUIRE_SPEED_TOLERANCE
           and abs(lead.yRel - previous.lateral_position) <= SCC_REACQUIRE_LATERAL_TOLERANCE
           and abs(lead.dRel - previous.distance - predicted_change) <= SCC_RANGE_TOLERANCE)
+
+
+def stopping_brake(v_ego, a_ego, delay, distance, stop_gap):
+  accel = min(max(a_ego, 0.0), ACCEL_MAX) if math.isfinite(a_ego) else 0.0
+  speed_after_delay = v_ego + accel * delay
+  travel_during_delay = 0.5 * (v_ego + speed_after_delay) * delay
+  remaining = max(distance - stop_gap - travel_during_delay, 0.01)
+  return speed_after_delay ** 2 / (2.0 * remaining), travel_during_delay
 
 
 class StingerStopAndGo:
@@ -178,6 +187,7 @@ class StingerStopAndGo:
     self.last_queue_lead_was_close = False
     self.last_queue_scc_sample = None
     self.interrupted_scc_sample = None
+    self.lost_scc_stop_brake = None
     self.stopped_lead_sample = None
     self.stopped_lead_missing = False
     self.stationary_since_ns = None
@@ -209,9 +219,14 @@ class StingerStopAndGo:
     distance_change = lead.dRel - previous.distance if previous is not None else 0.0
     expected_change = lead.vRel * dt_ns * 1e-9
     if self.stopped_lead_missing and previous is not None and previous.track_id != lead.radarTrackId:
+      stationary_match = max(abs(previous.relative_speed), abs(lead.vRel)) <= SCC_REL_SPEED_TOLERANCE
+      # A longer loss needs either another stationary sample or measured
+      # opening of at least one SCC distance step before we retain the identity.
+      opening_match = lead.vRel >= MIN_SCC_OPENING_SPEED and distance_change >= 0.09
+      max_age = SCC_STOP_REACQUIRE_MAX_NS if stationary_match or opening_match else SCC_REACQUIRE_MAX_NS
       if (previous.track_id == self.model_stop.stopped_lead_id
           and v_ego <= SCC_REL_SPEED_TOLERANCE and min(previous.relative_speed, lead.vRel) >= -SCC_REL_SPEED_TOLERANCE
-          and scc_reacquired(previous, lead, lead_time_ns)):
+          and scc_reacquired(previous, lead, lead_time_ns, max_age_ns=max_age)):
         self.model_stop.stopped_lead_id = lead.radarTrackId
 
     # Reassociation only preserves the model-stop identity. Accumulate a fresh
@@ -307,15 +322,18 @@ class StingerStopAndGo:
       if self.hold and scc_reacquired(self.interrupted_scc_sample, lead, lead_time_ns):
         self.hold_lead_id = lead.radarTrackId
       self.interrupted_scc_sample = None
-    if close_scc_lead:
+    lead_speed = max(abs(lead.vLead), abs(v_ego + lead.vRel)) if scc_lead else 0.0
+    stopping_scc_lead = (scc_lead and forward_gear and lead_speed <= MIN_OPENING_SPEED and abs(lead.yRel) <= 1.5
+                        and ((approaching_scc_stop and lead.vRel < -SCC_REL_SPEED_TOLERANCE)
+                             or (self.last_queue_lead_was_close and self.last_queue_scc_sample is not None
+                                 and lead.radarTrackId == self.last_queue_scc_sample.track_id)))
+    if close_scc_lead or stopping_scc_lead:
       self.last_queue_scc_sample = StoppedLeadSample(lead.radarTrackId, lead_time_ns, lead.dRel, lead.vRel, lead.yRel)
 
-    lead_speed = max(abs(lead.vLead), abs(v_ego + lead.vRel)) if scc_lead else 0.0
-    if lead_valid and lead.dRel <= QUEUE_LEAD_DISTANCE:
-      self.last_queue_lead_ns = lead_time_ns
+    if lead_valid:
+      self.last_queue_lead_ns = lead_time_ns if lead.dRel <= QUEUE_LEAD_DISTANCE or stopping_scc_lead else None
       self.last_queue_lead_was_scc = scc_lead
-      self.last_queue_lead_was_close = (lead.dRel <= RESTART_GAP
-                                       or (approaching_scc_stop and lead_speed <= MIN_OPENING_SPEED and lead.vRel < 0.0))
+      self.last_queue_lead_was_close = lead.dRel <= RESTART_GAP or stopping_scc_lead
 
     # A missing or changing lead cannot clear a confirmed close stop.
     hold_gap = STOP_GAP if approaching_scc_stop or creep_released else RESTART_GAP
@@ -331,6 +349,11 @@ class StingerStopAndGo:
     if not lead_valid and recent_queue_lead and self.last_queue_lead_was_scc and self.last_queue_lead_was_close:
       if not self.hold:
         self.interrupted_scc_sample = self.last_queue_scc_sample
+        sample = self.last_queue_scc_sample
+        if sample is not None and sample.distance > QUEUE_LEAD_DISTANCE:
+          delay = self.actuator_delay + max(0.0, (now_ns - sample.time_ns) * 1e-9)
+          required_brake, _ = stopping_brake(v_ego, CS.aEgo, delay, sample.distance, STOP_GAP)
+          self.lost_scc_stop_brake = min(self.brake_limit, max(CRAWL_STOP_DECEL, required_brake))
       self.hold = self.hold_requires_radar = True
     can_correct_gap = (close_scc_lead and queue_blend > 0.0 and CS.standstill and CS.gearShifter == CarState.GearShifter.drive
                        and lead.dRel >= GAP_CORRECTION_START and lead.radarTrackId == self.hold_lead_id
@@ -355,13 +378,14 @@ class StingerStopAndGo:
             self.correction_interrupted = False
           self.hold = self.hold_requires_radar = False
           self.hold_lead_id = None
+          self.lost_scc_stop_brake = None
       else:
         self.clear_since_ns = None
         self.last_clear_ns = None
 
     nearly_stopped = should_stop(v_ego, 0.0)
     tracked_lead_id = lead.radarTrackId if scc_lead and lead.radarTrackId >= 0 and (close_scc_lead or self.model_stop.holding) else None
-    if (stopped_in_forward_gear and tracked_lead_id is not None and lead.dRel <= RESTART_GAP
+    if (stopped_in_forward_gear and tracked_lead_id is not None and close_scc_lead
         and self.stationary_since_ns is not None):
       self.model_stop.recover_stationary_lead(tracked_lead_id, self.stationary_since_ns, lead_time_ns, now_ns)
     # The model also needs time to clear its stop. Retain a confirmed SCC
@@ -391,7 +415,8 @@ class StingerStopAndGo:
       self.correction_last_distance = lead.dRel
     if not lead_valid or (self.hold_requires_radar and not lead.radar):
       if self.hold:
-        return (0.0 if v_ego == 0.0 else -self.brake_limit), nearly_stopped
+        brake = self.brake_limit if self.lost_scc_stop_brake is None else self.lost_scc_stop_brake
+        return (0.0 if v_ego == 0.0 else -brake), nearly_stopped
       return (0.0, nearly_stopped) if recent_queue_lead else (None, False)
 
     stopped_in_queue = not scc_lead and lead.dRel <= QUEUE_LEAD_DISTANCE and opening_speed < MIN_OPENING_SPEED
@@ -405,11 +430,10 @@ class StingerStopAndGo:
     # Budget travel during the actuation lag, assuming the lead could stop now.
     # Keep the vehicle's existing stop-braking limit and let the usual planner request more if needed.
     delay = self.actuator_delay + age_ns * 1e-9
-    accel = min(max(CS.aEgo, 0.0), ACCEL_MAX) if math.isfinite(CS.aEgo) and not CS.standstill else 0.0
-    speed_after_delay = v_ego + accel * delay
-    travel_during_delay = 0.5 * (v_ego + speed_after_delay) * delay
+    if stopping_scc_lead:
+      delay += RESTART_CONFIRM_NS * 1e-9  # Reserve time for the brake request to build.
+    required_brake, travel_during_delay = stopping_brake(v_ego, 0.0 if CS.standstill else CS.aEgo, delay, lead.dRel, STOP_GAP)
     remaining = max(lead.dRel - STOP_GAP - travel_during_delay, 0.01)
-    required_brake = speed_after_delay ** 2 / (2.0 * remaining)
     if required_brake >= self.brake_limit / 2.0:
       return -min(required_brake, self.brake_limit), stop
     if settling_at_stop:
