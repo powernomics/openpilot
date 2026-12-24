@@ -14,10 +14,11 @@ from openpilot.selfdrive.controls.lib.longcontrol import LongCtrlState
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import LongitudinalMpc, LongitudinalPlanSource
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import LEAD_DANGER_FACTOR, STOP_DISTANCE, T_IDXS as T_IDXS_MPC
 from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N, get_accel_from_plan, should_stop
-from openpilot.selfdrive.controls.lib.stinger_stop_and_go import (MAX_CREEP_ACCEL, MAX_LEAD_AGE_NS, MIN_SCC_OPENING_SPEED, MIN_RESTART_MODEL_ACCEL,
-                                                                 MODEL_STOP_CAPTURE_SPEED, SCC_DEPARTURE_GAP, STOP_GAP,
+from openpilot.selfdrive.controls.lib.stinger_stop_and_go import (CRAWL_STOP_DECEL, MAX_CREEP_ACCEL, MAX_LEAD_AGE_NS,
+                                                                 MIN_SCC_OPENING_SPEED, MIN_RESTART_MODEL_ACCEL,
+                                                                 MODEL_STOP_CAPTURE_SPEED, SCC_DEPARTURE_GAP, STOP_GAP, stopping_brake,
                                                                  scc_queue_blend, stinger_radar_is_valid, stinger_scc_confirmed_restart)
-from openpilot.selfdrive.controls.radard import get_stinger_vision_obstacle
+from openpilot.selfdrive.controls.radard import STINGER_VISION_STOP_SPEED, get_stinger_vision_obstacle
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
 from openpilot.selfdrive.car.scc_following import scc_following_time, stinger_long_control_ready, uses_scc_following
 from openpilot.common.swaglog import cloudlog
@@ -90,6 +91,7 @@ class LongitudinalPlanner:
     radar_state = sm['radarState']
     queue_blend = 0.0
     confirmed_scc_restart = False
+    vision_stop_distance = None
     self.mpc.set_weights(prev_accel_constraint, personality=personality)
     if self.CP.openpilotLongitudinalControl:
       self.mpc.set_cur_state(self.v_desired_filter.x, self.output_a_target)
@@ -100,6 +102,8 @@ class LongitudinalPlanner:
       if scc_lead and not radar_state.leadTwo.present and sm.all_checks(['modelV2']):
         obstacle = get_stinger_vision_obstacle(v_ego, sm['modelV2'], radar_state.leadOne)
         if obstacle is not None:
+          if obstacle["vLead"] <= STINGER_VISION_STOP_SPEED:
+            vision_stop_distance = obstacle["dRel"]
           radar_state = log.RadarState.new_message(leadOne=radar_state.leadOne, leadTwo=obstacle,
                                                    mdMonoTime=radar_state.mdMonoTime, radarErrors=radar_state.radarErrors)
       if (scc_lead and not radar_state.leadTwo.present and not reset_state and sm['carControl'].longActive
@@ -140,6 +144,14 @@ class LongitudinalPlanner:
       # Let the PID finish the rolling approach with the MPC's deceleration.
       # The confirmed SCC stop and model stop are still enforced in controlsd.
       output_should_stop_mpc = False
+    if vision_stop_distance is not None:
+      # Keep a confirmed, distinct stopped obstacle in the braking calculation
+      # through standstill. Use the regular stopped gap for camera-only distance.
+      required_brake, _ = stopping_brake(v_ego, car_state.aEgo, action_t, vision_stop_distance, STOP_DISTANCE)
+      if vision_stop_distance <= STOP_DISTANCE or required_brake >= CRAWL_STOP_DECEL:
+        vision_accel = -min(-self.CP.stopAccel, max(required_brake, CRAWL_STOP_DECEL)) if v_ego > 0.0 else 0.0
+        output_a_target_mpc = min(output_a_target_mpc, vision_accel)
+        output_should_stop_mpc |= should_stop(v_ego, vision_accel)
     curve_offset = self.curve_speed.update(sm['modelV2'], sm['vehicleParameters'].roll)
     model_action = sm['modelV2'].action
     output_a_target_e2e = model_action.desiredAcceleration + curve_offset
