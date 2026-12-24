@@ -13,8 +13,8 @@ from openpilot.selfdrive.controls.lib.stinger_stop_and_go import (CRAWL_STOP_DEC
                                                                  StingerStopAndGo, scc_queue_blend, stinger_scc_control_lead)
 
 
-def make_lead(distance, relative_speed=0.0, radar=True, track_id=0, lead_speed=0.0):
-  return log.RadarState.LeadData.new_message(dRel=distance, vRel=relative_speed, vLead=lead_speed,
+def make_lead(distance, relative_speed=0.0, radar=True, track_id=0, lead_speed=0.0, lateral=0.0):
+  return log.RadarState.LeadData.new_message(dRel=distance, yRel=lateral, vRel=relative_speed, vLead=lead_speed,
                                             radar=radar, present=True, radarTrackId=track_id)
 
 
@@ -86,7 +86,7 @@ class TestStingerStopAndGo(unittest.TestCase):
         self.assertEqual(stop, gear == CarState.GearShifter.reverse)
 
   def test_control_lead_uses_fresh_raw_scc_while_radar_state_is_between_frames(self):
-    raw = SimpleNamespace(trackId=7, dRel=2.5, vRel=0.5)
+    raw = SimpleNamespace(trackId=7, dRel=2.5, yRel=0.2, vRel=0.5)
     radar = SimpleNamespace(points=[raw], errors=SimpleNamespace(canError=False, radarFault=False,
                                                                wrongConfig=False, radarUnavailableTemporary=False))
 
@@ -100,6 +100,7 @@ class TestStingerStopAndGo(unittest.TestCase):
     sm = Messages(radarTracks=radar)
     lead, time_ns = stinger_scc_control_lead(sm, 0.0, 1_050_000_000)
     self.assertEqual((lead.radarTrackId, lead.dRel, lead.vRel, time_ns), (7, 2.5, 0.5, 1_000_000_000))
+    self.assertAlmostEqual(lead.yRel, 0.2)
     self.assertIsNone(stinger_scc_control_lead(sm, 0.0, 1_200_000_000)[0])
     radar.errors.radarFault = True
     self.assertIsNone(stinger_scc_control_lead(sm, 0.0, 1_050_000_000)[0])
@@ -261,20 +262,69 @@ class TestStingerStopAndGo(unittest.TestCase):
         break
     self.assertEqual((cap, stop), (MAX_CREEP_ACCEL, False))
 
-  def test_model_stop_rechecks_the_original_scc_lead_after_one_missing_sample(self):
+  def test_model_stop_rechecks_a_matching_scc_lead_after_brief_loss(self):
     stop_action = make_action(0.0, stop=True)
     neutral = make_action(0.0)
     for track_id in (0, 1):
       with self.subTest(track_id=track_id):
         self.guard.reset()
         self.assertEqual(self.step(make_lead(2.1), action=stop_action), (0.0, True))
-        self.assertEqual(self.step(None, action=neutral), (0.0, True))
+        for _ in range(2):
+          self.assertEqual(self.step(None, action=neutral), (0.0, True))
         for frame in range(80):
           distance = round(2.1 + frame * DT_MDL * 0.5, 1)
-          _, stop = self.step(make_lead(distance, 0.5, track_id=track_id), action=neutral)
+          cap, stop = self.step(make_lead(distance, 0.5, track_id=track_id, lateral=0.1), action=neutral)
           if not stop:
             break
-        self.assertEqual(stop, track_id != 0)
+        self.assertFalse(stop)
+        self.assertGreaterEqual(distance, 2.4)
+        self.assertGreater(cap, 0.0)
+
+  def test_model_stop_rejects_an_unconfirmed_scc_reacquisition(self):
+    stop_action = make_action(-0.25, stop=True)
+    go_action = make_action(0.5)
+    for missing, start, lateral, initial_speed in ((0, 2.1, 0.0, 0.5), (5, 2.1, 0.0, 0.5), (2, 3.0, 0.0, 0.5),
+                                                   (2, 2.1, 0.8, 0.5), (2, 2.1, 0.0, -0.2)):
+      with self.subTest(missing=missing, start=start, lateral=lateral, initial_speed=initial_speed):
+        self.guard.reset()
+        self.assertEqual(self.step(make_lead(2.1), action=stop_action), (0.0, True))
+        for _ in range(missing):
+          self.assertEqual(self.step(None, action=go_action), (0.0, True))
+        self.assertEqual(self.step(make_lead(start, initial_speed, track_id=1, lateral=lateral), action=go_action), (0.0, True))
+        for frame in range(80):
+          distance = round(start + frame * DT_MDL * 0.5, 1)
+          self.assertEqual(self.step(make_lead(distance, 0.5, track_id=1, lateral=lateral), action=go_action), (0.0, True))
+
+  def test_short_scc_departure_can_close_the_gap_after_a_delayed_model_release(self):
+    stop_action = make_action(-0.25, stop=True)
+    go_action = make_action(0.5)
+    self.assertEqual(self.step(make_lead(2.1), action=stop_action), (0.0, True))
+    for frame in range(1, 21):
+      distance = round(2.1 + frame * DT_MDL * 0.5, 1)
+      self.assertEqual(self.step(make_lead(distance, 0.5), action=stop_action), (0.0, True))
+    self.assertEqual(self.guard.released_lead_id, 0)
+    stopped_lead = make_lead(2.6)
+    for _ in range(20):
+      self.assertEqual(self.step(stopped_lead, action=stop_action), (0.0, True))
+    for _ in range(12):
+      self.assertEqual(self.step(stopped_lead, action=go_action, plan_permits_restart=False), (0.0, True))
+    cap, stop = self.step(stopped_lead, action=go_action)
+    self.assertFalse(stop)
+    self.assertTrue(self.guard.correcting_gap)
+    self.assertTrue(0.0 < cap < GAP_CORRECTION_SPEED)
+
+    # If the lead takes off again while we creep, resume ordinary SCC following.
+    self.CS.standstill, self.CS.vEgo = False, 0.25
+    for frame in range(20):
+      reopened_gap = round(2.6 + frame * DT_MDL * 0.5, 1)
+      cap, stop = self.step(make_lead(reopened_gap, 0.5, lead_speed=0.75), action=go_action)
+      if not self.guard.correcting_gap:
+        break
+    self.assertFalse(stop or self.guard.correcting_gap)
+    self.assertEqual(cap, MAX_CREEP_ACCEL)
+
+    cap, _ = self.step(make_lead(2.0, -0.25), action=go_action)
+    self.assertLess(cap, 0.0)
 
   def test_confirmed_scc_departure_survives_range_steps_until_the_model_clears(self):
     self.assertEqual(self.step(make_lead(2.1), action=make_action(0.0, stop=True)), (0.0, True))
