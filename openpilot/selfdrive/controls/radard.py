@@ -178,6 +178,39 @@ def get_stinger_vision_obstacle(v_ego, model, scc_lead):
   return obstacle
 
 
+def stinger_model_supports_scc_creep(model, scc_lead):
+  action = model.action
+  if (not action.shouldStop or not action.stopWithPositiveAcceleration or model.meta.hardBrakePredicted
+      or not math.isfinite(action.desiredAcceleration) or action.desiredAcceleration <= 0.0
+      or not math.isfinite(scc_lead.dRel) or not math.isfinite(scc_lead.vRel) or scc_lead.vRel < 0.09):
+    return False
+
+  # Use the whole near-term path so a late start or a short approach to a stop is insufficient.
+  position_times, positions = np.array(model.position.t), np.array(model.position.x)
+  velocity_times, velocities = np.array(model.velocity.t), np.array(model.velocity.x)
+  for times, values in ((position_times, positions), (velocity_times, velocities)):
+    if (len(times) < 2 or len(times) != len(values) or not np.isfinite(times).all() or not np.isfinite(values).all()
+        or times[0] != 0.0 or times[-1] < 2.0 or not (np.diff(times) > 0.0).all()):
+      return False
+
+  start, middle, end = np.interp([0.0, 1.0, 2.0], position_times, positions)
+  near_velocity = velocities[(velocity_times >= 0.6) & (velocity_times <= 2.0)]
+  if (middle - start < 0.2 or end - middle < 0.4 or not len(near_velocity)
+      or np.any(near_velocity < 0.15) or np.any(np.interp([0.6, 2.0], velocity_times, velocities) < 0.15)):
+    return False
+
+  # A closer vision lead vetoes creep even at the ordinary vision lead confidence threshold.
+  for lead in model.leadsV3:
+    if not math.isfinite(lead.prob):
+      return False
+    if lead.prob > 0.5:
+      if not len(lead.x) or not len(lead.y) or not math.isfinite(lead.x[0]) or not math.isfinite(lead.y[0]):
+        return False
+      if abs(lead.y[0]) <= 1.5 and lead.x[0] - RADAR_TO_CAMERA < scc_lead.dRel - 0.35:
+        return False
+  return True
+
+
 def get_lead(v_ego: float, ready: bool, tracks: dict[int, Track], lead_msg: capnp._DynamicStructReader,
              model_v_ego: float, lead_prob: float, low_speed_override: bool = True) -> dict[str, Any]:
   # Determine leads, this is where the essential logic happens
