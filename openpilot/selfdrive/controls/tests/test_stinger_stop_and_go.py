@@ -487,7 +487,7 @@ class TestStingerStopAndGo(unittest.TestCase):
     closer, closer_stop = self.step(make_lead(2.9, -0.6))
     self.assertFalse(far_stop or early_stop or closer_stop)
     self.assertGreaterEqual(far, 0.0)
-    self.assertTrue(-0.15 < early < 0.0)
+    self.assertTrue(-CRAWL_STOP_DECEL < early < -0.15)
     self.assertLess(closer, early)
     self.assertGreater(closer, self.CP.stopAccel)
 
