@@ -196,32 +196,6 @@ def get_stinger_camera_leads(v_ego, model, scc_lead):
   return matched, obstacle
 
 
-def get_stinger_vision_obstacle(v_ego, model, scc_lead):
-  if not len(model.leadsV3) or not len(model.velocity.x):
-    return None
-
-  lead = model.leadsV3[0]
-  if lead.prob < 0.9 or not (len(lead.x) and len(lead.y) and len(lead.v) and len(lead.a)):
-    return None
-
-  obstacle = get_RadarState_from_vision(lead, v_ego, model.velocity.x[0], lead.prob)
-  distance, speed = obstacle["dRel"], obstacle["vLead"]
-  lateral, accel = obstacle["yRel"], obstacle["aLeadK"]
-  if not all(math.isfinite(value) for value in (lead.prob, distance, speed, lateral, accel, scc_lead.dRel, scc_lead.vLead)):
-    return None
-
-  separation = scc_lead.dRel - distance
-  # Keep the SCC gap for matched leads, and supply a separate obstacle only
-  # when vision sees a materially closer stopped or slower vehicle.
-  closing_on_moving_lead = v_ego - speed >= 1.0
-  if (distance <= 0.0 or abs(lateral) > 1.5 or (speed > STINGER_VISION_STOP_SPEED and not closing_on_moving_lead) or separation < 0.5
-      or (separation < max(5.0, 0.25 * distance) and scc_lead.vLead - speed < 2.0)):
-    return None
-
-  obstacle["aLeadK"] = min(accel, 0.0)
-  return obstacle
-
-
 def get_lead(v_ego: float, ready: bool, tracks: dict[int, Track], lead_msg: capnp._DynamicStructReader,
              model_v_ego: float, lead_prob: float, low_speed_override: bool = True) -> dict[str, Any]:
   # Determine leads, this is where the essential logic happens
