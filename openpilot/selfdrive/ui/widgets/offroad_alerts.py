@@ -256,7 +256,7 @@ class OffroadAlert(AbstractAlert):
       return 0
 
     total_height = 20
-    font = gui_app.font(FontWeight.NORMAL)
+    font = gui_app.font(FontWeight.ALERT)
 
     for alert_data in self.sorted_alerts:
       if not alert_data.visible:
@@ -285,7 +285,7 @@ class OffroadAlert(AbstractAlert):
 
   def _render_content(self, content_rect: rl.Rectangle):
     y_offset = AlertConstants.ALERT_SPACING
-    font = gui_app.font(FontWeight.NORMAL)
+    font = gui_app.font(FontWeight.ALERT)
 
     for alert_data in self.sorted_alerts:
       if not alert_data.visible:
