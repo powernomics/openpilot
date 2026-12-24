@@ -71,7 +71,8 @@ FACE_FRAME_LEG = 18  # straight part of each corner bracket, the middle of each 
 
 def dm_alert() -> Alert | None:
   dm_state = ui_state.sm["driverMonitoringState"]
-  return DM_ALERTS.get((dm_state.activePolicy == log.DriverMonitoringState.MonitoringPolicy.vision, dm_state.alertLevel.raw))
+  alert = DM_ALERTS.get((dm_state.activePolicy == log.DriverMonitoringState.MonitoringPolicy.vision, dm_state.alertLevel.raw))
+  return alert.localized() if alert is not None else None
 
 
 def ring_color(fraction: float, low: tuple[int, int, int], high: tuple[int, int, int]) -> rl.Color:

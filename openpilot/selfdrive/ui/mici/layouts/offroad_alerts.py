@@ -13,6 +13,7 @@ from openpilot.common.params import Params
 from openpilot.common.realtime import drop_realtime
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.selfdrived.alertmanager import OFFROAD_ALERTS
+from openpilot.selfdrive.ui.widgets.offroad_alerts import format_offroad_alert
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.mici.widgets.button import GreyBigButton, BigPillButton
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigConfirmationDialog
@@ -139,11 +140,11 @@ class AlertItem(Widget):
     else:
       self._icon = self._icon_orange
 
-    self._title_label = UnifiedLabel(text="", font_size=32, font_weight=FontWeight.SEMI_BOLD, text_color=self.TEXT_COLOR,
+    self._title_label = UnifiedLabel(text="", font_size=32, font_weight=FontWeight.ALERT, text_color=self.TEXT_COLOR,
                                      alignment=TextAlignment.LEFT,
                                      alignment_vertical=TextAlignmentVertical.TOP, line_height=0.95)
 
-    self._body_label = UnifiedLabel(text="", font_size=28, font_weight=FontWeight.ROMAN, text_color=self.TEXT_COLOR,
+    self._body_label = UnifiedLabel(text="", font_size=28, font_weight=FontWeight.ALERT, text_color=self.TEXT_COLOR,
                                     alignment=TextAlignment.LEFT,
                                     alignment_vertical=TextAlignmentVertical.BOTTOM, line_height=0.95)
 
@@ -380,8 +381,13 @@ class MiciOffroadAlerts(NavScroller):
       if update_available:
         # format: "version / branch / commit / date"
         parts = (pending_params["UpdaterNewDescription"] or "").split(" / ")
-        version = f"openpilot {parts[0]} ({parts[3]}) is ready to install. " if len(parts) > 3 else ""
-        update_alert_data.text = f"Update available. {version}Tap to update. Read the release notes at blog.comma.ai."
+        if len(parts) > 3:
+          message = tr(
+            "Update available. openpilot {version} ({date}) is ready to install. Tap to update. Read the release notes at blog.comma.ai."
+          )
+          update_alert_data.text = message.format(version=parts[0], date=parts[3])
+        else:
+          update_alert_data.text = tr("Update available. Tap to update. Read the release notes at blog.comma.ai.")
         update_alert_data.visible = True
         active_count += 1
       else:
@@ -397,7 +403,7 @@ class MiciOffroadAlerts(NavScroller):
       alert_json = pending_params[alert_data.key]
 
       if alert_json:
-        text = alert_json.get("text", "").replace("%1", alert_json.get("extra", ""))
+        text = format_offroad_alert(alert_json)
 
       if text and not alert_data.visible:
         # Bump newly visible alerts to the top, severity sort keeps it at the top of its category

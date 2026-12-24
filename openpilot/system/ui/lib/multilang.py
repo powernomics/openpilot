@@ -160,6 +160,7 @@ class Multilang:
     self._plurals: dict[str, list[str]] = {}
     self._plural_selector = PLURAL_SELECTORS.get('en', lambda n: 0)
     self._load_languages()
+    self._language = self._read_language()
 
   @property
   def language(self) -> str:
@@ -184,6 +185,12 @@ class Multilang:
     self._language = language_code
     self.setup()
 
+  def refresh_language(self) -> None:
+    language = self._read_language()
+    if language != self._language:
+      self._language = language
+      self.setup()
+
   def tr(self, text: str) -> str:
     return self._translations.get(text, text) or text
 
@@ -200,10 +207,11 @@ class Multilang:
       self.languages = json.load(f)
     self.codes = {v: k for k, v in self.languages.items()}
 
-    if self._params is not None:
-      lang = str(self._params.get("LanguageSetting")).removeprefix("main_")
-      if lang in self.codes:
-        self._language = lang
+  def _read_language(self) -> str:
+    if self._params is None:
+      return "en"
+    lang = str(self._params.get("LanguageSetting")).removeprefix("main_")
+    return lang if lang in self.codes else "en"
 
 
 multilang = Multilang()

@@ -1,12 +1,12 @@
 import time
 import raylib_nb as rl
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from openpilot.cereal import messaging, log
 from opendbc.car.structs import car
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.common.hardware import COMMA_HARDWARE
 from openpilot.system.ui.lib.application import gui_app, FontWeight, TextAlignment, TextAlignmentVertical
-from openpilot.system.ui.lib.multilang import tr
+from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.label import Label
@@ -48,25 +48,28 @@ class Alert:
   visual_alert: int = car.CarControl.HUDControl.VisualAlert.none
   alert_type: str = ""
 
+  def localized(self) -> "Alert":
+    return replace(self, text1=tr(self.text1), text2=tr(self.text2))
+
 
 # Pre-defined alert instances
 ALERT_STARTUP_PENDING = Alert(
-  text1=tr("openpilot Unavailable"),
-  text2=tr("Waiting to start"),
+  text1=tr_noop("openpilot Unavailable"),
+  text2=tr_noop("Waiting to start"),
   size=AlertSize.mid,
   status=AlertStatus.normal,
 )
 
 ALERT_CRITICAL_TIMEOUT = Alert(
-  text1=tr("TAKE CONTROL IMMEDIATELY"),
-  text2=tr("System Unresponsive"),
+  text1=tr_noop("TAKE CONTROL IMMEDIATELY"),
+  text2=tr_noop("System Unresponsive"),
   size=AlertSize.full,
   status=AlertStatus.critical,
 )
 
 ALERT_CRITICAL_REBOOT = Alert(
-  text1=tr("System Unresponsive"),
-  text2=tr("Reboot Device"),
+  text1=tr_noop("System Unresponsive"),
+  text2=tr_noop("Reboot Device"),
   size=AlertSize.mid,
   status=AlertStatus.normal,
 )
@@ -83,15 +86,15 @@ def get_alert(sm: messaging.SubMaster) -> Alert | None:
     # 1. Never received selfdriveState since going onroad
     waiting_for_startup = not ui_state.received_since_started('selfdriveState')
     if waiting_for_startup and time_since_onroad > 10:
-      return ALERT_STARTUP_PENDING
+      return ALERT_STARTUP_PENDING.localized()
 
     # 2. Lost communication with selfdriveState after receiving it
     if COMMA_HARDWARE and not waiting_for_startup:
       ss_missing = time.monotonic() - sm.recv_time['selfdriveState']
       if ss_missing > SELFDRIVE_STATE_TIMEOUT:
         if ss.enabled and (ss_missing - SELFDRIVE_STATE_TIMEOUT) < SELFDRIVE_UNRESPONSIVE_TIMEOUT:
-          return ALERT_CRITICAL_TIMEOUT
-        return ALERT_CRITICAL_REBOOT
+          return ALERT_CRITICAL_TIMEOUT.localized()
+        return ALERT_CRITICAL_REBOOT.localized()
 
   # Hide the informational development-branch banner on the driving screen.
   if ss.alertSize == AlertSize.none or ss.alertType == "startupMaster/permanent":
@@ -102,20 +105,19 @@ def get_alert(sm: messaging.SubMaster) -> Alert | None:
     return None
 
   # Return current alert
-  return Alert(text1=ss.alertText1, text2=ss.alertText2, size=ss.alertSize.raw, status=ss.alertStatus.raw,
+  return Alert(text1=tr(ss.alertText1), text2=tr(ss.alertText2), size=ss.alertSize.raw, status=ss.alertStatus.raw,
                visual_alert=ss.alertHudVisual, alert_type=ss.alertType)
 
 
 class AlertRenderer(Widget):
   def __init__(self):
     super().__init__()
-    self.font_regular: rl.Font = gui_app.font(FontWeight.NORMAL)
-    self.font_bold: rl.Font = gui_app.font(FontWeight.BOLD)
+    self.font_bold: rl.Font = gui_app.font(FontWeight.ALERT)
 
     # font size is set dynamically
-    self._full_text1_label = Label("", font_size=0, font_weight=FontWeight.BOLD, text_alignment=TextAlignment.CENTER,
+    self._full_text1_label = Label("", font_size=0, font_weight=FontWeight.ALERT, text_alignment=TextAlignment.CENTER,
                                    text_alignment_vertical=TextAlignmentVertical.TOP)
-    self._full_text2_label = Label("", font_size=ALERT_FONT_BIG, text_alignment=TextAlignment.CENTER,
+    self._full_text2_label = Label("", font_size=ALERT_FONT_BIG, font_weight=FontWeight.ALERT, text_alignment=TextAlignment.CENTER,
                                    text_alignment_vertical=TextAlignmentVertical.TOP)
 
   def _render(self, rect: rl.Rectangle):
@@ -158,7 +160,7 @@ class AlertRenderer(Widget):
     elif alert.size == AlertSize.mid:
       self._draw_centered(alert.text1, rect, self.font_bold, ALERT_FONT_BIG, center_y=False)
       rect.y += ALERT_FONT_BIG + ALERT_LINE_SPACING
-      self._draw_centered(alert.text2, rect, self.font_regular, ALERT_FONT_SMALL, center_y=False)
+      self._draw_centered(alert.text2, rect, self.font_bold, ALERT_FONT_SMALL, center_y=False)
 
     else:
       is_long = len(alert.text1) > 15
@@ -177,6 +179,9 @@ class AlertRenderer(Widget):
 
   def _draw_centered(self, text, rect, font, font_size, center_y=True, color=rl.WHITE) -> None:
     text_size = measure_text_cached(font, text, font_size)
+    if 0 < rect.width < text_size.x:
+      font_size = max(1, int(font_size * rect.width / text_size.x))
+      text_size = measure_text_cached(font, text, font_size)
     x = rect.x + (rect.width - text_size.x) / 2
     y = rect.y + ((rect.height - text_size.y) / 2 if center_y else 0)
     rl.draw_text_ex(font, text, rl.Vector2(x, y), font_size, 0, color)
