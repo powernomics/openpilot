@@ -227,6 +227,16 @@ class TestStingerStopAndGo(unittest.TestCase):
     self.CS.standstill, self.CS.vEgo = True, 0.0
     self.assertEqual(self.step(make_lead(6.5, radar=False), resume=True), (0.0, True))
 
+  def test_lost_stopped_scc_lead_beyond_queue_blend_never_permits_acceleration(self):
+    self.CS.standstill, self.CS.vEgo = False, 0.55
+    self.step(make_lead(6.4, -0.55))
+    for _ in range(25):
+      cap, stop = self.step(None)
+      self.assertLess(cap, 0.0)
+      self.assertFalse(stop)
+    self.CS.standstill, self.CS.vEgo = True, 0.0
+    self.assertEqual(self.step(None), (0.0, True))
+
   def test_queue_distance_blend(self):
     for kph, blend in ((5, 1.0), (10, 0.5), (15, 0.0)):
       with self.subTest(kph=kph):
@@ -351,6 +361,39 @@ class TestStingerStopAndGo(unittest.TestCase):
         self.assertGreaterEqual(distance, 2.4)
         self.assertGreater(cap, 0.0)
 
+  def test_model_stop_recovers_a_matching_stationary_lead_before_counting_departure(self):
+    stop_action = make_action(0.0, stop=True)
+    self.step(make_lead(2.1), action=stop_action)
+    for _ in range(11):
+      self.step(None, action=stop_action)
+    for _ in range(8):
+      self.assertEqual(self.step(make_lead(2.1, track_id=4), action=stop_action), (0.0, True))
+    self.assertEqual(self.guard.model_stop.stopped_lead_id, 4)
+    for frame in range(80):
+      distance = round(2.1 + frame * DT_MDL * 0.5, 1)
+      cap, stop = self.step(make_lead(distance, 0.5, track_id=4), action=make_action(-0.05))
+      if not stop:
+        break
+    self.assertGreaterEqual(distance, 2.4)
+    self.assertFalse(stop)
+    self.assertGreater(cap, 0.0)
+
+  def test_confirmed_opening_reacquires_stop_identity_but_requires_new_motion(self):
+    stop_action = make_action(0.0, stop=True)
+    self.step(make_lead(2.1), action=stop_action)
+    for _ in range(11):
+      self.step(None, action=stop_action)
+    self.assertEqual(self.step(make_lead(2.3, 0.5, track_id=4), action=make_action(-0.05)), (0.0, True))
+    self.assertEqual(self.guard.model_stop.stopped_lead_id, 4)
+    for frame in range(1, 80):
+      distance = round(2.3 + frame * DT_MDL * 0.5, 1)
+      cap, stop = self.step(make_lead(distance, 0.5, track_id=4), action=make_action(-0.05))
+      if not stop:
+        break
+    self.assertGreaterEqual(distance, 2.6)
+    self.assertFalse(stop)
+    self.assertGreater(cap, 0.0)
+
   def test_model_stop_rejects_an_unconfirmed_scc_reacquisition(self):
     stop_action = make_action(-0.25, stop=True)
     go_action = make_action(0.5)
@@ -444,7 +487,7 @@ class TestStingerStopAndGo(unittest.TestCase):
     closer, closer_stop = self.step(make_lead(2.9, -0.6))
     self.assertFalse(far_stop or early_stop or closer_stop)
     self.assertGreaterEqual(far, 0.0)
-    self.assertTrue(-0.15 < early < 0.0)
+    self.assertTrue(-CRAWL_STOP_DECEL < early < -0.15)
     self.assertLess(closer, early)
     self.assertGreater(closer, self.CP.stopAccel)
 
