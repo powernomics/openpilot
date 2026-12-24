@@ -111,11 +111,13 @@ class StingerModelStop:
       self.lead_recovery_until_ns = None
 
   def update(self, v_ego, now_ns, action, model_time_ns, queue_lead_id, scc_departing, correcting_gap,
-             resume_requested, plan_permits_restart, *, scc_opening=False):
+             resume_requested, plan_permits_restart, *, scc_opening=False, model_creep_ok=False):
     fresh = (action is not None and model_time_ns > 0 and 0 <= now_ns - model_time_ns <= MAX_LEAD_AGE_NS
              and math.isfinite(action.desiredAcceleration))
+    same_stop_lead = queue_lead_id is not None and (not self.holding or self.stopped_lead_id == queue_lead_id)
+    stop_requested = fresh and action.shouldStop and not (scc_opening and same_stop_lead and model_creep_ok)
     if (not self.holding and fresh and v_ego <= MODEL_STOP_CAPTURE_SPEED
-        and (action.shouldStop or action.desiredAcceleration < MIN_RESTART_MODEL_ACCEL)):
+        and (stop_requested or action.desiredAcceleration < MIN_RESTART_MODEL_ACCEL)):
       self.holding = True
       self.stopped_lead_id = queue_lead_id
       self.lead_recovery_until_ns = now_ns + SCC_STOP_LEAD_RECOVERY_NS if queue_lead_id is None else None
@@ -127,7 +129,7 @@ class StingerModelStop:
     if queue_lead_id is not None and self.stopped_lead_id != queue_lead_id:
       self.stopped_lead_id = None
     same_lead_departing = scc_departing and self.stopped_lead_id is not None
-    if not fresh or action.shouldStop or action.desiredAcceleration < MIN_RESTART_MODEL_ACCEL:
+    if not fresh or stop_requested or action.desiredAcceleration < MIN_RESTART_MODEL_ACCEL:
       self.clear_since_ns = self.weak_clear_since_ns = self.last_clear_ns = None
       return True
 
@@ -281,7 +283,7 @@ class StingerStopAndGo:
             and lead_time_ns - self.departure_open_since_ns >= SCC_DEPARTURE_CONFIRM_NS)
 
   def update(self, CS, long_active: bool, lead, lead_time_ns: int, now_ns: int, *,
-             model_action=None, model_time_ns=0, resume_requested=False, plan_permits_restart=False):
+             model_action=None, model_time_ns=0, resume_requested=False, plan_permits_restart=False, model_creep_ok=False):
     v_ego = CS.vEgo
     if (not long_active or not CS.canValid or CS.gasPressed or CS.brakePressed or CS.regenBraking
         or not math.isfinite(v_ego) or (v_ego > MAX_CREEP_SPEED and not self.model_stop.holding)):
@@ -408,7 +410,9 @@ class StingerStopAndGo:
         self.last_clear_ns = None
 
     nearly_stopped = should_stop(v_ego, 0.0)
-    tracked_lead_id = lead.radarTrackId if scc_lead and lead.radarTrackId >= 0 and (close_scc_lead or self.model_stop.holding) else None
+    # Keep a released lead associated while the brakes unload and the lead leaves the queue distance.
+    tracked_lead_id = (lead.radarTrackId if scc_lead and lead.radarTrackId >= 0
+                       and (close_scc_lead or self.model_stop.holding or creep_released) else None)
     if (stopped_in_forward_gear and tracked_lead_id is not None and close_scc_lead
         and self.stationary_since_ns is not None):
       self.model_stop.recover_stationary_lead(tracked_lead_id, self.stationary_since_ns, lead_time_ns, now_ns)
@@ -425,11 +429,13 @@ class StingerStopAndGo:
                              and stopped_in_forward_gear and self.model_stop.stopped_lead_id == self.released_lead_id
                              and close_scc_lead and lead.dRel >= SCC_DEPARTURE_GAP and self.stationary_since_ns is not None
                              and lead_time_ns - self.stationary_since_ns >= RESTART_CONFIRM_NS)
-    self.scc_restart_lead_id = lead.radarTrackId if scc_opening else -1
+    same_stop_lead = not self.model_stop.holding or self.model_stop.stopped_lead_id == tracked_lead_id
+    self.scc_restart_lead_id = lead.radarTrackId if scc_opening and same_stop_lead else -1
     scc_departing = scc_opening or (not self.hold and (scc_lead_moved or departed_lead_stopped))
     model_holding = self.model_stop.update(v_ego, now_ns, model_action, model_time_ns, tracked_lead_id,
                                           scc_departing, self.correcting_gap,
-                                          resume_requested and not self.hold, plan_permits_restart, scc_opening=scc_opening)
+                                          resume_requested and not self.hold, plan_permits_restart, scc_opening=scc_opening,
+                                          model_creep_ok=model_creep_ok)
     if self.correction_interrupted:
       return (-self.brake_limit if v_ego > 0.0 else 0.0), True
     if model_holding:
