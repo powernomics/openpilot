@@ -36,6 +36,7 @@ CREEP_RESPONSE_TIME = 1.0  # s to close the measured speed difference
 MAX_LEAD_AGE_NS = round(3 * DT_MDL * 1e9)
 RESTART_CONFIRM_NS = round(5 * DT_MDL * 1e9)
 SCC_DEPARTURE_CONFIRM_NS = round(3 * DT_MDL * 1e9)
+SCC_DEPARTURE_RECHECK_NS = round(DT_MDL * 1e9)
 SCC_REACQUIRE_MAX_NS = round(4 * DT_MDL * 1e9)
 SCC_STOP_REACQUIRE_MAX_NS = 1_000_000_000
 SCC_REACQUIRE_LATERAL_TOLERANCE = 0.25  # m
@@ -95,6 +96,7 @@ class StingerModelStop:
     self.stopped_lead_id = None
     self.lead_recovery_until_ns = None
     self.clear_since_ns = None
+    self.weak_clear_since_ns = None
     self.last_clear_ns = None
 
   def recover_stationary_lead(self, track_id, stationary_since_ns, lead_time_ns, now_ns):
@@ -125,19 +127,25 @@ class StingerModelStop:
     if queue_lead_id is not None and self.stopped_lead_id != queue_lead_id:
       self.stopped_lead_id = None
     same_lead_departing = scc_departing and self.stopped_lead_id is not None
-    clear_accel = 0.0 if same_lead_departing else 0.1
-    if same_lead_departing and scc_opening:
-      clear_accel = MIN_RESTART_MODEL_ACCEL
-    if not fresh or action.shouldStop or action.desiredAcceleration < clear_accel:
-      self.clear_since_ns = self.last_clear_ns = None
+    if not fresh or action.shouldStop or action.desiredAcceleration < MIN_RESTART_MODEL_ACCEL:
+      self.clear_since_ns = self.weak_clear_since_ns = self.last_clear_ns = None
       return True
 
     if self.last_clear_ns is None or not 0 <= model_time_ns - self.last_clear_ns <= MAX_LEAD_AGE_NS:
-      self.clear_since_ns = model_time_ns
+      self.clear_since_ns = self.weak_clear_since_ns = None
     self.last_clear_ns = model_time_ns
-    model_clear = model_time_ns - self.clear_since_ns >= MODEL_CLEAR_CONFIRM_NS
-    # The model has a stop request but no traffic light color. An automatic
-    # restart also requires the same SCC lead that was tracked when we stopped.
+    if self.weak_clear_since_ns is None:
+      self.weak_clear_since_ns = model_time_ns
+    clear_accel = 0.0 if same_lead_departing else 0.1
+    if action.desiredAcceleration < clear_accel:
+      self.clear_since_ns = None
+    elif self.clear_since_ns is None:
+      self.clear_since_ns = model_time_ns
+
+    # Weak model-clear evidence can accumulate during SCC confirmation. It is
+    # usable only once the original SCC lead is confirmed to be opening.
+    clear_since_ns = self.weak_clear_since_ns if same_lead_departing and scc_opening else self.clear_since_ns
+    model_clear = clear_since_ns is not None and model_time_ns - clear_since_ns >= MODEL_CLEAR_CONFIRM_NS
     same_lead_gap_correction = correcting_gap and self.stopped_lead_id is not None
     if model_clear and plan_permits_restart and (resume_requested or same_lead_departing or same_lead_gap_correction):
       self.reset()
@@ -307,7 +315,11 @@ class StingerStopAndGo:
       self.correction_interrupted = True
     if self.correcting_gap:
       self.correction_last_distance = lead.dRel
-    if (self.correcting_gap and v_ego > CRAWL_STOP_SPEED and lead.vRel >= MIN_OPENING_SPEED
+    if self.correcting_gap and scc_lead_moved and plan_permits_restart:
+      # Leave stationary gap correction once the tracked lead is confirmed to be moving.
+      self.correcting_gap = False
+      self.correction_opening_sample = None
+    elif (self.correcting_gap and v_ego > CRAWL_STOP_SPEED and lead.vRel >= MIN_OPENING_SPEED
         and lead.dRel >= SCC_DEPARTURE_GAP):
       if self.correction_opening_sample is None:
         self.correction_opening_sample = (lead_time_ns, lead.dRel)
@@ -375,6 +387,12 @@ class StingerStopAndGo:
         if can_correct_gap and not scc_lead_moved:
           confirm_since_ns = max(confirm_since_ns, self.stationary_since_ns)
         confirm_duration_ns = SCC_DEPARTURE_CONFIRM_NS if scc_lead_moved else RESTART_CONFIRM_NS
+        # A close stop has already waited for the lead to open up to the departure gap.
+        close_stop_departure = (scc_lead_moved and self.stopped_lead_distance <= STOP_GAP
+                                and lead.radarTrackId == self.hold_lead_id and lead.vRel >= MIN_SCC_OPENING_SPEED
+                                and plan_permits_restart)
+        if close_stop_departure:
+          confirm_duration_ns = SCC_DEPARTURE_RECHECK_NS
         if lead_time_ns - confirm_since_ns >= confirm_duration_ns:
           if self.hold_requires_radar:
             self.released_lead_id = lead.radarTrackId
@@ -398,7 +416,7 @@ class StingerStopAndGo:
     # release while new samples from the same lead still show it opening.
     recent_opening = (self.last_opening_sample_ns is not None
                       and 0 <= lead_time_ns - self.last_opening_sample_ns <= MAX_LEAD_AGE_NS)
-    confirmed_opening = (creep_released and not self.correcting_gap and lead.dRel >= SCC_DEPARTURE_GAP
+    confirmed_opening = (creep_released and (not self.correcting_gap or scc_lead_moved) and lead.dRel >= SCC_DEPARTURE_GAP
                          and lead.vRel >= -SCC_REL_SPEED_TOLERANCE and (lead.vRel >= MIN_SCC_OPENING_SPEED or recent_opening))
     scc_opening = not self.hold and confirmed_opening and forward_gear
     # If the confirmed lead stops again before the model clears, close only the
