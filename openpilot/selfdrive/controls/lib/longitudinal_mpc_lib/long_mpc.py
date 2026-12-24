@@ -285,7 +285,7 @@ class LongitudinalMpc:
     x_lead_traj = x_lead + np.cumsum(T_DIFFS * v_lead_traj)
     return np.column_stack((x_lead_traj, v_lead_traj))
 
-  def process_lead(self, model_lead, radar_lead):
+  def process_lead(self, model_lead, radar_lead, *, scc=False):
     v_ego = self.x0[1]
     if radar_lead is not None and radar_lead.present:
       x_lead = radar_lead.dRel
@@ -312,30 +312,37 @@ class LongitudinalMpc:
     a_radar = a_lead * np.exp(-a_lead_tau * (T_IDXS**2) / 2.)
     radar_xv = self.integrate_lead(x_lead, v_lead, a_radar)
 
-    if model_lead is not None and model_prob > 0.5:
+    if model_lead is not None and (scc or model_prob > 0.5):
+      if scc and (len(model_lead.a) != len(ModelConstants.LEAD_T_IDXS) or not np.isfinite(model_lead.a).all()):
+        return radar_xv
       a_model = np.interp(T_IDXS, ModelConstants.LEAD_T_IDXS, np.clip(model_lead.a, -10., CLIP_MODEL_LEAD_ACCEL))
       a_lead_traj = np.clip(a_model + (a_lead - a_model[0]) * RADAR_RESIDUAL_W, -10., np.maximum(a_radar, CLIP_MODEL_LEAD_ACCEL))
       lead_xv = self.integrate_lead(x_lead, v_lead, a_lead_traj)
+
+      x_obs_fused_comfort = lead_xv[:, 0] + get_stopped_equivalence_factor(lead_xv[:, 1])
+      x_obs_radar_comfort = radar_xv[:, 0] + get_stopped_equivalence_factor(radar_xv[:, 1])
+      pessimistic = np.where((x_obs_radar_comfort < x_obs_fused_comfort)[:, None], radar_xv, lead_xv)
+      # A camera forecast may tighten the measured SCC constraint, never relax it.
+      if scc:
+        return pessimistic
 
       # smoothly fall back to the more pessimistic radar trajectory when radar requires hard braking
       x_obs_radar = radar_xv[0, 0] + get_stopped_equivalence_factor(radar_xv[0, 1], brake=max(-ACCEL_MIN, -a_lead))
       d_hi, d_lo = (STOP_DISTANCE + get_stopped_equivalence_factor(v_ego, brake=a) for a in LEAD_FALLBACK_RANGE)
       w = np.interp(x_obs_radar, [d_lo, d_hi + 0.5], [1.0, 0.0])
-
-      x_obs_fused_comfort = lead_xv[:, 0] + get_stopped_equivalence_factor(lead_xv[:, 1])
-      x_obs_radar_comfort = radar_xv[:, 0] + get_stopped_equivalence_factor(radar_xv[:, 1])
-      pessimistic = np.where((x_obs_radar_comfort < x_obs_fused_comfort)[:, None], radar_xv, lead_xv)
       lead_xv = (1.0 - w) * lead_xv + w * pessimistic
       return lead_xv
 
     return radar_xv
 
   def update(self, modelV2, radarstate, personality=log.LongitudinalPersonality.standard, t_follow: float | None = None,
-             lead0_stop_distance: float = STOP_DISTANCE, lead0_danger_factor: float = LEAD_DANGER_FACTOR):
+             lead0_stop_distance: float = STOP_DISTANCE, lead0_danger_factor: float = LEAD_DANGER_FACTOR, scc_model_lead=None):
     if t_follow is None:
       t_follow = get_T_FOLLOW(personality)
 
-    lead_xv_0 = self.process_lead(modelV2.leadsV3[0] if modelV2 is not None else None, radarstate.leadOne)
+    # An independent camera obstacle in leadTwo is not necessarily model slot 1.
+    model_lead = modelV2.leadsV3[0] if modelV2 is not None else scc_model_lead
+    lead_xv_0 = self.process_lead(model_lead, radarstate.leadOne, scc=scc_model_lead is not None)
     lead_xv_1 = self.process_lead(modelV2.leadsV3[1] if modelV2 is not None else None, radarstate.leadTwo)
 
     # To estimate a safe distance from a moving lead, we calculate how much stopping
@@ -343,7 +350,7 @@ class LongitudinalMpc:
     # and then treat that as a stopped car/obstacle at this new distance.
     lead_0_obstacle = lead_xv_0[:,0] + get_stopped_equivalence_factor(lead_xv_0[:,1])
     lead_1_obstacle = lead_xv_1[:,0] + get_stopped_equivalence_factor(lead_xv_1[:,1])
-    # Offset only the optimizer's lead reference. FCW still uses the measured lead trajectory.
+    # Offset only the optimizer's lead reference. Do not apply the gap offset to FCW.
     lead_0_obstacle += STOP_DISTANCE - lead0_stop_distance
 
     x_obstacles = np.column_stack([lead_0_obstacle, lead_1_obstacle])
