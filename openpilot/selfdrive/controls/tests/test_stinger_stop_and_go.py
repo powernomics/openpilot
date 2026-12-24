@@ -10,7 +10,8 @@ from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_CTRL, DT_MDL
 from openpilot.selfdrive.controls.lib.longcontrol import LongControl
 from openpilot.selfdrive.controls.lib.stinger_stop_and_go import (CRAWL_STOP_DECEL, GAP_CORRECTION_SPEED, MAX_CREEP_ACCEL, MIN_GAP,
-                                                                 StingerStopAndGo, scc_queue_blend, stinger_scc_control_lead)
+                                                                 StingerStopAndGo, scc_queue_blend, stinger_scc_control_lead,
+                                                                 stinger_scc_stationary_restart)
 
 
 def make_lead(distance, relative_speed=0.0, radar=True, track_id=0, lead_speed=0.0, lateral=0.0):
@@ -245,6 +246,52 @@ class TestStingerStopAndGo(unittest.TestCase):
       distance = round(2.1 + frame * DT_MDL * 0.3, 1)
       self.assertEqual(self.step(make_lead(distance, 0.3), action=make_action(0.5)), (0.0, True))
 
+  def test_stationary_lead_recovers_the_initial_stop_only_within_the_same_stop_window(self):
+    stop_action = make_action(-0.25, stop=True)
+    go_action = make_action(0.5)
+    for missing_samples, expected_to_resume in ((5, True), (13, False)):
+      with self.subTest(missing_samples=missing_samples):
+        self.guard.reset()
+        for _ in range(missing_samples):
+          self.assertEqual(self.step(None, action=stop_action), (0.0, True))
+        for _ in range(9):
+          self.assertEqual(self.step(make_lead(2.1, track_id=7), action=stop_action), (0.0, True))
+        self.assertEqual(self.guard.model_stop.stopped_lead_id, 7 if expected_to_resume else None)
+        for frame in range(1, 20):
+          distance = round(2.1 + frame * DT_MDL * 0.5, 1)
+          self.assertEqual(self.step(make_lead(distance, 0.5, track_id=7), action=stop_action), (0.0, True))
+        for frame in range(20, 70):
+          distance = round(2.1 + frame * DT_MDL * 0.5, 1)
+          cap, stop = self.step(make_lead(distance, 0.5, track_id=7), action=go_action)
+          if not stop:
+            break
+        self.assertEqual(not stop, expected_to_resume)
+        if expected_to_resume:
+          self.assertGreater(cap, 0.0)
+        else:
+          self.assertEqual(cap, 0.0)
+
+  def test_planner_requires_a_fresh_matching_scc_restart_signal(self):
+    class Messages(dict):
+      logMonoTime = {'controlsState': 1_000_000_000}
+      valid = True
+
+      def all_checks(self, names):
+        return self.valid and names == ['controlsState']
+
+    control_state = log.ControlsState.new_message()
+    sm = Messages(controlsState=control_state, carState=self.CS)
+    same = make_lead(2.6, track_id=7)
+    self.assertFalse(stinger_scc_stationary_restart(sm, same, 1_020_000_000))
+    control_state.stingerSccRestartLeadId = 7
+    self.assertTrue(stinger_scc_stationary_restart(sm, same, 1_020_000_000))
+    self.assertFalse(stinger_scc_stationary_restart(sm, make_lead(2.6, track_id=8), 1_020_000_000))
+    self.assertFalse(stinger_scc_stationary_restart(sm, make_lead(2.0, track_id=7), 1_020_000_000))
+    self.assertFalse(stinger_scc_stationary_restart(sm, make_lead(2.6, -0.2, track_id=7), 1_020_000_000))
+    self.assertFalse(stinger_scc_stationary_restart(sm, same, 1_200_000_000))
+    sm.valid = False
+    self.assertFalse(stinger_scc_stationary_restart(sm, same, 1_020_000_000))
+
   def test_confirmed_scc_departure_can_release_a_neutral_model_stop(self):
     stop_action = make_action(0.0, stop=True)
     self.assertEqual(self.step(make_lead(2.1), action=stop_action), (0.0, True))
@@ -297,7 +344,7 @@ class TestStingerStopAndGo(unittest.TestCase):
 
   def test_short_scc_departure_can_close_the_gap_after_a_delayed_model_release(self):
     stop_action = make_action(-0.25, stop=True)
-    go_action = make_action(0.5)
+    go_action = make_action(0.0)
     self.assertEqual(self.step(make_lead(2.1), action=stop_action), (0.0, True))
     for frame in range(1, 21):
       distance = round(2.1 + frame * DT_MDL * 0.5, 1)
@@ -306,11 +353,13 @@ class TestStingerStopAndGo(unittest.TestCase):
     stopped_lead = make_lead(2.6)
     for _ in range(20):
       self.assertEqual(self.step(stopped_lead, action=stop_action), (0.0, True))
+    self.assertEqual(self.guard.stationary_restart_lead_id, 0)
     for _ in range(12):
       self.assertEqual(self.step(stopped_lead, action=go_action, plan_permits_restart=False), (0.0, True))
     cap, stop = self.step(stopped_lead, action=go_action)
     self.assertFalse(stop)
     self.assertTrue(self.guard.correcting_gap)
+    self.assertEqual(self.guard.stationary_restart_lead_id, 0)
     self.assertTrue(0.0 < cap < GAP_CORRECTION_SPEED)
 
     # If the lead takes off again while we creep, resume ordinary SCC following.
@@ -321,6 +370,7 @@ class TestStingerStopAndGo(unittest.TestCase):
       if not self.guard.correcting_gap:
         break
     self.assertFalse(stop or self.guard.correcting_gap)
+    self.assertEqual(self.guard.stationary_restart_lead_id, -1)
     self.assertEqual(cap, MAX_CREEP_ACCEL)
 
     cap, _ = self.step(make_lead(2.0, -0.25), action=go_action)

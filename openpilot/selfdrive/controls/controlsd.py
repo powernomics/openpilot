@@ -278,6 +278,8 @@ class Controls:
     cs.lateralPlanMonoTime = self.sm.logMonoTime['modelV2']
     cs.desiredCurvature = self.desired_curvature
     cs.longControlState = self.LoC.long_control_state
+    if self.stinger_stop_and_go is not None:
+      cs.stingerSccRestartLeadId = self.stinger_stop_and_go.stationary_restart_lead_id
     cs.upAccelCmd = float(self.LoC.pid.p)
     cs.uiAccelCmd = float(self.LoC.pid.i)
     cs.ufAccelCmd = float(self.LoC.pid.f)
