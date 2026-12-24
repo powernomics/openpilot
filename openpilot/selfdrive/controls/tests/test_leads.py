@@ -18,6 +18,13 @@ class TestLeads(OpenpilotTestCase):
     assert obstacle is not None and abs(obstacle['dRel'] - 24.0) < 1e-3
     assert obstacle['vLead'] == 0.0 and obstacle['aLeadK'] == 0.0
 
+    # The stopped vehicle remains a separate obstacle throughout deceleration.
+    for speed in (1.01, 0.99, 0.0):
+      model.velocity.x = [speed]
+      obstacle = get_stinger_vision_obstacle(speed, model, scc)
+      assert obstacle is not None and obstacle['vLead'] == 0.0
+    model.velocity.x = [12.5]
+
     scc.dRel, scc.vLead = 24.8, 0.0
     assert get_stinger_vision_obstacle(12.5, model, scc) is None
 
