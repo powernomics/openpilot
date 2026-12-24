@@ -23,16 +23,13 @@ from openpilot.selfdrive.controls.lib.latcontrol_torque import LatControlTorque
 from openpilot.selfdrive.controls.lib.longcontrol import LongControl
 from openpilot.selfdrive.controls.lib.stinger_lane_centering import StingerLaneCentering
 from openpilot.selfdrive.controls.lib.stinger_manual_steering import StingerManualSteering
-from openpilot.selfdrive.controls.lib.stinger_stop_and_go import (GAP_CORRECTION_BRAKE_RELEASE, MAX_LEAD_AGE_NS,
-                                                                 StingerStopAndGo, stinger_scc_control_lead)
-from openpilot.selfdrive.controls.radard import stinger_model_supports_scc_creep
+from openpilot.selfdrive.controls.lib.stinger_stop_and_go import stinger_scc_approach_accel_cap, stinger_scc_control_lead
 from openpilot.selfdrive.modeld.modeld import LAT_SMOOTH_SECONDS
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 
 State = log.SelfdriveState.OpenpilotState
 LaneChangeState = log.LaneChangeState
 LaneChangeDirection = log.LaneChangeDirection
-ButtonType = car.CarState.ButtonEvent.Type
 
 ACTUATOR_FIELDS = tuple(car.CarControl.Actuators.schema.fields.keys())
 STINGER_OPEN_ROAD_ACCEL = 1.0  # m/s²
@@ -74,9 +71,8 @@ class Controls:
     services = ['lateralDelay', 'vehicleParameters', 'lateralTorqueParameters', 'modelV2', 'selfdriveState',
                 'extrinsicsCalibration', 'deviceMotion', 'longitudinalPlan', 'lateralManeuverPlan', 'carState', 'carOutput',
                 'driverMonitoringState', 'onroadEvents', 'driverAssistance']
-    self.stinger_stop_and_go = None
-    if self.CP.openpilotLongitudinalControl and uses_scc_following(self.CP):
-      self.stinger_stop_and_go = StingerStopAndGo(self.CP, prefer_scc=True)
+    self.use_stinger_scc_long = self.CP.openpilotLongitudinalControl and uses_scc_following(self.CP)
+    if self.use_stinger_scc_long:
       services.extend(['radarState', 'radarTracks'])
     self.sm = messaging.SubMaster([*services, 'selfdriveStateSP'], poll='selfdriveState')
     self.pm = messaging.PubMaster(['carControl', 'controlsState'])
@@ -148,7 +144,7 @@ class Controls:
         self.sm.all_checks(['carState', 'selfdriveStateSP']), self.sm.updated['carState'])
       steering_limited = steering_limited or self.stinger_manual_steering.limiting
     CC.longActive = CC.enabled and not any(e.overrideLongitudinal for e in self.sm['onroadEvents']) and self.CP.openpilotLongitudinalControl
-    if self.stinger_stop_and_go is not None:
+    if self.use_stinger_scc_long:
       CC.longActive = CC.longActive and stinger_long_control_ready(CS)
 
     actuators = CC.actuators
@@ -168,32 +164,18 @@ class Controls:
     pid_accel_limits = self.CI.get_pid_accel_limits(self.CP, CS.vEgo, CS.vCruise * CV.KPH_TO_MS)
     a_target, should_stop = long_plan.aTarget, long_plan.shouldStop
     accel_cap = None
-    if self.stinger_stop_and_go is not None:
-      radar_state = self.sm['radarState']
-      model_time_ns = self.sm.logMonoTime['modelV2']
-      now_ns = max(self.sm.logMonoTime['carState'], model_time_ns, self.sm.logMonoTime['radarTracks'])
+    if self.use_stinger_scc_long:
+      now_ns = max(self.sm.logMonoTime[service] for service in ('carState', 'modelV2', 'radarTracks'))
       lead, lead_time_ns = stinger_scc_control_lead(self.sm, CS.vEgo, now_ns)
-      model_action = model_v2.action if self.sm.all_checks(['modelV2']) else None
-      resume_requested = self.sm.updated['carState'] and any(
-        button.pressed and button.type in (ButtonType.accelCruise, ButtonType.resumeCruise) for button in CS.buttonEvents)
-      plan_permits_restart = (math.isfinite(a_target) and a_target > 0.0 and not should_stop
-                              and self.sm.all_checks(['longitudinalPlan']) and long_plan.modelMonoTime > 0
-                              and 0 <= now_ns - long_plan.modelMonoTime <= MAX_LEAD_AGE_NS)
-      model_creep_ok = model_action is not None and lead is not None and stinger_model_supports_scc_creep(model_v2, lead)
-      accel_cap, hold_stop = self.stinger_stop_and_go.update(CS, CC.longActive, lead, lead_time_ns, now_ns,
-                                                            model_action=model_action, model_time_ns=model_time_ns,
-                                                            resume_requested=resume_requested, plan_permits_restart=plan_permits_restart,
-                                                            model_creep_ok=model_creep_ok)
-      if (CC.longActive and math.isfinite(a_target) and a_target > 0.0
-          and not (radar_state.leadOne.present or radar_state.leadTwo.present or should_stop or hold_stop)):
-        open_road_cap = min(STINGER_OPEN_ROAD_ACCEL, max(0.0, self.LoC.last_output_accel) + STINGER_OPEN_ROAD_ACCEL_RATE * DT_CTRL)
-        accel_cap = open_road_cap if accel_cap is None else min(accel_cap, open_road_cap)
+      if CC.longActive:
+        accel_cap = stinger_scc_approach_accel_cap(CS, self.CP, lead, now_ns - lead_time_ns)
+        radar_state = self.sm['radarState']
+        if (math.isfinite(a_target) and a_target > 0.0
+            and not (radar_state.leadOne.present or radar_state.leadTwo.present or should_stop)):
+          open_road_cap = min(STINGER_OPEN_ROAD_ACCEL, max(0.0, self.LoC.last_output_accel) + STINGER_OPEN_ROAD_ACCEL_RATE * DT_CTRL)
+          accel_cap = open_road_cap if accel_cap is None else min(accel_cap, open_road_cap)
       if accel_cap is not None:
-        if self.stinger_stop_and_go.correcting_gap and not (should_stop or hold_stop):
-          release_limit = self.LoC.last_output_accel + GAP_CORRECTION_BRAKE_RELEASE * DT_CTRL
-          accel_cap = min(accel_cap, release_limit)
         a_target = min(a_target, accel_cap) if math.isfinite(a_target) else accel_cap
-      should_stop = should_stop or hold_stop
     actuators.accel = float(self.LoC.update(CC.longActive, CS, a_target, should_stop, pid_accel_limits, accel_cap=accel_cap))
 
     # Steering PID loop and lateral MPC
@@ -291,8 +273,6 @@ class Controls:
     cs.lateralPlanMonoTime = self.sm.logMonoTime['modelV2']
     cs.desiredCurvature = self.desired_curvature
     cs.longControlState = self.LoC.long_control_state
-    if self.stinger_stop_and_go is not None:
-      cs.stingerSccRestartLeadId = self.stinger_stop_and_go.scc_restart_lead_id
     cs.upAccelCmd = float(self.LoC.pid.p)
     cs.uiAccelCmd = float(self.LoC.pid.i)
     cs.ufAccelCmd = float(self.LoC.pid.f)
