@@ -15,7 +15,7 @@ from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import LEAD_
 from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N, get_accel_from_plan, should_stop
 from openpilot.selfdrive.controls.lib.stinger_stop_and_go import (MAX_CREEP_ACCEL, MAX_LEAD_AGE_NS, MIN_SCC_OPENING_SPEED,
                                                                  MODEL_STOP_CAPTURE_SPEED, SCC_DEPARTURE_GAP, STOP_GAP,
-                                                                 scc_queue_blend, stinger_radar_is_valid)
+                                                                 scc_queue_blend, stinger_radar_is_valid, stinger_scc_stationary_restart)
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
 from openpilot.selfdrive.car.scc_following import scc_following_time, stinger_long_control_ready, uses_scc_following
 from openpilot.common.swaglog import cloudlog
@@ -87,6 +87,7 @@ class LongitudinalPlanner:
 
     radar_state = sm['radarState']
     queue_blend = 0.0
+    stationary_restart = False
     self.mpc.set_weights(prev_accel_constraint, personality=personality)
     if self.CP.openpilotLongitudinalControl:
       self.mpc.set_cur_state(self.v_desired_filter.x, self.output_a_target)
@@ -101,6 +102,8 @@ class LongitudinalPlanner:
         lead_time_ns = radar_state.mdMonoTime
         if lead_time_ns > 0 and 0 <= now_ns - lead_time_ns <= MAX_LEAD_AGE_NS:
           queue_blend = scc_queue_blend(v_ego, radar_state.leadOne)
+          if queue_blend > 0.0:
+            stationary_restart = stinger_scc_stationary_restart(sm, radar_state.leadOne, now_ns)
       stop_distance = STOP_DISTANCE - queue_blend * (STOP_DISTANCE - STOP_GAP)
       danger_factor = LEAD_DANGER_FACTOR + queue_blend * (1.0 - LEAD_DANGER_FACTOR)
       self.mpc.update(None if scc_lead else sm['modelV2'], radar_state, personality=personality, t_follow=t_follow,
@@ -139,11 +142,12 @@ class LongitudinalPlanner:
     cruise_should_stop = should_stop(v_ego, self.a_cruise)
 
     output_a_target_e2e = self.accel_boost.update(sm, output_a_target_e2e, curve_offset)
+    opening_gap = radar_state.leadOne.dRel >= SCC_DEPARTURE_GAP and radar_state.leadOne.vRel >= MIN_SCC_OPENING_SPEED
     if (queue_blend > 0.0 and v_ego <= MODEL_STOP_CAPTURE_SPEED and not output_should_stop_e2e
         and 0.0 <= model_action.desiredAcceleration < 0.1 and curve_offset == 0.0 and sm.all_checks(['modelV2'])
-        and radar_state.leadOne.dRel >= SCC_DEPARTURE_GAP and radar_state.leadOne.vRel >= MIN_SCC_OPENING_SPEED):
-      # Let a neutral model yield to the SCC plan while the stopped lead opens the gap.
-      # controlsd still requires continuous movement from the tracked SCC lead before releasing a hold.
+        and (opening_gap or stationary_restart)):
+      # A neutral model can yield to the SCC plan. For a stationary lead,
+      # controlsd must have confirmed movement before it stopped again.
       output_a_target_e2e = max(output_a_target_e2e, min(MAX_CREEP_ACCEL, output_a_target_mpc))
 
     candidates = [(output_a_target_mpc, self.mpc.source, output_should_stop_mpc),
