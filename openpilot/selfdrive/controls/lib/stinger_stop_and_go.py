@@ -18,6 +18,8 @@ MAX_CREEP_SPEED = 10.0 * CV.KPH_TO_MS
 QUEUE_LEAD_DISTANCE = 6.0
 QUEUE_FULL_SPEED = 5.0 * CV.KPH_TO_MS
 QUEUE_BLEND_END_SPEED = 15.0 * CV.KPH_TO_MS
+QUEUE_ACCEL_TRANSITION_DISTANCE = 2.5
+BRAKE_BUILDUP_NS = round(5 * DT_MDL * 1e9)
 MAX_CREEP_ACCEL = 0.5  # m/s² behind a nearby lead
 MAX_APPROACH_SPEED = 0.5  # m/s of extra closing speed
 GAP_CORRECTION_SPEED = 0.35  # m/s, when reapproaching a stopped lead
@@ -503,3 +505,49 @@ class StingerStopAndGo:
       transition = 0.0
     limit = creep_accel + transition * (ACCEL_MAX - creep_accel)
     return limit if limit < ACCEL_MAX else None, False
+
+
+def stinger_scc_approach_accel_cap(CS, CP, lead, age_ns):
+  # Shape a rolling approach. Standstill and release belong to the plan and LongControl.
+  v_ego = CS.vEgo
+  if (CS.standstill or not 0.0 < v_ego <= MAX_CREEP_SPEED or lead is None or not 0 <= age_ns <= MAX_LEAD_AGE_NS
+      or CS.gasPressed or CS.brakePressed or CS.regenBraking):
+    return None
+  queue_blend = scc_queue_blend(v_ego, lead)
+  if queue_blend <= 0.0:
+    return None
+
+  brake_limit = -CP.stopAccel
+  if lead.dRel <= STOP_GAP:
+    return -brake_limit
+
+  lead_speed = max(abs(lead.vLead), abs(v_ego + lead.vRel))
+  forward_gear = CS.gearShifter in SCC_FORWARD_GEARS
+  delay_ns = age_ns
+  if forward_gear and lead_speed <= MIN_OPENING_SPEED and abs(lead.yRel) <= 1.5 and lead.vRel < -SCC_REL_SPEED_TOLERANCE:
+    delay_ns += BRAKE_BUILDUP_NS
+  delay = CP.longitudinalActuatorDelay + DT_MDL + delay_ns * 1e-9
+  required_brake, travel_during_delay = stopping_brake(v_ego, CS.aEgo, delay, lead.dRel, STOP_GAP)
+  if required_brake >= brake_limit / 2.0:
+    return -min(required_brake, brake_limit)
+  if forward_gear and lead.dRel < GAP_CORRECTION_START and v_ego <= CRAWL_STOP_SPEED and lead_speed <= SCC_REL_SPEED_TOLERANCE:
+    return -min(brake_limit, max(CRAWL_STOP_DECEL, required_brake))
+
+  remaining = max(lead.dRel - STOP_GAP - travel_during_delay, 0.01)
+  transition = min(1.0, max(0.0, (lead.dRel - QUEUE_LEAD_DISTANCE) / QUEUE_ACCEL_TRANSITION_DISTANCE))
+  stopped_lead_weight = max(0.0, 1.0 - lead_speed / MIN_OPENING_SPEED)
+  brake_weight = min(1.0, max(0.0, (required_brake - COMFORT_BRAKE_START) / (COMFORT_BRAKE_FULL - COMFORT_BRAKE_START)))
+  speed_brake = (v_ego - remaining / GAP_CORRECTION_TAPER) / CREEP_RESPONSE_TIME
+  comfort_brake = max(required_brake * brake_weight, speed_brake) * stopped_lead_weight * queue_blend * (1.0 - transition)
+  if comfort_brake > 0.0:
+    return -comfort_brake
+
+  standstill_gap = STOP_GAP + (1.0 - queue_blend) * (QUEUE_LEAD_DISTANCE - STOP_GAP)
+  desired_gap = standstill_gap + scc_following_time(CS.cruiseState.leadDistanceBars) * v_ego
+  excess_gap = max(0.0, lead.dRel - desired_gap - travel_during_delay)
+  extra_speed = min(MAX_APPROACH_SPEED, excess_gap / CREEP_RESPONSE_TIME)
+  approach_speed = min(MAX_APPROACH_SPEED, remaining / CREEP_RESPONSE_TIME)
+  speed_error = max(0.0, lead.vRel + extra_speed, approach_speed - v_ego)
+  creep_accel = min(MAX_CREEP_ACCEL, speed_error / CREEP_RESPONSE_TIME)
+  limit = creep_accel + transition * (ACCEL_MAX - creep_accel)
+  return limit if limit < ACCEL_MAX else None
