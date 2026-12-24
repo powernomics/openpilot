@@ -156,16 +156,15 @@ class Controls:
     pid_accel_limits = self.CI.get_pid_accel_limits(self.CP, CS.vEgo, CS.vCruise * CV.KPH_TO_MS)
     a_target, should_stop = long_plan.aTarget, long_plan.shouldStop
     accel_cap = None
-    if self.use_stinger_scc_long:
+    if self.use_stinger_scc_long and CC.longActive:
       now_ns = max(self.sm.logMonoTime[service] for service in ('carState', 'modelV2', 'radarTracks'))
       lead, lead_time_ns = stinger_scc_control_lead(self.sm, CS.vEgo, now_ns)
-      if CC.longActive:
-        accel_cap = stinger_scc_approach_accel_cap(CS, self.CP, lead, now_ns - lead_time_ns)
-        radar_state = self.sm['radarState']
-        if (math.isfinite(a_target) and a_target > 0.0
-            and not (radar_state.leadOne.present or radar_state.leadTwo.present or should_stop)):
-          open_road_cap = min(STINGER_OPEN_ROAD_ACCEL, max(0.0, self.LoC.last_output_accel) + STINGER_OPEN_ROAD_ACCEL_RATE * DT_CTRL)
-          accel_cap = open_road_cap if accel_cap is None else min(accel_cap, open_road_cap)
+      accel_cap = stinger_scc_approach_accel_cap(CS, self.CP, lead, now_ns - lead_time_ns)
+      radar_state = self.sm['radarState']
+      if (math.isfinite(a_target) and a_target > 0.0
+          and not (radar_state.leadOne.present or radar_state.leadTwo.present or should_stop)):
+        open_road_cap = min(STINGER_OPEN_ROAD_ACCEL, max(0.0, self.LoC.last_output_accel) + STINGER_OPEN_ROAD_ACCEL_RATE * DT_CTRL)
+        accel_cap = open_road_cap if accel_cap is None else min(accel_cap, open_road_cap)
       if accel_cap is not None:
         a_target = min(a_target, accel_cap) if math.isfinite(a_target) else accel_cap
     actuators.accel = float(self.LoC.update(CC.longActive, CS, a_target, should_stop, pid_accel_limits, accel_cap=accel_cap))
