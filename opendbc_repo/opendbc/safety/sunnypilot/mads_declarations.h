@@ -27,9 +27,7 @@ typedef enum __attribute__((packed)) {
   MADS_DISENGAGE_REASON_NONE = 0,                         ///< No disengagement
   MADS_DISENGAGE_REASON_BRAKE = 1,                        ///< Brake pedal pressed
   MADS_DISENGAGE_REASON_LAG = 2,                          ///< System lag detected
-  MADS_DISENGAGE_REASON_BUTTON = 4,                       ///< User button press
   MADS_DISENGAGE_REASON_ACC_MAIN_OFF = 8,                 ///< ACC system turned off
-  MADS_DISENGAGE_REASON_NON_PCM_ACC_MAIN_DESYNC = 16,     ///< ACC sync error
   MADS_DISENGAGE_REASON_HEARTBEAT_ENGAGED_MISMATCH = 32,  ///< Heartbeat mismatch
   MADS_DISENGAGE_REASON_STEERING_DISENGAGE = 64,          ///< Steering disengage
 } DisengageReason;
@@ -41,8 +39,6 @@ typedef enum __attribute__((packed)) {
 #define ALT_EXP_ENABLE_MADS 1024
 #define ALT_EXP_MADS_DISENGAGE_LATERAL_ON_BRAKE 2048
 #define ALT_EXP_MADS_PAUSE_LATERAL_ON_BRAKE 4096
-
-#define MISMATCH_DEFAULT_THRESHOLD 25
 
 // ===============================
 // Data Structures
