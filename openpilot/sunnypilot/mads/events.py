@@ -66,10 +66,6 @@ class EventsBase:
             ret.append(alert)
     return ret
 
-  def add_from_msg(self, events):
-    for e in events:
-      bisect.insort(self.events, e.name.raw)
-
   def to_msg(self):
     ret = []
     for event_name in self.events:
