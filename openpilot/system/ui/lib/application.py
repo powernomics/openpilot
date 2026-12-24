@@ -86,6 +86,7 @@ class FontWeight(StrEnum):
   NORMAL = "Inter-Regular.ttf" if BIG_UI else "Inter-Medium.ttf"
   MEDIUM = "Inter-Medium.ttf"
   BOLD = "Inter-Bold.ttf"
+  ALERT = "Inter-ExtraBold.ttf"
   SEMI_BOLD = "Inter-SemiBold.ttf"
   UNIFONT = "unifont.otf"
 
@@ -740,13 +741,21 @@ class GuiApplication:
     orig_draw_text_ex = vars(rl).setdefault("_orig_draw_text_ex", rl.draw_text_ex)
 
     def _draw_text_ex_scaled(font, text, position, font_size, spacing, tint):
+      bold_alert = multilang.language == "ko" and font is self._fonts.get(FontWeight.ALERT)
       font = font_fallback(font)
       font_size *= FONT_SCALE
       layout = layout_korean_text(font, text, font_size, spacing)
-      if layout is None:
+      if layout is None and not bold_alert:
         return orig_draw_text_ex(font, text, position, font_size, spacing, tint)
-      for run_font, run, x, y in layout[0]:
-        orig_draw_text_ex(run_font, run, rl.Vector2(position.x + x, position.y + y), font_size, spacing, tint)
+      runs = layout[0] if layout is not None else ((font, text, 0.0, 0.0),)
+      for run_font, run, x, y in runs:
+        run_position = rl.Vector2(position.x + x, position.y + y)
+        orig_draw_text_ex(run_font, run, run_position, font_size, spacing, tint)
+        if bold_alert:
+          # Bold rendering for the Korean fallback fonts uses their existing glyph metrics.
+          stroke = font_size * 0.018
+          for offset in (-stroke, stroke):
+            orig_draw_text_ex(run_font, run, rl.Vector2(run_position.x + offset, run_position.y), font_size, spacing, tint)
 
     vars(rl).update(draw_text_ex=_draw_text_ex_scaled)
 
