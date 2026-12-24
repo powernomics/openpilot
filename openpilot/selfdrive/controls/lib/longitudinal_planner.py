@@ -18,7 +18,7 @@ from openpilot.selfdrive.controls.lib.stinger_stop_and_go import (CRAWL_STOP_DEC
                                                                  MIN_SCC_OPENING_SPEED, MIN_RESTART_MODEL_ACCEL,
                                                                  MODEL_STOP_CAPTURE_SPEED, SCC_DEPARTURE_GAP, STOP_GAP, stopping_brake,
                                                                  scc_queue_blend, stinger_radar_is_valid, stinger_scc_confirmed_restart)
-from openpilot.selfdrive.controls.radard import STINGER_VISION_STOP_SPEED, get_stinger_vision_obstacle
+from openpilot.selfdrive.controls.radard import STINGER_VISION_STOP_SPEED, get_stinger_vision_obstacle, stinger_model_supports_scc_creep
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
 from openpilot.selfdrive.car.scc_following import scc_following_time, stinger_long_control_ready, uses_scc_following
 from openpilot.common.swaglog import cloudlog
@@ -160,6 +160,11 @@ class LongitudinalPlanner:
     cruise_should_stop = should_stop(v_ego, self.a_cruise)
 
     output_a_target_e2e = self.accel_boost.update(sm, output_a_target_e2e, curve_offset)
+    if (confirmed_scc_restart and output_should_stop_e2e and v_ego <= MODEL_STOP_CAPTURE_SPEED
+        and not output_should_stop_mpc and not cruise_should_stop and output_a_target_mpc > 0.0
+        and curve_offset == 0.0 and sm.all_checks(['modelV2'])
+        and stinger_model_supports_scc_creep(sm['modelV2'], radar_state.leadOne)):
+      output_should_stop_e2e = False
     opening_gap = radar_state.leadOne.dRel >= SCC_DEPARTURE_GAP and radar_state.leadOne.vRel >= MIN_SCC_OPENING_SPEED
     min_restart_accel = MIN_RESTART_MODEL_ACCEL if confirmed_scc_restart else 0.0
     if ((confirmed_scc_restart or (queue_blend > 0.0 and opening_gap)) and v_ego <= MODEL_STOP_CAPTURE_SPEED
