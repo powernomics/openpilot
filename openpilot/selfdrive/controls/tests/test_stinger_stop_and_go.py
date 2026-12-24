@@ -30,11 +30,12 @@ class TestStingerStopAndGo(unittest.TestCase):
     self.CS = CarState.new_message(canValid=True, standstill=True, gearShifter=CarState.GearShifter.drive)
     self.now_ns = 1_000_000_000
 
-  def step(self, lead, *, active=True, age_ns=0, action=None, model_age_ns=0, resume=False, plan_permits_restart=True):
+  def step(self, lead, *, active=True, age_ns=0, action=None, model_age_ns=0, resume=False, plan_permits_restart=True,
+           model_creep_ok=False):
     self.now_ns += round(DT_MDL * 1e9)
     return self.guard.update(self.CS, active, lead, self.now_ns - age_ns, self.now_ns,
                              model_action=action, model_time_ns=self.now_ns - model_age_ns,
-                             resume_requested=resume, plan_permits_restart=plan_permits_restart)
+                             resume_requested=resume, plan_permits_restart=plan_permits_restart, model_creep_ok=model_creep_ok)
 
   def test_small_range_steps_cannot_release_a_close_stop(self):
     self.assertEqual(self.step(make_lead(2.1)), (0.0, True))
@@ -326,6 +327,28 @@ class TestStingerStopAndGo(unittest.TestCase):
         break
     self.assertEqual(self.guard.scc_restart_lead_id, lead.radarTrackId)
     self.assertEqual(self.step(lead, action=weak_clear), (MAX_CREEP_ACCEL, False))
+
+  def test_creep_permission_releases_only_a_confirmed_departure(self):
+    stop_action = make_action(-0.25, stop=True)
+    low_speed_action = log.ModelDataV2.Action.new_message(desiredAcceleration=0.08, shouldStop=True,
+                                                         stopWithPositiveAcceleration=True)
+    self.assertEqual(self.step(make_lead(2.1), action=stop_action), (0.0, True))
+    for _ in range(16):
+      self.assertEqual(self.step(make_lead(2.1), action=low_speed_action, model_creep_ok=True), (0.0, True))
+
+    for frame in range(1, 32):
+      lead = make_lead(round(2.1 + frame * DT_MDL * 0.5, 1), 0.5)
+      self.assertEqual(self.step(lead, action=low_speed_action), (0.0, True))
+      if self.guard.scc_restart_lead_id == lead.radarTrackId:
+        break
+    self.assertEqual(self.guard.scc_restart_lead_id, lead.radarTrackId)
+    for _ in range(12):
+      cap, stop = self.step(lead, action=low_speed_action, model_creep_ok=True)
+    self.assertEqual((cap, stop), (MAX_CREEP_ACCEL, False))
+    while lead.dRel < 6.25:
+      lead = make_lead(lead.dRel + 0.05, 1.0)
+      self.assertEqual(self.step(lead, action=low_speed_action, model_creep_ok=True), (MAX_CREEP_ACCEL, False))
+    self.assertEqual(self.step(lead, action=stop_action), (0.0, True))
 
   def test_new_lead_cannot_release_an_unaccompanied_model_stop(self):
     self.assertEqual(self.step(None, action=make_action(-0.25, stop=True)), (0.0, True))
