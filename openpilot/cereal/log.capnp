@@ -1167,6 +1167,7 @@ struct ModelDataV2 {
     desiredCurvature @0 :Float32;
     desiredAcceleration @1 :Float32;
     shouldStop @2 :Bool;
+    stopWithPositiveAcceleration @3 :Bool; # Standstill stop heuristic with a positive unsmoothed model request.
   }
 
   deprecated :group {
