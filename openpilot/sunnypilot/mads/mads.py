@@ -32,7 +32,6 @@ class ModularAssistiveDrivingSystem:
 
     self.enabled = False
     self.active = False
-    self.available = False
     self.lateral_mismatch_counter = 0
     self.allow_always = False
     self.no_main_cruise = False
@@ -53,12 +52,11 @@ class ModularAssistiveDrivingSystem:
 
     # read params on init
     self.enabled_toggle = self.params.get_bool("Mads")
-    self.main_enabled_toggle = self.params.get_bool("MadsMainCruiseAllowed")
     self.steering_mode_on_brake = read_steering_mode_param(self.CP, self.CP_SP, self.params)
-    self.unified_engagement_mode = self.params.get_bool("MadsUnifiedEngagementMode")
+    self.read_params()
 
   def read_params(self):
-    self.main_enabled_toggle = self.params.get_bool("MadsMainCruiseAllowed")
+    self.main_enabled_toggle = self.CP.carFingerprint == CAR.KIA_STINGER or self.params.get_bool("MadsMainCruiseAllowed")
     self.unified_engagement_mode = self.params.get_bool("MadsUnifiedEngagementMode")
 
   def pedal_pressed_non_gas_pressed(self, CS: structs.CarState) -> bool:
@@ -164,7 +162,7 @@ class ModularAssistiveDrivingSystem:
       if self.block_unified_engagement_mode():
         self.events.remove(EventName.pcmEnable)
         self.events.remove(EventName.buttonEnable)
-    elif self.CP.carFingerprint == CAR.KIA_STINGER or self.main_enabled_toggle:
+    elif self.main_enabled_toggle:
       if CS.cruiseState.available and not self.selfdrive.CS_prev.cruiseState.available:
         self.events_sp.add(EventNameSP.lkasEnable)
 
