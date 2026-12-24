@@ -40,6 +40,7 @@ SCC_REACQUIRE_MAX_NS = round(4 * DT_MDL * 1e9)
 SCC_STOP_REACQUIRE_MAX_NS = 1_000_000_000
 SCC_REACQUIRE_LATERAL_TOLERANCE = 0.25  # m
 SCC_REACQUIRE_SPEED_TOLERANCE = 0.6  # m/s
+SCC_DEPARTURE_ACCEL_LIMIT = 2.0  # m/s², plausible lead acceleration while SCC is briefly unavailable
 SCC_STOP_LEAD_RECOVERY_NS = 600_000_000
 MODEL_STOP_CAPTURE_SPEED = 0.5  # m/s, before reporting standstill
 MIN_RESTART_MODEL_ACCEL = -0.1  # Ignore only weak model deceleration after a confirmed SCC departure.
@@ -151,11 +152,11 @@ class StoppedLeadSample(NamedTuple):
   lateral_position: float
 
 
-def scc_reacquired(previous, lead, lead_time_ns, *, max_age_ns=SCC_REACQUIRE_MAX_NS) -> bool:
+def scc_reacquired(previous, lead, lead_time_ns, *, max_age_ns=SCC_REACQUIRE_MAX_NS, speed_tolerance=SCC_REACQUIRE_SPEED_TOLERANCE) -> bool:
   dt_ns = lead_time_ns - previous.time_ns
   predicted_change = (previous.relative_speed + lead.vRel) * 0.5 * dt_ns * 1e-9
   return (0 < dt_ns <= max_age_ns
-          and abs(lead.vRel - previous.relative_speed) <= SCC_REACQUIRE_SPEED_TOLERANCE
+          and abs(lead.vRel - previous.relative_speed) <= speed_tolerance
           and abs(lead.yRel - previous.lateral_position) <= SCC_REACQUIRE_LATERAL_TOLERANCE
           and abs(lead.dRel - previous.distance - predicted_change) <= SCC_RANGE_TOLERANCE)
 
@@ -219,14 +220,19 @@ class StingerStopAndGo:
     distance_change = lead.dRel - previous.distance if previous is not None else 0.0
     expected_change = lead.vRel * dt_ns * 1e-9
     if self.stopped_lead_missing and previous is not None and previous.track_id != lead.radarTrackId:
-      stationary_match = max(abs(previous.relative_speed), abs(lead.vRel)) <= SCC_REL_SPEED_TOLERANCE
-      # A longer loss needs either another stationary sample or measured
-      # opening of at least one SCC distance step before we retain the identity.
+      # The first reading can show a speed step before the range steps up.
+      stationary_match = (abs(previous.relative_speed) <= SCC_REL_SPEED_TOLERANCE
+                          and abs(lead.vRel) <= MIN_SCC_OPENING_SPEED + SCC_REL_SPEED_TOLERANCE)
       opening_match = lead.vRel >= MIN_SCC_OPENING_SPEED and distance_change >= 0.09
       max_age = SCC_STOP_REACQUIRE_MAX_NS if stationary_match or opening_match else SCC_REACQUIRE_MAX_NS
+      # Account for acceleration during a measured opening and one combined
+      # SCC speed step of quantization error. Range and lateral checks still apply.
+      speed_tolerance = SCC_REACQUIRE_SPEED_TOLERANCE
+      if opening_match:
+        speed_tolerance = max(speed_tolerance, SCC_DEPARTURE_ACCEL_LIMIT * dt_ns * 1e-9 + 2 * SCC_REL_SPEED_TOLERANCE)
       if (previous.track_id == self.model_stop.stopped_lead_id
           and v_ego <= SCC_REL_SPEED_TOLERANCE and min(previous.relative_speed, lead.vRel) >= -SCC_REL_SPEED_TOLERANCE
-          and scc_reacquired(previous, lead, lead_time_ns, max_age_ns=max_age)):
+          and scc_reacquired(previous, lead, lead_time_ns, max_age_ns=max_age, speed_tolerance=speed_tolerance)):
         self.model_stop.stopped_lead_id = lead.radarTrackId
 
     # Reassociation only preserves the model-stop identity. Accumulate a fresh

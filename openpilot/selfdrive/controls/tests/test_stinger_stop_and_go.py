@@ -394,6 +394,31 @@ class TestStingerStopAndGo(unittest.TestCase):
     self.assertFalse(stop)
     self.assertGreater(cap, 0.0)
 
+  def test_reacquired_departure_survives_speed_and_range_quantization(self):
+    for previous_gap, previous_speed, missing_ticks, new_gap, new_speed in (
+        (3.1, 0.0, 14, 3.1, 0.1),
+        (2.3, 0.5, 7, 2.6, 1.1),
+    ):
+      with self.subTest(new_speed=new_speed):
+        self.guard.reset()
+        stop_action = make_action(0.0, stop=True)
+        self.step(make_lead(previous_gap, previous_speed), action=stop_action)
+        for _ in range(missing_ticks):
+          self.step(None, action=stop_action)
+        opening = make_action(0.65)
+        self.assertEqual(self.step(make_lead(new_gap, new_speed, track_id=17), action=opening), (0.0, True))
+        self.assertEqual(self.guard.model_stop.stopped_lead_id, 17)
+        for frame in range(1, 100):
+          distance = round(new_gap + frame * DT_MDL * new_speed, 1)
+          self.assertEqual(self.step(make_lead(distance, new_speed, track_id=17), action=stop_action), (0.0, True))
+        for frame in range(100, 125):
+          distance = round(new_gap + frame * DT_MDL * new_speed, 1)
+          cap, stopped = self.step(make_lead(distance, new_speed, track_id=17), action=opening)
+          if not stopped:
+            break
+        self.assertFalse(stopped)
+        self.assertGreater(cap, 0.0)
+
   def test_model_stop_rejects_an_unconfirmed_scc_reacquisition(self):
     stop_action = make_action(-0.25, stop=True)
     go_action = make_action(0.5)
