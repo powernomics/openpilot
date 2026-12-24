@@ -112,7 +112,6 @@ static inline void m_update_control_state(void) {
       m_mads_state.controls_requested_lateral = true;
     } else if (m_mads_state.braking.current) {
       allowed = false;
-    } else {
     }
   }
 
