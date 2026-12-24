@@ -24,6 +24,7 @@ from openpilot.selfdrive.controls.lib.longcontrol import LongControl
 from openpilot.selfdrive.controls.lib.stinger_lane_centering import StingerLaneCentering
 from openpilot.selfdrive.controls.lib.stinger_stop_and_go import (GAP_CORRECTION_BRAKE_RELEASE, MAX_LEAD_AGE_NS,
                                                                  StingerStopAndGo, stinger_scc_control_lead)
+from openpilot.selfdrive.controls.radard import stinger_model_supports_scc_creep
 from openpilot.selfdrive.modeld.modeld import LAT_SMOOTH_SECONDS
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 
@@ -170,9 +171,11 @@ class Controls:
       plan_permits_restart = (math.isfinite(a_target) and a_target > 0.0 and not should_stop
                               and self.sm.all_checks(['longitudinalPlan']) and long_plan.modelMonoTime > 0
                               and 0 <= now_ns - long_plan.modelMonoTime <= MAX_LEAD_AGE_NS)
+      model_creep_ok = model_action is not None and lead is not None and stinger_model_supports_scc_creep(model_v2, lead)
       accel_cap, hold_stop = self.stinger_stop_and_go.update(CS, CC.longActive, lead, lead_time_ns, now_ns,
                                                             model_action=model_action, model_time_ns=model_time_ns,
-                                                            resume_requested=resume_requested, plan_permits_restart=plan_permits_restart)
+                                                            resume_requested=resume_requested, plan_permits_restart=plan_permits_restart,
+                                                            model_creep_ok=model_creep_ok)
       if (CC.longActive and math.isfinite(a_target) and a_target > 0.0
           and not (radar_state.leadOne.present or radar_state.leadTwo.present or should_stop or hold_stop)):
         open_road_cap = min(STINGER_OPEN_ROAD_ACCEL, max(0.0, self.LoC.last_output_accel) + STINGER_OPEN_ROAD_ACCEL_RATE * DT_CTRL)
