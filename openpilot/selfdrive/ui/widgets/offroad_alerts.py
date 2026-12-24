@@ -6,13 +6,28 @@ from dataclasses import dataclass
 from openpilot.common.params import Params
 from openpilot.common.hardware import HARDWARE
 from openpilot.system.ui.lib.application import gui_app, FontWeight, FONT_SCALE
-from openpilot.system.ui.lib.multilang import tr
+from openpilot.system.ui.lib.multilang import tr, trn
 from openpilot.system.ui.lib.scroll_panel import GuiScrollPanel
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.lib.wrap_text import wrap_text
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.html_render import HtmlRenderer
 from openpilot.selfdrive.selfdrived.alertmanager import OFFROAD_ALERTS
+
+
+def format_offroad_alert(alert: dict) -> str:
+  extra = alert.get("extra", "")
+  amount, _, unit = extra.partition(" ")
+  if unit in ("hour", "hours") and amount.isdecimal():
+    hours = int(amount)
+    extra = trn("{hours} hour", "{hours} hours", hours).format(hours=hours)
+  elif extra == "lateral":
+    extra = tr("lateral")
+  elif extra == "longitudinal":
+    extra = tr("longitudinal")
+  else:
+    extra = tr(extra)
+  return tr(alert.get("text", "")).replace("%1", extra)
 
 
 class AlertColors:
@@ -218,7 +233,7 @@ class OffroadAlert(AbstractAlert):
       alert_json = self.params.get(alert_data.key)
 
       if alert_json:
-        text = alert_json.get("text", "").replace("%1", alert_json.get("extra", ""))
+        text = format_offroad_alert(alert_json)
 
       alert_data.text = text
       alert_data.visible = bool(text)

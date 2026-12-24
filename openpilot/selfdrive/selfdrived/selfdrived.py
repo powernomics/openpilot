@@ -26,6 +26,7 @@ from openpilot.selfdrive.selfdrived.alertmanager import AlertManager, set_offroa
 from openpilot.sunnypilot.mads.events import EventsSP
 from openpilot.sunnypilot.mads.helpers import set_car_specific_params
 from openpilot.sunnypilot.mads.mads import ModularAssistiveDrivingSystem
+from openpilot.system.ui.lib.multilang import multilang, tr
 
 from openpilot.common.version import get_build_metadata
 from openpilot.common.hardware import HARDWARE
@@ -568,6 +569,9 @@ class SelfdriveD:
     ss.alertHudVisual = self.AM.current_alert.visual_alert
     if ss.alertType == f"canError/{ET.PERMANENT}" and CS.canErrorDetail:
       ss.alertText2 = CS.canErrorDetail
+      if CS.canErrorDetail.startswith("CAN0 after relay: "):
+        messages = CS.canErrorDetail.removeprefix("CAN0 after relay: ")
+        ss.alertText2 = tr("CAN0 after relay: {messages}").format(messages=messages)
       ss.alertSize = log.SelfdriveState.AlertSize.mid
 
     self.pm.send('selfdriveState', ss_msg)
@@ -629,6 +633,7 @@ class SelfdriveD:
   # file reads can block for 100+ ms when the disk is busy, so keep them off the 100 Hz loop
   def params_thread(self, evt):
     while not evt.is_set():
+      multilang.refresh_language()
       self.chestnut_loading = self.params.get_bool("ChestnutLoading")
       self.chestnut_active = self.params.get("ChestnutActive")
       self.is_metric = self.params.get_bool("IsMetric")

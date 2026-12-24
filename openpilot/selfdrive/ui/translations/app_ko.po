@@ -409,7 +409,7 @@ msgstr "LTE"
 
 #: openpilot/selfdrive/ui/layouts/settings/developer.py
 msgid "Lateral Maneuver Mode"
-msgstr ""
+msgstr "조향 시험 모드"
 
 #: openpilot/selfdrive/ui/layouts/settings/developer.py
 msgid "Longitudinal Maneuver Mode"
@@ -930,3 +930,792 @@ msgstr "주행 화면의 예상 경로에 흐르는 무지개 효과를 표시�
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
 msgid "Could not save the rainbow path setting."
 msgstr "레인보우 주행 경로 설정을 저장하지 못했습니다."
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "BRAKE!"
+msgstr "브레이크를 밟으세요!"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Emergency Braking: Risk of Collision"
+msgstr "충돌 위험 · 긴급 제동"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Stock AEB: Risk of Collision"
+msgstr "충돌 위험 · 차량 긴급 제동"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "AEB: Risk of Collision"
+msgstr "충돌 위험 · 긴급 제동"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Risk of Collision"
+msgstr "충돌 위험"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "TAKE CONTROL"
+msgstr "직접 운전하세요"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Take Control"
+msgstr "직접 운전하세요"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "take control"
+msgstr "직접 운전하세요"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "DISENGAGE IMMEDIATELY"
+msgstr "즉시 주행 보조를 끄세요"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Resume Driving Manually"
+msgstr "직접 운전을 계속하세요"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "PAY ATTENTION"
+msgstr "전방을 주시하세요"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Pay Attention"
+msgstr "전방을 주시하세요"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Driver Distracted"
+msgstr "운전자 전방 주시 이탈"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Driver Unresponsive"
+msgstr "운전자 반응 없음"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Sleep Detected"
+msgstr "졸음이 감지됨"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Touch Steering Wheel"
+msgstr "핸들을 잡으세요"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Touch Steering Wheel: No Face Detected"
+msgstr "얼굴이 감지되지 않습니다. 핸들을 잡으세요"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Too Distracted"
+msgstr "운전자 주의 부족"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Pay Attention to Engage"
+msgstr "작동하려면 전방을 주시하세요"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Unavailable Until Restart"
+msgstr "재시작 후 사용할 수 있습니다"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "{minutes} minute Left"
+msgid_plural "{minutes} minutes Left"
+msgstr[0] "{minutes}분 남음"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Be ready to take over at any time"
+msgstr "언제든 직접 운전할 수 있도록 준비하세요"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Always keep hands on wheel and eyes on road"
+msgstr "항상 핸들을 잡고 전방을 주시하세요"
+
+#: openpilot/sunnypilot/mads/events.py
+msgid "Automatic Lane Centering is OFF"
+msgstr "차선 중앙 유지 꺼짐"
+
+#: openpilot/sunnypilot/mads/events.py
+msgid "Manual Steering Required"
+msgstr "직접 조향하세요"
+
+#: openpilot/sunnypilot/mads/events.py
+msgid "Manual Speed Control Required"
+msgstr "차량 속도를 직접 조절하세요"
+
+#: openpilot/sunnypilot/mads/events.py
+msgid "Smart/Adaptive Cruise Control: OFF"
+msgstr "스마트 크루즈 컨트롤 꺼짐"
+
+#: openpilot/sunnypilot/mads/events.py
+msgid "Controls Mismatch: Lateral"
+msgstr "조향 제어 상태 불일치"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Steering Assist Temporarily Unavailable"
+msgstr "조향 보조를 일시적으로 사용할 수 없습니다"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Steering Temporarily Unavailable"
+msgstr "조향 보조 일시 제한"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Steer Assist Unavailable Below {speed}"
+msgstr "{speed} 미만에서는 조향 보조 사용 불가"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Vehicle Steering Time Limit"
+msgstr "차량 조향 보조 시간 한도 도달"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Turn Exceeds Steering Limit"
+msgstr "커브에서 조향 보조 한도 초과"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "turn exceeds limit"
+msgstr "커브에서 조향 보조 한도 초과"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Lane Departure Detected"
+msgstr "차선 이탈 감지"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Stock LKAS: Lane Departure Detected"
+msgstr "차량 차선 유지 장치에서 차선 이탈 감지"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Steer Left to Start Lane Change Once Safe"
+msgstr "안전을 확인한 뒤 왼쪽으로 핸들을 움직여 차선을 변경하세요"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Steer Right to Start Lane Change Once Safe"
+msgstr "안전을 확인한 뒤 오른쪽으로 핸들을 움직여 차선을 변경하세요"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Steer Left"
+msgstr "왼쪽으로 핸들을 돌리세요"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Steer Right"
+msgstr "오른쪽으로 핸들을 돌리세요"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Car Detected in Blindspot"
+msgstr "사각지대 차량 감지"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Car in Blindspot"
+msgstr "사각지대에 차량이 있습니다"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Confirm Lane Change"
+msgstr "차선 변경을 확인하세요"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Changing Lanes"
+msgstr "차선 변경 중"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Steering Pressed"
+msgstr "운전자 조향 개입"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Invalid LKAS setting"
+msgstr "차선 유지 보조 설정 확인"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Toggle stock LKAS on or off to engage"
+msgstr "차량의 차선 유지 보조 설정을 전환하세요"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Enable your car's LKAS to engage"
+msgstr "차량의 차선 유지 보조를 켜세요"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Disable your car's stock LKAS to engage"
+msgstr "차량의 순정 차선 유지 보조를 끄세요"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "LKAS Fault: Restart the Car"
+msgstr "차선 유지 보조 이상 · 차량을 다시 시동하세요"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "LKAS Fault: Restart the car to engage"
+msgstr "차선 유지 보조 이상 · 다시 시동한 뒤 작동하세요"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "openpilot will disengage"
+msgstr "openpilot 주행 보조가 곧 해제됩니다"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "openpilot Canceled"
+msgstr "openpilot 주행 보조 해제"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Adaptive Cruise Disabled"
+msgstr "스마트 크루즈 해제됨"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Cruise Canceled"
+msgstr "크루즈가 해제됨"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Cruise Is Off"
+msgstr "크루즈 꺼짐"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Cruise was on at startup"
+msgstr "시동 시 크루즈가 켜져 있었습니다"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Cruise Fault: Restart the Car"
+msgstr "크루즈 이상 · 차량을 다시 시동하세요"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Cruise Fault: Restart the car to engage"
+msgstr "크루즈 이상 · 다시 시동한 뒤 작동하세요"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Enable Adaptive Cruise to Engage"
+msgstr "스마트 크루즈를 켜세요"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Enable Main Switch to Engage"
+msgstr "크루즈 메인 스위치를 켜세요"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Switch to Traffic-Aware Cruise Control to engage"
+msgstr "트래픽 어웨어 크루즈 컨트롤로 전환하세요"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Press Resume"
+msgstr "RES를 누르세요"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Press Resume to Exit Brake Hold"
+msgstr "브레이크 홀드를 해제하려면 RES를 누르세요"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Press Resume to Exit Standstill"
+msgstr "다시 출발하려면 RES를 누르세요"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Press Set to Engage"
+msgstr "작동하려면 SET을 누르세요"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Release Brake to Engage"
+msgstr "작동하려면 브레이크 페달에서 발을 떼세요"
+
+#: openpilot/selfdrive/selfdrived/events.py
+#: openpilot/sunnypilot/mads/events.py
+msgid "Pedal Pressed"
+msgstr "페달을 밟고 있습니다"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Cancel Pressed"
+msgstr "취소 버튼을 눌렀습니다"
+
+#: openpilot/selfdrive/selfdrived/events.py
+#: openpilot/sunnypilot/mads/events.py
+msgid "Parking Brake Engaged"
+msgstr "주차 브레이크가 걸려 있습니다"
+
+#: openpilot/sunnypilot/mads/events.py
+msgid "Brake Hold Active"
+msgstr "브레이크 홀드 작동 중"
+
+#: openpilot/selfdrive/selfdrived/events.py
+#: openpilot/sunnypilot/mads/events.py
+msgid "Gear not D"
+msgstr "기어가 D단이 아닙니다"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Reverse"
+msgstr "후진"
+
+#: openpilot/selfdrive/selfdrived/events.py
+#: openpilot/sunnypilot/mads/events.py
+msgid ""
+"Reverse\n"
+"Gear"
+msgstr ""
+"후진\n"
+"기어"
+
+#: openpilot/selfdrive/selfdrived/events.py
+#: openpilot/sunnypilot/mads/events.py
+msgid "Reverse Gear"
+msgstr "후진 기어"
+
+#: openpilot/selfdrive/selfdrived/events.py
+#: openpilot/sunnypilot/mads/events.py
+msgid "Door Open"
+msgstr "문이 열려 있습니다"
+
+#: openpilot/selfdrive/selfdrived/events.py
+#: openpilot/sunnypilot/mads/events.py
+msgid "Seatbelt Unlatched"
+msgstr "안전벨트를 매세요"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Speed Too High"
+msgstr "속도가 너무 높습니다"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Speed too low"
+msgstr "속도가 너무 낮습니다"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Slow down to engage"
+msgstr "속도를 줄인 뒤 작동하세요"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Drive above {speed} to engage"
+msgstr "작동하려면 {speed}보다 빠르게 주행하세요"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Car Not Ready"
+msgstr "차량 준비 중"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Car Unrecognized"
+msgstr "차량을 인식하지 못했습니다"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Unknown Vehicle Variant"
+msgstr "차량 세부 모델을 확인할 수 없습니다"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Dashcam mode"
+msgstr "블랙박스 모드"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Dashcam Mode"
+msgstr "블랙박스 모드"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Dashcam mode for unsupported car"
+msgstr "미지원 차량 · 블랙박스 모드"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Security Key Not Available"
+msgstr "차량 인증 키를 사용할 수 없습니다"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Electronic Stability Control Active"
+msgstr "차체 자세 제어 장치 작동 중"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Electronic Stability Control Disabled"
+msgstr "차체 자세 제어 장치 꺼짐"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Driving Personality: {personality}"
+msgstr "주행 성향 · {personality}"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Calibrating"
+msgstr "보정 중"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Calibrating: {percent:.0f}%"
+msgstr "보정 중 · {percent:.0f}%"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Recalibrating: {percent:.0f}%"
+msgstr "다시 보정 중 · {percent:.0f}%"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Drive Above {speed}"
+msgstr "{speed}보다 빠르게 주행하세요"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Drive to Calibrate"
+msgstr "보정을 위해 주행하세요"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Calibration in Progress"
+msgstr "보정 진행 중"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Calibration Incomplete"
+msgstr "보정이 완료되지 않았습니다"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Calibration Invalid"
+msgstr "보정값이 유효하지 않습니다"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Calibration Invalid: Remount Device & Recalibrate"
+msgstr "보정값 이상 · 기기를 다시 장착하고 보정하세요"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Device Remount Detected: Recalibrating"
+msgstr "기기 장착 위치 변경 감지 · 다시 보정 중"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Remount Detected: Recalibrating"
+msgstr "재장착 감지 · 다시 보정 중"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Remount Device (Pitch: {pitch:.1f}°, Yaw: {yaw:.1f}°)"
+msgstr "기기를 다시 장착하세요 (상하: {pitch:.1f}°, 좌우: {yaw:.1f}°)"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Abnormal tire stiffness"
+msgstr "타이어 강성 이상 감지"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Angle offset too high (Offset: {offset:.1f}°)"
+msgstr "조향 각도 편차가 큽니다 (편차: {offset:.1f}°)"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Steering misalignment detected"
+msgstr "조향 정렬 이상 감지"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Steer ratio mismatch"
+msgstr "조향비 불일치"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Steering rack geometry may be off (Ratio: {ratio:.1f})"
+msgstr "조향 장치의 기하 설정을 확인하세요 (조향비: {ratio:.1f})"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Check tires, pressure, or alignment (Factor: {factor:.1f})"
+msgstr "타이어, 공기압, 휠 얼라인먼트를 확인하세요 (계수: {factor:.1f})"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Camera Malfunction"
+msgstr "카메라 이상"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Camera Malfunction: Reboot Your Device"
+msgstr "카메라 이상 · 기기를 재시작하세요"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Camera Frame Rate Low"
+msgstr "카메라 프레임 속도 저하"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Camera Frame Rate Low: Reboot Your Device"
+msgstr "카메라 프레임 속도 저하 · 기기를 재시작하세요"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Radar Temporarily Unavailable"
+msgstr "레이더를 일시적으로 사용할 수 없습니다"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Radar Error: Restart the Car"
+msgstr "레이더 이상 · 차량을 다시 시동하세요"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Sensor Data Invalid"
+msgstr "센서 데이터가 유효하지 않습니다"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Vehicle Sensors Calibrating"
+msgstr "차량 센서 보정 중"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Vehicle Sensors Invalid"
+msgstr "차량 센서 데이터가 유효하지 않습니다"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "CAN Bus Disconnected"
+msgstr "차량 CAN 통신 연결 끊김"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "CAN Bus Disconnected: Check Connections"
+msgstr "차량 CAN 통신 끊김 · 연결을 확인하세요"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "CAN Bus Disconnected: Likely Faulty Cable"
+msgstr "차량 CAN 통신 끊김 · 케이블을 확인하세요"
+
+#: openpilot/selfdrive/selfdrived/selfdrived.py
+msgid "CAN0 after relay: {messages}"
+msgstr "릴레이 전환 후 CAN0에서 감지됨 · {messages}"
+
+#: openpilot/selfdrive/car/card.py
+msgid "CAN2: SCC/FCA verification"
+msgstr "CAN2 · SCC/FCA 신호 확인 필요"
+
+#: openpilot/selfdrive/car/card.py
+msgid "Panda safety mode unavailable"
+msgstr "Panda 안전 모드를 사용할 수 없습니다"
+
+#: openpilot/selfdrive/car/card.py
+msgid "Panda CAN/relay check"
+msgstr "Panda CAN·릴레이 상태를 확인하세요"
+
+#: openpilot/selfdrive/car/card.py
+msgid "Stinger firmware match incomplete"
+msgstr "스팅어 차량 펌웨어 확인 미완료"
+
+#: openpilot/selfdrive/car/card.py
+msgid "CAN2 safety profile unavailable"
+msgstr "CAN2 안전 설정을 사용할 수 없습니다"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Harness Relay Malfunction"
+msgstr "하네스 릴레이 이상"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Controls Mismatch"
+msgstr "제어 상태 불일치"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Communication Issue Between Processes"
+msgstr "프로세스 간 통신 이상"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Low Communication Rate Between Processes"
+msgstr "프로세스 간 통신 속도 저하"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Process Not Running"
+msgstr "프로세스가 실행되지 않았습니다"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Selfdrive Process Lagging: Reboot Your Device"
+msgstr "주행 제어 지연 · 기기를 재시작하세요"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "locationd Temporary Error"
+msgstr "위치 추정 일시 오류 (locationd)"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "paramsd Temporary Error"
+msgstr "차량 파라미터 일시 오류 (paramsd)"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Posenet Speed Invalid"
+msgstr "PoseNet 속도 추정값이 유효하지 않습니다"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Speed Error: {error:.1f} m/s"
+msgstr "속도 오차 · {error:.1f} m/s"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "System Initializing"
+msgstr "시스템 초기화 중"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "System Lagging"
+msgstr "시스템 응답 지연"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Reboot your Device"
+msgstr "기기를 재시작하세요"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Driving Model Lagging"
+msgstr "주행 모델 처리 지연"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "{percent:.1f}% frames dropped"
+msgstr "프레임 누락 {percent:.1f}%"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Model uncertain at this speed"
+msgstr "현재 속도에서 모델 신뢰도가 낮습니다"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Big Model Failed"
+msgstr "대형 모델 실행 실패"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Big Model Failed "
+msgstr "대형 모델 실행 실패"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Big Model Loading"
+msgstr "대형 모델 불러오는 중"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid ""
+"Restart the car to retry,\n"
+"small model is still available"
+msgstr ""
+"다시 시동하면 재시도합니다.\n"
+"소형 모델은 계속 사용할 수 있습니다"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "System Overheated"
+msgstr "시스템 과열"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Fan Malfunction"
+msgstr "냉각팬 이상"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Out of Storage"
+msgstr "저장 공간 부족"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "{percent}% full"
+msgstr "저장 공간 {percent}% 사용 중"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Low Memory"
+msgstr "메모리 부족"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Low Memory: Reboot Your Device"
+msgstr "메모리 부족 · 기기를 재시작하세요"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "{percent}% used"
+msgstr "메모리 {percent}% 사용 중"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Contact comma.ai/support"
+msgstr "comma.ai/support로 문의하세요"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Excessive Actuation"
+msgstr "과도한 차량 제어 감지"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "WARNING: This branch is not tested"
+msgstr "경고 · 이 브랜치는 검증되지 않았습니다"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Bookmark Saved"
+msgstr "북마크 저장됨"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid ""
+"pair to connect\n"
+"to view"
+msgstr ""
+"이용하려면 comma connect와\n"
+"연결하세요"
+
+#: openpilot/selfdrive/ui/mici/layouts/offroad_alerts.py
+msgid "no alerts"
+msgstr "알림 없음"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Ensure road ahead is clear"
+msgstr "앞쪽 도로가 비어 있는지 확인하세요"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Joystick Mode"
+msgstr "조이스틱 모드"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Gas: {gas}%, Steer: {steer}%"
+msgstr "가속 {gas}% · 조향 {steer}%"
+
+#: openpilot/selfdrive/selfdrived/alerts_offroad.json
+msgid "Device overheated. The system is cooling down before starting. Current internal component temperature: %1."
+msgstr "기기가 과열됐습니다. 온도가 내려가면 시스템이 시작됩니다. 현재 내부 부품 온도는 %1입니다."
+
+#: openpilot/selfdrive/selfdrived/alerts_offroad.json
+msgid "Update check needed. Connect to the internet to check for updates. If you don't connect, openpilot won't engage in %1."
+msgstr "업데이트 확인이 필요합니다. 인터넷에 연결하세요. 연결하지 않으면 %1 후 openpilot 주행 보조를 사용할 수 없습니다."
+
+#: openpilot/selfdrive/selfdrived/alerts_offroad.json
+msgid "Connect to the internet. openpilot won't automatically start until it connects to the internet to check for updates."
+msgstr "인터넷에 연결하세요. 업데이트를 확인해야 openpilot이 자동으로 시작됩니다."
+
+#: openpilot/selfdrive/selfdrived/alerts_offroad.json
+msgid "Update failed. Ensure the software is correctly installed. Uninstall and re-install if this error persists, or reflash the device at flash.comma.ai."
+msgstr "업데이트에 실패했습니다. 소프트웨어가 정상적으로 설치됐는지 확인하세요. 오류가 계속되면 삭제 후 재설치하거나 flash.comma.ai에서 기기를 다시 설치하세요."
+
+#: openpilot/selfdrive/ui/mici/layouts/offroad_alerts.py
+msgid "Update available. openpilot {version} ({date}) is ready to install. Tap to update. Read the release notes at blog.comma.ai."
+msgstr "업데이트를 설치할 수 있습니다. openpilot {version} ({date}) 설치 준비가 완료됐습니다. 눌러서 업데이트하세요. 변경 내용은 blog.comma.ai에서 확인하세요."
+
+#: openpilot/selfdrive/ui/mici/layouts/offroad_alerts.py
+msgid "Update available. Tap to update. Read the release notes at blog.comma.ai."
+msgstr "업데이트를 설치할 수 있습니다. 눌러서 업데이트하세요. 변경 내용은 blog.comma.ai에서 확인하세요."
+
+#: openpilot/selfdrive/ui/widgets/offroad_alerts.py
+msgid "{hours} hour"
+msgid_plural "{hours} hours"
+msgstr[0] "{hours}시간"
+
+#: openpilot/selfdrive/selfdrived/alerts_offroad.json
+msgid "Chestnut detected! Switch to the nightly-chestnut branch to use chestnut-class models."
+msgstr "Chestnut이 감지됐습니다. Chestnut용 모델을 사용하려면 nightly-chestnut 브랜치로 전환하세요."
+
+#: openpilot/selfdrive/selfdrived/alerts_offroad.json
+msgid "Chestnut model error. Restart the car to retry."
+msgstr "Chestnut 모델 오류. 차량을 다시 시동해 재시도하세요."
+
+#: openpilot/selfdrive/selfdrived/alerts_offroad.json
+msgid "Chestnut not detected. Check USB and 12V connections, then restart the car."
+msgstr "Chestnut이 감지되지 않습니다. USB와 12V 연결을 확인한 뒤 차량을 다시 시동하세요."
+
+#: openpilot/selfdrive/selfdrived/alerts_offroad.json
+msgid "Chestnut overheated. Ensure good airflow."
+msgstr "Chestnut이 과열됐습니다. 통풍이 잘되는지 확인하세요."
+
+#: openpilot/selfdrive/selfdrived/alerts_offroad.json
+msgid "Chestnut update failed. Check the USB cable."
+msgstr "Chestnut 업데이트에 실패했습니다. USB 케이블을 확인하세요."
+
+#: openpilot/selfdrive/selfdrived/alerts_offroad.json
+msgid "Chestnut USB link is slow. Check the USB cable. The current speed is %1."
+msgstr "Chestnut USB 연결 속도가 느립니다. USB 케이블을 확인하세요. 현재 속도는 %1입니다."
+
+#: openpilot/system/hardware/chestnut/status.py
+msgid "Chestnut GPU unavailable. Check the GPU is securely seated, then restart the car."
+msgstr "Chestnut GPU를 사용할 수 없습니다. GPU가 단단히 장착됐는지 확인한 뒤 차량을 다시 시동하세요."
+
+#: openpilot/system/hardware/chestnut/status.py
+msgid "Chestnut power disconnected. Check the 12V connection, then restart the car."
+msgstr "Chestnut 전원이 분리됐습니다. 12V 연결을 확인한 뒤 차량을 다시 시동하세요."
+
+#: openpilot/system/hardware/chestnut/status.py
+msgid "Chestnut power lost. Check the 12V connection, then restart the car."
+msgstr "Chestnut 전원이 끊겼습니다. 12V 연결을 확인한 뒤 차량을 다시 시동하세요."
+
+#: openpilot/system/hardware/chestnut/status.py
+msgid "Chestnut power restored. Restart the car to retry."
+msgstr "Chestnut 전원이 복구됐습니다. 차량을 다시 시동해 재시도하세요."
+
+#: openpilot/selfdrive/selfdrived/alerts_offroad.json
+msgid "Device not registered. This device failed to register with comma.ai, so it won't connect or upload to comma.ai servers and receives no support. If you purchased it at comma.ai/shop, open a ticket at comma.ai/support."
+msgstr "기기를 등록하지 못했습니다. comma.ai 서버에 연결하거나 데이터를 올릴 수 없으며 지원을 받을 수 없습니다. comma.ai/shop에서 구매했다면 comma.ai/support로 문의하세요."
+
+#: openpilot/selfdrive/selfdrived/alerts_offroad.json
+msgid "Uploads ignored. Uploads are being ignored due to a potential safety policy violation. Contact comma.ai/support if you believe this was made in error."
+msgstr "안전 정책 위반 가능성으로 업로드한 데이터가 처리되지 않습니다. 잘못 적용된 것으로 보이면 comma.ai/support에 문의하세요."
+
+#: openpilot/selfdrive/selfdrived/alerts_offroad.json
+msgid "Car not recognized. openpilot was unable to identify your car. It's either unsupported or its ECUs are not recognized. Please submit a pull request to add the firmware versions to the proper vehicle. Need help? Join discord.comma.ai."
+msgstr "차량을 인식하지 못했습니다. 지원하지 않는 차량이거나 ECU를 확인할 수 없습니다. 해당 차량의 펌웨어 버전을 추가하는 풀 리퀘스트를 제출하세요. 도움이 필요하면 discord.comma.ai에 방문하세요."
+
+#: openpilot/selfdrive/selfdrived/alerts_offroad.json
+msgid "Device mount changed. openpilot detected a change in the device's mounting position. Ensure the device is fully seated in the mount and the mount is firmly secured to the windshield."
+msgstr "기기 장착 위치가 변경됐습니다. 기기가 거치대에 끝까지 끼워져 있는지, 거치대가 앞유리에 단단히 붙어 있는지 확인하세요."
+
+#: openpilot/selfdrive/selfdrived/alerts_offroad.json
+msgid "Poor driver visibility. Ensure the device has a clear view of the driver, which can be checked in the device settings. Extreme lighting conditions or unconventional mounting positions may also trigger this alert."
+msgstr "운전자 영상이 잘 보이지 않습니다. 기기 설정에서 운전자가 선명하게 보이는지 확인하세요. 조명이 지나치게 밝거나 어두운 경우, 또는 기기 장착 위치에 따라 이 안내가 표시될 수 있습니다."
+
+#: openpilot/selfdrive/selfdrived/alerts_offroad.json
+msgid "Excessive %1 actuation. This was detected on your last drive. Please contact comma.ai/support and share your device's Dongle ID for troubleshooting."
+msgstr "지난 주행에서 과도한 %1 제어가 감지됐습니다. comma.ai/support에 문의해 기기의 동글 ID를 알려 주세요."
+
+#: openpilot/selfdrive/ui/widgets/offroad_alerts.py
+msgid "lateral"
+msgstr "조향"
+
+#: openpilot/selfdrive/ui/widgets/offroad_alerts.py
+msgid "longitudinal"
+msgstr "가감속"
+
+#: openpilot/selfdrive/selfdrived/alerts_offroad.json
+msgid "Finish setup. Pair your device with comma connect to view recent drives and bookmarked routes."
+msgstr "설정을 완료하세요. 최근 주행과 북마크 경로를 보려면 기기를 comma connect와 연결하세요."
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "narrowRoadCamera"
+msgstr "전방 카메라"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "cabinCamera"
+msgstr "실내 카메라"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "wideRoadCamera"
+msgstr "전방 광각 카메라"

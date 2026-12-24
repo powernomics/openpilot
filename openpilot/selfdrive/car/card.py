@@ -29,6 +29,7 @@ from openpilot.selfdrive.car.cruise import VCruiseHelper
 from openpilot.sunnypilot.mads.helpers import set_alternative_experience, set_car_specific_params
 from openpilot.selfdrive.car.scc_following import (FACTORY_SCC_MESSAGES, STINGER_CAN2_PROFILE, StingerSccBusCheck, configure_stinger_scc,
                                                 read_scc_settings, scc_following_bars, stinger_firmware_matches, stinger_long_control_ready)
+from openpilot.system.ui.lib.multilang import tr_noop
 
 REPLAY = "REPLAY" in os.environ
 
@@ -188,9 +189,9 @@ class Car:
     if not configured or CP.carFingerprint != HYUNDAI.KIA_STINGER or CP.flags & HyundaiFlags.CAMERA_SCC:
       return configured
     if not stinger_firmware_matches(CP):
-      self.stinger_scc_boot_detail = "Stinger firmware match incomplete"
+      self.stinger_scc_boot_detail = tr_noop("Stinger firmware match incomplete")
     elif settings.vehicle == STINGER_CAN2_PROFILE:
-      self.stinger_scc_boot_detail = "CAN2 safety profile unavailable"
+      self.stinger_scc_boot_detail = tr_noop("CAN2 safety profile unavailable")
     return configured
 
   def _stinger_can_error_detail(self, timestamp: int) -> str:
@@ -233,11 +234,11 @@ class Car:
         CS.canValid = False
         if not CS.canErrorDetail:
           if not mode_active:
-            CS.canErrorDetail = "Panda safety mode unavailable"
+            CS.canErrorDetail = tr_noop("Panda safety mode unavailable")
           elif not panda_can_valid:
-            CS.canErrorDetail = "Panda CAN/relay check"
+            CS.canErrorDetail = tr_noop("Panda CAN/relay check")
           else:
-            CS.canErrorDetail = "CAN2: SCC/FCA verification"
+            CS.canErrorDetail = tr_noop("CAN2: SCC/FCA verification")
 
   def state_update(self) -> tuple[car.CarState, structs.RadarDataT | None]:
     """carState update loop, driven by can"""
