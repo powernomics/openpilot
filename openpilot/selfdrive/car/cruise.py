@@ -3,6 +3,8 @@ import numpy as np
 
 from opendbc.car.structs import car
 from openpilot.common.constants import CV
+from openpilot.common.filter_simple import FirstOrderFilter
+from openpilot.selfdrive.car.scc_following import uses_scc_following
 
 
 # WARNING: this value was determined based on the model's training distribution,
@@ -25,6 +27,46 @@ CRUISE_INTERVAL_SIGN = {
   ButtonType.accelCruise: +1,
   ButtonType.decelCruise: -1,
 }
+
+
+def stinger_display_speed(CS):
+  # Only compensate positive instrument error. A low or missing cluster reading
+  # must never increase the physical cruise target.
+  actual = CS.vEgo * CV.MS_TO_KPH
+  displayed = CS.vEgoCluster * CV.MS_TO_KPH
+  # Use the UN R39 display envelope as a plausibility check on the two CAN speeds.
+  if CS.canValid and 0.0 < actual <= displayed < 255.0 and displayed <= 1.1 * actual + 4.0:
+    return displayed
+  return actual
+
+
+class StingerCruiseTarget:
+  """Convert a displayed set speed into a cruise-only target, leaving radar and SET untouched."""
+  def __init__(self, dt):
+    self.bias = FirstOrderFilter(0.0, 2.0, dt, initialized=False)
+    self.camera_limit = 0
+
+  def update(self, CS, set_kph, active, camera_enabled=False):
+    if not active or not 0.0 < CS.vCruise < V_CRUISE_UNSET:
+      self.bias.x = 0.0
+      self.bias.initialized = False
+      self.camera_limit = 0
+      return set_kph
+
+    if CS.canValid:
+      limit = CS.cruiseState.hdaCameraLimitKph
+      if not camera_enabled or limit == -1:
+        self.camera_limit = 0
+      elif CS.cruiseState.hdaActive and V_CRUISE_MIN <= limit <= V_CRUISE_MAX:
+        self.camera_limit = limit
+      # Loss of a frame is not a zone exit. Keep an accepted cap until exit or disengagement.
+      actual = CS.vEgo * CV.MS_TO_KPH
+      if math.isfinite(actual):
+        self.bias.update(stinger_display_speed(CS) - actual)
+
+    if self.camera_limit:
+      set_kph = min(set_kph, self.camera_limit)
+    return min(set_kph, max(V_CRUISE_MIN, set_kph - self.bias.x))
 
 
 class VCruiseHelper:
