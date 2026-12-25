@@ -57,7 +57,7 @@ class StingerCruiseTarget:
       limit = CS.cruiseState.hdaCameraLimitKph
       if not camera_enabled or limit == -1:
         self.camera_limit = 0
-      elif CS.cruiseState.hdaActive and V_CRUISE_MIN <= limit <= V_CRUISE_MAX:
+      elif V_CRUISE_MIN <= limit <= V_CRUISE_MAX:
         self.camera_limit = limit
       # Loss of a frame is not a zone exit. Keep an accepted cap until exit or disengagement.
       actual = CS.vEgo * CV.MS_TO_KPH
