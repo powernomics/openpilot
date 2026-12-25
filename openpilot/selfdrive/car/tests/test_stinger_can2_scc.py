@@ -59,7 +59,7 @@ class TestStingerCan2Scc(unittest.TestCase):
       clear = packer.make_can_msg("SCC11", bus, {})
       cases = ((0, [icon(1)], True, False), (10, [camera], True, False), (20, [icon(2), zone], True, True),
                (30, [icon(0)], False, True), (40, [end], False, False), (50, [camera, clear], False, False),
-               (60, [zone], False, True), (170, [camera], False, False), (1200, [icon(3), zone], False, False))
+               (60, [zone], False, True), (170, [camera], False, True), (1200, [icon(3), zone], False, False))
       for ms, frames, badge, cam in cases:
         state = ci.update([(1_000_000_000 + ms * 1_000_000, frames)]).cruiseState
         self.assertEqual((state.hdaIndicated, state.navCamera), (badge, cam))
@@ -72,7 +72,7 @@ class TestStingerCan2Scc(unittest.TestCase):
     for alpha, vehicle, bus in ((False, STINGER_STOCK_PROFILE, 0), (True, STINGER_CAN2_PROFILE, 2)):
       ci = self.get_interface(vehicle=vehicle, alpha=alpha)
       for i, (act, limit, expected) in enumerate(((0, 80, 0), (2, 80, 80), (2, 100, 100), (2, 110, 110),
-                                                (2, 0, 0), (2, 255, 0), (2, 60, 60), (0, 60, 0))):
+                                                (2, 0, 0), (2, 255, 0), (2, 60, 60), (0, 60, 60), (0, 70, 0))):
         nav = packer.make_can_msg("Navi_HU", 0, {"SpeedLim_Nav_Cam": 1, "SpeedLim_Nav_Clu": limit})
         scc = packer.make_can_msg("SCC11", bus, {"Navi_SCC_Camera_Act": act})
         state = ci.update([(1_000_000_000 + i * 20_000_000, [scc, nav])]).cruiseState
@@ -91,8 +91,40 @@ class TestStingerCan2Scc(unittest.TestCase):
         if act is not None:
           frames.append(packer.make_can_msg("SCC11", bus, {"Navi_SCC_Camera_Act": act}))
         state = ci.update([(1_000_000_000 + i * 20_000_000, frames)]).cruiseState
-        self.assertEqual(state.navCamera, act == 2)
+        self.assertEqual(state.navCamera, i >= 4)
         self.assertEqual(state.hdaCameraLimitKph, 80 if act == 2 else 0)
+
+  def test_stinger_camera_warning_outlasts_scc_activity(self):
+    packer = CANPacker("hyundai_can_generated")
+    for alpha, vehicle, bus in ((False, STINGER_STOCK_PROFILE, 0), (True, STINGER_CAN2_PROFILE, 2)):
+      ci = self.get_interface(vehicle=vehicle, alpha=alpha)
+      for ms, act, flag, visible in ((0, 1, 1, False), (20, 2, 1, True), (40, 1, 1, True),
+                                    (240, 1, 1, True), (440, 1, 0, False), (640, 1, 1, False)):
+        frames = [packer.make_can_msg("SCC11", bus, {"Navi_SCC_Camera_Act": act, "Navi_SCC_Camera_Status": 2}),
+                  packer.make_can_msg("Navi_HU", 0, {"SpeedLim_Nav_Cam": flag, "SpeedLim_Nav_Clu": 100}),
+                  packer.make_can_msg("LFAHDA_MFC", bus, {"HDA_Active": 1, "HDA_VSetReq": 100})]
+        state = ci.update([(1_000_000_000 + ms * 1_000_000, frames)]).cruiseState
+        self.assertEqual(state.navCamera, visible)
+        self.assertEqual(state.navCameraSpeedKph, 100 if visible else 0)
+        self.assertEqual(state.hdaCameraLimitKph, 100 if act == 2 else (0 if flag else -1))
+
+  def test_stinger_relay_only_fresh_factory_camera_fields(self):
+    ci = self.get_interface(vehicle=STINGER_CAN2_PROFILE, alpha=True)
+    packer = CANPacker("hyundai_can_generated")
+    cc = structs.CarControl.new_message(enabled=True, longActive=True).as_reader()
+    now = 1_000_000_000
+    for i in range(17):
+      frames = [packer.make_can_msg("SCC11", 0, {"Navi_SCC_Camera_Act": 3})]
+      if i < 16:
+        frames.append(packer.make_can_msg("SCC11", 2, {"Navi_SCC_Camera_Act": i % 4, "Navi_SCC_Camera_Status": i // 4}))
+      else:
+        now += SCC_MESSAGE_TIMEOUT_NS
+      ci.update([(now, frames)])
+      _, commands = ci.apply(cc, now)
+      data, = [d for addr, d, bus in commands if addr == SCC11_ADDR and bus == 0]
+      self.assertEqual(data[7] >> 4, i if i < 16 else 0)
+      ci.apply(cc, now + 10_000_000)
+      now += 20_000_000
 
   def test_stinger_display_speed_and_camera_target(self):
     cp = self.get_interface(vehicle=STINGER_CAN2_PROFILE, alpha=True).CP
