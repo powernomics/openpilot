@@ -72,6 +72,7 @@ class StingerCruiseTarget:
 class VCruiseHelper:
   def __init__(self, CP):
     self.CP = CP
+    self.stinger_display = CP.openpilotLongitudinalControl and uses_scc_following(CP)
     self.v_cruise_kph = V_CRUISE_UNSET
     self.v_cruise_cluster_kph = V_CRUISE_UNSET
     self.v_cruise_kph_last = 0
@@ -148,7 +149,8 @@ class VCruiseHelper:
 
     # If set is pressed while overriding, clip cruise speed to minimum of vEgo
     if CS.gasPressed and button_type in (ButtonType.decelCruise, ButtonType.setCruise):
-      self.v_cruise_kph = max(self.v_cruise_kph, CS.vEgo * CV.MS_TO_KPH)
+      current = stinger_display_speed(CS) if self.stinger_display else CS.vEgo * CV.MS_TO_KPH
+      self.v_cruise_kph = max(self.v_cruise_kph, current)
 
     self.v_cruise_kph = np.clip(round(self.v_cruise_kph, 1), V_CRUISE_MIN, V_CRUISE_MAX)
 
@@ -172,6 +174,7 @@ class VCruiseHelper:
     if any(b.type in (ButtonType.accelCruise, ButtonType.resumeCruise) for b in CS.buttonEvents) and self.v_cruise_initialized:
       self.v_cruise_kph = self.v_cruise_kph_last
     else:
-      self.v_cruise_kph = int(round(np.clip(max(CS.vEgo * CV.MS_TO_KPH, initial_speed), V_CRUISE_INITIAL, V_CRUISE_MAX)))
+      current = stinger_display_speed(CS) if self.stinger_display else CS.vEgo * CV.MS_TO_KPH
+      self.v_cruise_kph = int(round(np.clip(max(current, initial_speed), V_CRUISE_INITIAL, V_CRUISE_MAX)))
 
     self.v_cruise_cluster_kph = self.v_cruise_kph
