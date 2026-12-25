@@ -118,8 +118,10 @@ class HudRenderer(Widget):
     car_state_received = ui_state.received_since_started("carState")
     car_valid = self.stinger_hud and car_state_received and sm.alive['carState'] and sm.valid['carState'] and car_state.canValid
     self.nav_camera = car_valid and car_state.cruiseState.navCamera
-    self.camera_speed_kph = car_state.cruiseState.navCameraSpeedKph if self.nav_camera else 0
-    self.camera_limit_applied = (self.camera_speed_kph > 0 and ui_state.CP.openpilotLongitudinalControl
+    mads = (car_valid and car_state.cruiseState.madsAvailable and ui_state.received_since_started("selfdriveStateSP")
+            and sm.alive["selfdriveStateSP"] and sm.valid["selfdriveStateSP"] and sm["selfdriveStateSP"].mads.enabled)
+    self.camera_speed_kph = car_state.cruiseState.navCameraSpeedKph if self.nav_camera or mads else 0
+    self.camera_limit_applied = (self.nav_camera and self.camera_speed_kph > 0 and ui_state.CP.openpilotLongitudinalControl
                                  and ui_state.received_since_started("longitudinalPlan") and ui_state.received_since_started("carControl")
                                  and sm.all_checks(["longitudinalPlan", "carControl"]) and sm["carControl"].longActive
                                  and sm["longitudinalPlan"].stingerCameraLimitKph == self.camera_speed_kph)
@@ -233,7 +235,7 @@ class HudRenderer(Widget):
     y = rect.y + inset
     if self.nav_camera:
       green = rl.Color(34, 245, 105, 255)
-      left, top = x - pin_length - 16 - 101, y + (height - 56) / 2
+      left, top = x - pin_length - 12 - 101, y + (height - 56) / 2
       rl.draw_rectangle_rounded(rl.Rectangle(left, top, 66, 56), 0.30, 8, green)
       lens = [(left + 73, top + 14), (left + 73, top + 42), (left + 101, top + 56), (left + 101, top)]
       rl.draw_triangle_fan(lens, len(lens), green)

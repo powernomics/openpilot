@@ -26,7 +26,8 @@ BUTTONS_DICT = {Buttons.RES_ACCEL: ButtonType.accelCruise, Buttons.SET_DECEL: Bu
                 Buttons.GAP_DIST: ButtonType.gapAdjustCruise, Buttons.CANCEL: ButtonType.cancel}
 
 
-def update_stinger_hda(cruise, parsers, cp_cruise, now, metric, previous_limit, pending=None) -> tuple[int, int] | None:
+def update_stinger_hda(cruise, parsers, cp_cruise, now, metric, previous_limit, pending=None,
+                       confirmed_limit=None) -> tuple[int, int] | None:
   # HDA and head unit traffic may reach different buses. Never read our TX echoes.
   def latest(name, signal, timeout_ns):
     parser = max(parsers, key=lambda p: p.ts_nanos[name][signal])
@@ -42,8 +43,7 @@ def update_stinger_hda(cruise, parsers, cp_cruise, now, metric, previous_limit, 
   factory_scc = get_fresh_scc11_parser((cp_cruise,), now)
   camera_act = factory_scc.vl["SCC11"]["Navi_SCC_Camera_Act"] if factory_scc is not None else 0
   camera_active = camera_act == 2
-  # SCC activity can end before the navigation warning. Retain only the matching display,
-  # never a control request or a value transmitted to the factory cluster.
+  # Retaining a sign is independent of permission to limit cruise speed.
   cruise.navCamera = (nav is not None and nav["SpeedLim_Nav_Cam"] == 1 and
                       (camera_active or (previous_limit > 0 and previous_limit == nav["SpeedLim_Nav_Clu"])))
 
@@ -58,6 +58,11 @@ def update_stinger_hda(cruise, parsers, cp_cruise, now, metric, previous_limit, 
   if not 0 < limit < 255:
     return None
 
+  # MADS can show the live navigation limit without an SCC camera command.
+  # This value is not confirmation for the camera icon or for speed control.
+  if cruise.madsAvailable:
+    cruise.navCameraSpeedKph = limit
+
   # A restart can miss Act=2 at entry. Recover the sign only after both sources
   # have refreshed with the same warning. A cached frame cannot confirm itself.
   if not cruise.navCamera and camera_act == 1 and factory_scc is not None:
@@ -71,9 +76,13 @@ def update_stinger_hda(cruise, parsers, cp_cruise, now, metric, previous_limit, 
 
   if cruise.navCamera:
     cruise.navCameraSpeedKph = limit
-    # With the SCC isolated on CAN2 the Stinger can report inactive HDA throughout a zone.
-    # Require live SCC confirmation for entry. A retained sign alone cannot start deceleration.
-    if camera_active and (not active or hda["HDA_VSetReq"] == limit):
+    # Only isolated Stinger longitudinal control may resume an already confirmed zone.
+    # An Act=1 warning alone cannot supply a new target. After a cold start require
+    # an independent, matching HDA request or wait for the usual Act=2 confirmation.
+    hda_match = active and hda["HDA_VSetReq"] == limit
+    resume = (confirmed_limit is not None and camera_act == 1 and
+              (confirmed_limit == limit or hda_match))
+    if (camera_active or resume) and (not active or hda_match):
       cruise.hdaCameraLimitKph = limit
   return None
 
@@ -115,6 +124,7 @@ class CarState(CarStateBase):
     self.stinger_scc_mode: tuple[int, int] | None = None
     self.stinger_scc_camera: tuple[int, int] | None = None
     self.stinger_pending_camera: tuple[int, int] | None = None
+    self.stinger_confirmed_limit = 0
     self.stinger_cruise_on = False
     self.stinger_last_cruise_on_ns = 0
     self.stinger_limit_selected = False
@@ -302,8 +312,18 @@ class CarState(CarStateBase):
       lca_samples = [(parser, parser.ts_nanos["LCA11"]["CF_Lca_IndLeft"]) for parser in lca_parsers]
       newest = max(timestamp for _, timestamp in lca_samples)
       now = max(parser.last_nonempty_nanos for parser in lca_parsers)
+      cruise = ret.cruiseState
+      cruise.madsAvailable = self.stinger_mads_mode_available(cp, cp_cruise, now)
+      previous = self.out.cruiseState
+      recover = self.stinger_scc_mode is not None and cp_cruise is cp_cam
       self.stinger_pending_camera = update_stinger_hda(
-        ret.cruiseState, (cp_cam, cp), cp_cruise, now, self.is_metric, self.out.cruiseState.navCameraSpeedKph, self.stinger_pending_camera)
+        cruise, (cp_cam, cp), cp_cruise, now, self.is_metric, previous.navCameraSpeedKph if previous.navCamera else 0,
+        self.stinger_pending_camera, self.stinger_confirmed_limit if recover else None)
+      # Forget the confirmation on exit, navigation timeout, a different limit or an HDA conflict.
+      if recover and cruise.hdaCameraLimitKph > 0:
+        self.stinger_confirmed_limit = cruise.hdaCameraLimitKph
+      elif not cruise.navCamera or cruise.navCameraSpeedKph != self.stinger_confirmed_limit or cruise.hdaActive:
+        self.stinger_confirmed_limit = 0
       for parser, timestamp in lca_samples:
         if timestamp > 0 and 0 <= now - timestamp <= LCA11_TIMEOUT_NS and newest - timestamp <= LCA11_MERGE_WINDOW_NS:
           lca = parser.vl["LCA11"]
@@ -328,9 +348,6 @@ class CarState(CarStateBase):
     ret.buttonEvents = [*create_button_events(self.cruise_buttons[-1], prev_cruise_buttons, BUTTONS_DICT),
                         *create_button_events(self.main_buttons[-1], prev_main_buttons, {1: ButtonType.mainCruise}),
                         *create_button_events(self.lda_button, prev_lda_button, {1: ButtonType.lkas})]
-
-    if self.CP.carFingerprint == CAR.KIA_STINGER:
-      ret.cruiseState.madsAvailable = self.stinger_mads_mode_available(cp, cp_cruise, now)
 
     ret.blockPcmEnable = not self.recent_button_interaction()
 
