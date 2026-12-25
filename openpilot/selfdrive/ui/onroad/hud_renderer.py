@@ -85,7 +85,8 @@ class HudRenderer(Widget):
     self.speed: float = 0.0
     self.v_ego_cluster_seen: bool = False
     self.stinger_hud = False
-    self.hda_active = False
+    self.hda_visible = False
+    self.nav_camera = False
     self.brake_active = False
     self.hold_active = False
     self.steering_active = False
@@ -115,7 +116,8 @@ class HudRenderer(Widget):
     car_state = sm['carState']
     car_state_received = ui_state.received_since_started("carState")
     car_valid = self.stinger_hud and car_state_received and sm.alive['carState'] and sm.valid['carState'] and car_state.canValid
-    self.hda_active = car_valid and car_state.cruiseState.hdaActive
+    self.hda_visible = car_valid and car_state.cruiseState.hdaIndicated
+    self.nav_camera = car_valid and car_state.cruiseState.navCamera
     self.steering_active = (car_valid and ui_state.received_since_started("carControl")
                             and sm.alive["carControl"] and sm.valid["carControl"] and sm["carControl"].latActive)
     turn_signals = (car_state.leftBlinker, car_state.rightBlinker) if car_valid else (False, False)
@@ -208,8 +210,15 @@ class HudRenderer(Widget):
     inset = 42 + pin_length + stroke / 2
     x = rect.x + rect.width - width - inset
     y = rect.y + inset
-    if self.hda_active:
-      badge = rl.Rectangle(x - pin_length - 16 - 140, y + (height - 70) / 2, 140, 70)
+    badge = rl.Rectangle(x - pin_length - 16 - 140, y + (height - 70) / 2, 140, 70)
+    if self.nav_camera:
+      green = rl.Color(34, 245, 105, 255)
+      left, top = badge.x - 120, badge.y + 7
+      rl.draw_rectangle_rounded(rl.Rectangle(left, top, 66, 56), 0.30, 8, green)
+      lens = [(left + 73, top + 14), (left + 73, top + 42), (left + 101, top + 56), (left + 101, top)]
+      rl.draw_triangle_fan(lens, len(lens), green)
+
+    if self.hda_visible:
       rl.draw_rectangle_rounded(badge, 0.40, 12, rl.Color(0, 142, 78, 255))
       size = measure_text_cached(self._font_bold, "HDA", 46)
       pos = rl.Vector2(badge.x + (badge.width - size.x) / 2, badge.y + (badge.height - size.y) / 2)
@@ -300,7 +309,6 @@ class HudRenderer(Widget):
     rl.draw_rectangle_rounded_lines_ex(panel, 1.0, 16, 2, rl.Color(accent.r, accent.g, accent.b, 132))
 
     # Lay out the source and units once per panel size, never from the live distance.
-    approx = "" if radar else tr("Approx.")
     slots = "000.0" if radar else "000"
     def digit_width(size):
       return max(measure_text_cached(self._font_bold, digit, size).x for digit in "0123456789")
@@ -311,15 +319,14 @@ class HudRenderer(Widget):
       point = measure_text_cached(self._font_bold, ".", size).x if radar else 0
       number = digit * (4 if radar else 3) + point
       label = measure_text_cached(self._font_bold, source, size).x + 2 * tag_padding
-      note = measure_text_cached(self._font_semi_bold, approx, small).x + gap if approx else 0
       unit = measure_text_cached(self._font_semi_bold, "m", small).x
-      return label + note + number + unit + 2 * gap, label, note, digit, point, small
+      return label + number + unit + 2 * gap, label, digit, point, small
 
     size = 76
-    total, label, note, digit, point, small = layout(size)
+    total, label, digit, point, small = layout(size)
     if total > panel.width - 24:
-      size = max(2, int(size * (panel.width - 24 - 2 * tag_padding - 3 * gap) / (total - 2 * tag_padding - 3 * gap)))
-      total, label, note, digit, point, small = layout(size)
+      size = max(2, int(size * (panel.width - 24 - 2 * tag_padding - 2 * gap) / (total - 2 * tag_padding - 2 * gap)))
+      total, label, digit, point, small = layout(size)
     x = panel.x + (panel.width - total) / 2
     tag = rl.Rectangle(x, panel.y + 9, label, panel.height - 18)
     rl.draw_rectangle_rounded(tag, 1.0, 16, rl.Color(accent.r, accent.g, accent.b, 54))
@@ -331,9 +338,6 @@ class HudRenderer(Widget):
 
     draw(source, self._font_bold, size, x + tag_padding, accent)
     x += label + gap
-    if approx:
-      draw(approx, self._font_semi_bold, small, x, COLORS.WHITE_TRANSLUCENT)
-      x += note
     if distance is None:
       draw(value, self._font_bold, size, x, COLORS.WHITE, 4 * digit + point if radar else 3 * digit)
       return
