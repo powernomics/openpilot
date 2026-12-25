@@ -55,8 +55,8 @@ class TogglesLayout(Widget):
       icon="road.png", enabled=ui_state.is_offroad,
     )
     self._hda_camera = toggle_item(
-      "HDA 단속구간 자동감속",
-      "순정 HDA 요청 속도와 내비 단속 제한속도가 일치하면 목표속도를 낮춥니다. 구간 종료 신호가 오면 설정속도로 복귀합니다. 변경은 다음 롱컨 작동부터 적용됩니다.",
+      "SCC 단속구간 자동감속",
+      "순정 SCC 단속 신호와 내비 제한속도가 함께 확인되면 목표속도를 제한속도 이하로 낮춥니다. 구간 종료 신호가 오면 설정속도로 복귀합니다. 변경은 다음 롱컨 작동부터 적용됩니다.",
       initial_state=self._scc_settings.hda_camera, callback=self._set_hda_camera, icon="speed_limit.png",
     )
     self._hda_camera.set_visible(lambda: ui_state.CP is not None and ui_state.has_longitudinal_control
