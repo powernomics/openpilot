@@ -247,6 +247,8 @@ struct CarState {
     nonAdaptive @5 :Bool;
     leadDistanceBars @7 :UInt8;  # Factory following gap, 1-4. Zero when unavailable.
     madsAvailable @8 :Bool;
+    hdaActive @9 :Bool;  # Fresh factory HDA indication
+    hdaCameraLimitKph @10 :Int16;  # Positive = confirmed target, 0 = unknown, -1 = explicit zone exit
 
     deprecated :group {
       speedOffset @3 :Float32;
