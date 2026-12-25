@@ -130,6 +130,24 @@ class TestStingerCan2Scc(unittest.TestCase):
           self.assertEqual(target.update(cs, cs.vCruise, True, True), 100 if i == 0 else 90)
           self.assertEqual(target.camera_limit, 100 if inside else 0)
 
+  def test_stinger_camera_restart_mid_zone_is_display_only(self):
+    packer = CANPacker("hyundai_can_generated")
+    for alpha, vehicle, bus in ((False, STINGER_STOCK_PROFILE, 0), (True, STINGER_CAN2_PROFILE, 2)):
+      ci = self.get_interface(vehicle=vehicle, alpha=alpha)
+      warning = packer.make_can_msg("SCC11", bus, {"Navi_SCC_Camera_Act": 1})
+      idle = packer.make_can_msg("SCC11", bus, {})
+      nav = packer.make_can_msg("Navi_HU", 0, {"SpeedLim_Nav_Cam": 1, "SpeedLim_Nav_Clu": 100})
+      other = packer.make_can_msg("Navi_HU", 0, {"SpeedLim_Nav_Cam": 1, "SpeedLim_Nav_Clu": 80})
+      end = packer.make_can_msg("Navi_HU", 0, {"SpeedLim_Nav_Cam": 0})
+      cases = ((0, [warning, nav], 0), (20, [warning], 0), (40, [warning, nav], 100),
+               (60, [idle, nav], 100), (80, [idle, end], 0), (100, [idle, nav], 0),
+               (120, [warning, nav], 0), (140, [warning, other], 0), (160, [other], 0),
+               (180, [warning], 80), (1200, [warning], 0), (1220, [warning, other], 0))
+      for ms, frames, expected in cases:
+        state = ci.update([(1_000_000_000 + ms * 1_000_000, frames)]).cruiseState
+        self.assertEqual((state.navCamera, state.navCameraSpeedKph), (bool(expected), expected), ms)
+        self.assertEqual(state.hdaCameraLimitKph, -1 if ms == 80 else 0, ms)
+
   def test_stinger_relay_only_fresh_factory_camera_fields(self):
     ci = self.get_interface(vehicle=STINGER_CAN2_PROFILE, alpha=True)
     packer = CANPacker("hyundai_can_generated")
