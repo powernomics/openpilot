@@ -197,7 +197,8 @@ class LongitudinalPlanner:
     longitudinalPlan.aTarget = float(self.output_a_target)
     longitudinalPlan.shouldStop = bool(self.output_should_stop)
     longitudinalPlan.allowBrake = True
-    if self.stinger_target is not None and 0 < self.stinger_target.camera_limit <= sm['carState'].vCruise:
+    # The zone cap remains in effect even when the driver selects a lower cruise speed.
+    if self.stinger_target is not None:
       longitudinalPlan.stingerCameraLimitKph = self.stinger_target.camera_limit
 
     pm.send('longitudinalPlan', plan_send)
