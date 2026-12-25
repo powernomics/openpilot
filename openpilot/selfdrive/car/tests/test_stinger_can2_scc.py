@@ -9,6 +9,7 @@ from opendbc.car.can_definitions import CanData
 from opendbc.car.car_helpers import get_car
 from opendbc.car.hyundai.radar_interface import SCC11_ADDR
 from opendbc.car.hyundai.values import CAR, HyundaiFlags, HyundaiSafetyFlags
+from openpilot.selfdrive.car.cruise import StingerCruiseTarget, VCruiseHelper
 from openpilot.selfdrive.car.scc_following import (FACTORY_SCC_ADDRESSES, RELAY_SETTLE_NS, SCC_BUS_SAMPLE_NS, SCC_CRUISE_ADDRESSES,
                                                 SCC_IDLE_CHECK_NS, SCC_MESSAGE_TIMEOUT_NS,
                                                 STINGER_CAN2_PROFILE, STINGER_STOCK_PROFILE, SccFollowingSettings, StingerSccBusCheck,
@@ -23,6 +24,47 @@ class TestStingerCan2Scc(unittest.TestCase):
     setup = partial(configure_stinger_scc, settings=SccFollowingSettings(use_scc=scc, vehicle=vehicle)) if configure else None
     with patch("opendbc.car.car_helpers.fingerprint", return_value=fingerprint):
       return get_car(None, None, None, alpha, False, configure=setup)
+
+  def test_stinger_optional_hda_and_navigation(self):
+    packer = CANPacker("hyundai_can_generated")
+    for alpha, vehicle, bus in ((False, STINGER_STOCK_PROFILE, 0), (True, STINGER_CAN2_PROFILE, 2)):
+      ci = self.get_interface(vehicle=vehicle, alpha=alpha)
+      self.assertEqual(ci.CP.openpilotLongitudinalControl, alpha)
+      hda = packer.make_can_msg("LFAHDA_MFC", bus, {"HDA_Active": 1, "HDA_VSetReq": 80})
+      nav = packer.make_can_msg("Navi_HU", 0, {"SpeedLim_Nav_Cam": 1, "SpeedLim_Nav_Clu": 80})
+      other = packer.make_can_msg("Navi_HU", 0, {"SpeedLim_Nav_Cam": 1, "SpeedLim_Nav_Clu": 90})
+      end = packer.make_can_msg("Navi_HU", 0, {"SpeedLim_Nav_Cam": 0})
+      idle = packer.make_can_msg("CLU11", 0, {})
+      for ms, frames, expected in ((0, [idle], (False, 0)), (10, [hda], (True, 0)), (20, [other], (True, 0)),
+                                   (30, [nav], (True, 80)), (340, [idle], (False, 0)), (350, [hda, end], (True, -1)),
+                                   (1400, [hda], (True, 0))):
+        state = ci.update([(1_000_000_000 + ms * 1_000_000, frames)]).cruiseState
+        self.assertEqual((state.hdaActive, state.hdaCameraLimitKph), expected)
+      for parser in (ci.can_parsers[Bus.pt], ci.can_parsers[Bus.cam]):
+        self.assertTrue(parser.message_states[0x485].ignore_alive)
+        self.assertTrue(parser.message_states[0x544].ignore_alive)
+
+  def test_stinger_display_speed_and_camera_target(self):
+    cp = self.get_interface(vehicle=STINGER_CAN2_PROFILE, alpha=True).CP
+    cs = structs.CarState.new_message(vEgo=95 / 3.6, vEgoCluster=100 / 3.6, vCruise=100, canValid=True)
+    cruise = VCruiseHelper(cp)
+    cruise.initialize_v_cruise(cs, 40)
+    self.assertEqual(cruise.v_cruise_cluster_kph, 100)
+    target = StingerCruiseTarget(0.05)
+    cs.cruiseState.hdaActive = True
+    cs.cruiseState.hdaCameraLimitKph = 80
+    self.assertAlmostEqual(target.update(cs, 100, True), 95, places=4)
+    for limit, expected in ((0, 95), (80, 75), (0, 75), (-1, 95), (120, 95)):
+      cs.cruiseState.hdaActive = limit > 0
+      cs.cruiseState.hdaCameraLimitKph = limit
+      self.assertAlmostEqual(target.update(cs, 100, True, camera_enabled=True), expected, places=4)
+    self.assertEqual(cs.vCruise, 100)
+    self.assertEqual(target.update(cs, 100, False), 100)
+    cs.vEgoCluster = 90 / 3.6
+    self.assertEqual(target.update(cs, 100, True), 100)
+    self.assertEqual(target.update(cs, 65, True), 65)
+    cs.vCruise = 255
+    self.assertEqual(target.update(cs, 145, True), 145)
 
   def test_stinger_keeps_factory_cruise_even_if_alpha_was_enabled(self):
     for scc, has_can2 in ((False, True), (True, False), (True, True)):
