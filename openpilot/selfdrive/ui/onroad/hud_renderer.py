@@ -271,20 +271,20 @@ class HudRenderer(Widget):
         rl.draw_circle_v(end, stroke / 2, outline)
     rl.draw_rectangle_rounded_lines_ex(chip, 0.27, 8, stroke, outline)
 
-    # Reserve three fixed columns for the reading. Neither a narrow 1 nor a
-    # transition through 100 should move the unit or change the digit height.
+    # Center the reading and unit together, using fixed-width digit slots.
     if self._limit_digits is None:
       self._limit_digits = gui_app.texture("images/stinger_speed_bold.png")
     origin = rl.Vector2(0, 0)
     cy = y + height / 2
-    unit_x = x + width - 58
-    unit = rl.Rectangle(unit_x, cy - 25, 48, 50)
-    rl.draw_texture_pro(self._limit_digits, rl.Rectangle(680, 330, 328, 342), unit, origin, 0.0, COLORS.WHITE)
     reading = str(round(self.cpu_temperature))
     pitch = 93 / max(3, len(reading))
+    gap, unit_width = 3, 48
+    unit_x = x + (width + len(reading) * pitch + gap - unit_width) / 2
+    unit = rl.Rectangle(unit_x, cy - 25, unit_width, 50)
+    rl.draw_texture_pro(self._limit_digits, rl.Rectangle(680, 330, 328, 342), unit, origin, 0.0, COLORS.WHITE)
     scale = min(0.145, (pitch - 3) / 193)
     for column, char in enumerate(reversed(reading)):
-      cx = unit_x - 3 - (column + 0.5) * pitch
+      cx = unit_x - gap - (column + 0.5) * pitch
       if char == "-":
         source = rl.Rectangle(1050, 330, 119, 51)
         dest = rl.Rectangle(cx - 59.5 * scale, cy, 119 * scale, 51 * scale)
