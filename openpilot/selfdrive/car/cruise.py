@@ -3,6 +3,8 @@ import numpy as np
 
 from opendbc.car.structs import car
 from openpilot.common.constants import CV
+from openpilot.common.filter_simple import FirstOrderFilter
+from openpilot.selfdrive.car.scc_following import uses_scc_following
 
 
 # WARNING: this value was determined based on the model's training distribution,
@@ -27,9 +29,50 @@ CRUISE_INTERVAL_SIGN = {
 }
 
 
+def stinger_display_speed(CS):
+  # Only compensate positive instrument error. A low or missing cluster reading
+  # must never increase the physical cruise target.
+  actual = CS.vEgo * CV.MS_TO_KPH
+  displayed = CS.vEgoCluster * CV.MS_TO_KPH
+  # Use the UN R39 display envelope as a plausibility check on the two CAN speeds.
+  if CS.canValid and 0.0 < actual <= displayed < 255.0 and displayed <= 1.1 * actual + 4.0:
+    return displayed
+  return actual
+
+
+class StingerCruiseTarget:
+  """Convert a displayed set speed into a cruise-only target, leaving radar and SET untouched."""
+  def __init__(self, dt):
+    self.bias = FirstOrderFilter(0.0, 2.0, dt, initialized=False)
+    self.camera_limit = 0
+
+  def update(self, CS, set_kph, active, camera_enabled=False):
+    if not active or not 0.0 < CS.vCruise < V_CRUISE_UNSET:
+      self.bias.x = 0.0
+      self.bias.initialized = False
+      self.camera_limit = 0
+      return set_kph
+
+    if CS.canValid:
+      limit = CS.cruiseState.hdaCameraLimitKph
+      if not camera_enabled or limit == -1:
+        self.camera_limit = 0
+      elif V_CRUISE_MIN <= limit <= V_CRUISE_MAX:
+        self.camera_limit = limit
+      # Loss of a frame is not a zone exit. Keep an accepted cap until exit or disengagement.
+      actual = CS.vEgo * CV.MS_TO_KPH
+      if math.isfinite(actual):
+        self.bias.update(stinger_display_speed(CS) - actual)
+
+    if self.camera_limit:
+      set_kph = min(set_kph, self.camera_limit)
+    return min(set_kph, max(V_CRUISE_MIN, set_kph - self.bias.x))
+
+
 class VCruiseHelper:
   def __init__(self, CP):
     self.CP = CP
+    self.stinger_display = CP.openpilotLongitudinalControl and uses_scc_following(CP)
     self.v_cruise_kph = V_CRUISE_UNSET
     self.v_cruise_cluster_kph = V_CRUISE_UNSET
     self.v_cruise_kph_last = 0
@@ -106,7 +149,8 @@ class VCruiseHelper:
 
     # If set is pressed while overriding, clip cruise speed to minimum of vEgo
     if CS.gasPressed and button_type in (ButtonType.decelCruise, ButtonType.setCruise):
-      self.v_cruise_kph = max(self.v_cruise_kph, CS.vEgo * CV.MS_TO_KPH)
+      current = stinger_display_speed(CS) if self.stinger_display else CS.vEgo * CV.MS_TO_KPH
+      self.v_cruise_kph = max(self.v_cruise_kph, current)
 
     self.v_cruise_kph = np.clip(round(self.v_cruise_kph, 1), V_CRUISE_MIN, V_CRUISE_MAX)
 
@@ -130,6 +174,7 @@ class VCruiseHelper:
     if any(b.type in (ButtonType.accelCruise, ButtonType.resumeCruise) for b in CS.buttonEvents) and self.v_cruise_initialized:
       self.v_cruise_kph = self.v_cruise_kph_last
     else:
-      self.v_cruise_kph = int(round(np.clip(max(CS.vEgo * CV.MS_TO_KPH, initial_speed), V_CRUISE_INITIAL, V_CRUISE_MAX)))
+      current = stinger_display_speed(CS) if self.stinger_display else CS.vEgo * CV.MS_TO_KPH
+      self.v_cruise_kph = int(round(np.clip(max(current, initial_speed), V_CRUISE_INITIAL, V_CRUISE_MAX)))
 
     self.v_cruise_cluster_kph = self.v_cruise_kph

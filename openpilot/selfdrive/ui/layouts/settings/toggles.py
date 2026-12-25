@@ -54,6 +54,13 @@ class TogglesLayout(Widget):
       initial_state=self._scc_settings.use_scc, callback=self._set_scc_source,
       icon="road.png", enabled=ui_state.is_offroad,
     )
+    self._hda_camera = toggle_item(
+      "SCC 단속구간 자동감속",
+      "순정 SCC 단속 신호와 내비 제한속도가 함께 확인되면 목표속도를 제한속도 이하로 낮춥니다. 구간 종료 신호가 오면 설정속도로 복귀합니다. 변경은 다음 롱컨 작동부터 적용됩니다.",
+      initial_state=self._scc_settings.hda_camera, callback=self._set_hda_camera, icon="speed_limit.png",
+    )
+    self._hda_camera.set_visible(lambda: ui_state.CP is not None and ui_state.has_longitudinal_control
+                                and ui_state.CP.openpilotLongitudinalControl and uses_scc_following(ui_state.CP))
     self._scc_vehicle = ListItem(
       title=lambda: tr("Vehicle Settings"), icon="settings.png",
       description=lambda: tr("Select the profile that matches the vehicle and SCC wiring. Applies next drive."),
@@ -170,6 +177,7 @@ class TogglesLayout(Widget):
       if param == "DisengageOnAccelerator":
         self._toggles["LongitudinalPersonality"] = self._long_personality_setting
         self._toggles["InitialCruiseSpeedKph"] = self._initial_cruise_speed
+        self._toggles["StingerHdaCamera"] = self._hda_camera
         self._toggles["SccSource"] = self._scc_source
         self._toggles["SccVehicle"] = self._scc_vehicle
         self._toggles["RainbowPath"] = self._rainbow_path_toggle
@@ -198,6 +206,7 @@ class TogglesLayout(Widget):
     ui_state.update_params()
     self._scc_settings = read_scc_settings(self._params)
     self._scc_source.action_item.set_state(self._scc_settings.use_scc)
+    self._hda_camera.action_item.set_state(self._scc_settings.hda_camera)
     self._rainbow_path_toggle.action_item.set_state(ui_state.rainbow_path_enabled)
     self._initial_cruise_speed.action_item.refresh()
     self._scc_vehicle.action_item.set_value(lambda: tr(SCC_VEHICLE_LABELS[self._scc_settings.vehicle]))
@@ -239,13 +248,17 @@ class TogglesLayout(Widget):
     return tr("Reads factory lead distance and following gap from CAN 0 or CAN 2. Applies next drive.")
 
   def _save_scc_settings(self, settings: SccFollowingSettings) -> None:
-    if ui_state.is_offroad():
+    if ui_state.is_offroad() or (settings.use_scc, settings.vehicle) == (self._scc_settings.use_scc, self._scc_settings.vehicle):
       try:
         write_scc_settings(self._params, settings)
         self._scc_settings = settings
       except OSError:
         gui_app.push_widget(ConfirmDialog(tr("Could not save the SCC settings."), tr("OK"), cancel_text=""))
     self._scc_source.action_item.set_state(self._scc_settings.use_scc)
+
+  def _set_hda_camera(self, enabled: bool) -> None:
+    self._save_scc_settings(replace(self._scc_settings, hda_camera=enabled))
+    self._hda_camera.action_item.set_state(self._scc_settings.hda_camera)
 
   def _set_scc_source(self, enabled: bool) -> None:
     self._save_scc_settings(replace(self._scc_settings, use_scc=enabled))

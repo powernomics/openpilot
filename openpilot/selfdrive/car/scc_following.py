@@ -33,6 +33,7 @@ SCC_IDLE_CHECK_NS = 120_000_000
 class SccFollowingSettings:
   use_scc: bool = True
   vehicle: str = "auto"
+  hda_camera: bool = False
 
 
 class StingerSccBusCheck:
@@ -95,7 +96,7 @@ def read_scc_settings(params: Params) -> SccFollowingSettings:
     use_scc = settings["use_scc"]
     vehicle = settings["vehicle"]
     if type(use_scc) is bool and vehicle in SCC_VEHICLES:
-      return SccFollowingSettings(use_scc, vehicle)
+      return SccFollowingSettings(use_scc, vehicle, settings.get("hda_camera") is True)
   except (OSError, ValueError, KeyError, TypeError):
     pass
   return SccFollowingSettings()
@@ -104,7 +105,7 @@ def read_scc_settings(params: Params) -> SccFollowingSettings:
 def write_scc_settings(params: Params, settings: SccFollowingSettings) -> None:
   # Store this profile next to Params so the prebuilt release needs no new native parameter key.
   with atomic_write(str(_settings_path(params)), overwrite=True) as f:
-    json.dump({"use_scc": settings.use_scc, "vehicle": settings.vehicle}, f)
+    json.dump({"use_scc": settings.use_scc, "vehicle": settings.vehicle, "hda_camera": settings.hda_camera}, f)
 
 
 def stinger_firmware_matches(CP: structs.CarParamsT) -> bool:

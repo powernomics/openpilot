@@ -22,6 +22,7 @@ from openpilot.selfdrive.controls.lib.latcontrol_curvature import LatControlCurv
 from openpilot.selfdrive.controls.lib.latcontrol_torque import LatControlTorque
 from openpilot.selfdrive.controls.lib.longcontrol import LongControl
 from openpilot.selfdrive.controls.lib.stinger_lane_centering import StingerLaneCentering
+from openpilot.selfdrive.controls.lib.stinger_manual_steering import StingerManualSteering
 from openpilot.selfdrive.controls.lib.stinger_stop_and_go import stinger_scc_approach_accel_cap, stinger_scc_control_lead
 from openpilot.selfdrive.modeld.modeld import LAT_SMOOTH_SECONDS
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
@@ -80,6 +81,7 @@ class Controls:
     self.curvature = 0.0
     self.desired_curvature = 0.0
     self.stinger_lane_centering = StingerLaneCentering() if self.CP.carFingerprint == HYUNDAI.KIA_STINGER else None
+    self.stinger_manual_steering = StingerManualSteering() if self.CP.carFingerprint == HYUNDAI.KIA_STINGER else None
 
     self.pose_calibrator = PoseCalibrator()
     self.calibrated_pose: Pose | None = None
@@ -135,6 +137,12 @@ class Controls:
     lat_active = mads.active if mads.available else self.sm['selfdriveState'].active
     CC.latActive = lat_active and not CS.steerFaultTemporary and not CS.steerFaultPermanent and \
                    (not standstill or self.CP.steerAtStandstill)
+    steering_limited = self.steer_limited_by_safety
+    if self.stinger_manual_steering is not None:
+      CC.latActive = self.stinger_manual_steering.update(
+        CS, mads.available and mads.enabled, CC.latActive,
+        self.sm.all_checks(['carState', 'selfdriveStateSP']), self.sm.updated['carState'])
+      steering_limited = steering_limited or self.stinger_manual_steering.limiting
     CC.longActive = CC.enabled and not any(e.overrideLongitudinal for e in self.sm['onroadEvents']) and self.CP.openpilotLongitudinalControl
     if self.use_stinger_scc_long:
       CC.longActive = CC.longActive and stinger_long_control_ready(CS)
@@ -179,7 +187,7 @@ class Controls:
       if (CC.latActive and CS.canValid and not self.sm.valid['lateralManeuverPlan']
           and model_v2.meta.laneChangeState == LaneChangeState.off and not model_v2.meta.hardBrakePredicted
           and self.sm.all_checks(['modelV2', 'carState'])
-          and not (CS.steeringPressed or CS.leftBlinker or CS.rightBlinker or self.steer_limited_by_safety)):
+          and not (CS.steeringPressed or CS.leftBlinker or CS.rightBlinker or steering_limited)):
         model_time_ns = self.sm.logMonoTime['modelV2']
         now_ns = max(model_time_ns, self.sm.logMonoTime['carState'], self.sm.logMonoTime['selfdriveState'])
         new_desired_curvature = self.stinger_lane_centering.update(model_v2, CS.vEgo, new_desired_curvature, model_time_ns, now_ns)
@@ -191,8 +199,10 @@ class Controls:
 
     actuators.curvature = self.desired_curvature
     steer, lateral_output, lac_log = self.LaC.update(CC.latActive, CS, self.VM, lp,
-                                                     self.steer_limited_by_safety, self.desired_curvature,
+                                                     steering_limited, self.desired_curvature,
                                                      curvature_limited, lat_delay)
+    if self.stinger_manual_steering is not None:
+      steer = self.stinger_manual_steering.limit_torque(steer)
     actuators.torque = float(steer)
     if self.CP.steerControlType == car.CarParams.SteerControlType.curvature:
       actuators.curvature = float(lateral_output)

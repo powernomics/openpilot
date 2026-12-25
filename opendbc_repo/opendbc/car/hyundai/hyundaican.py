@@ -126,7 +126,7 @@ def create_lfahda_mfc(packer, enabled):
 
 
 def create_acc_commands(packer, enabled, accel, upper_jerk, idx, hud_control, set_speed, stopping, long_override, use_fca, CP,
-                        *, scc_mode: tuple[int, int] | None = None):
+                        *, scc_mode: tuple[int, int] | None = None, scc_camera: tuple[int, int] | None = None):
   commands = []
 
   scc11_values = {
@@ -142,6 +142,8 @@ def create_acc_commands(packer, enabled, accel, upper_jerk, idx, hud_control, se
     }
   if scc_mode is not None:
     scc11_values["MainMode_ACC"], scc11_values["SCCInfoDisplay"] = scc_mode
+    if scc_camera is not None:
+      scc11_values["Navi_SCC_Camera_Act"], scc11_values["Navi_SCC_Camera_Status"] = scc_camera
   commands.append(packer.make_can_msg("SCC11", 0, scc11_values))
 
   scc12_values = {
