@@ -6,6 +6,7 @@ from opendbc.car.interfaces import ACCEL_MIN, ACCEL_MAX
 from openpilot.cereal import log
 from openpilot.common.constants import CV
 from openpilot.common.filter_simple import FirstOrderFilter
+from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.selfdrive.controls.lib.accel_boost import AccelBoost
@@ -17,7 +18,7 @@ from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N, get_accel_
 from openpilot.selfdrive.controls.lib.stinger_stop_and_go import (CRAWL_STOP_DECEL, MAX_LEAD_AGE_NS, STOP_GAP,
                                                                  scc_queue_blend, stinger_radar_is_valid, stopping_brake)
 from openpilot.selfdrive.controls.radard import STINGER_VISION_STOP_SPEED, get_stinger_camera_leads
-from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
+from openpilot.selfdrive.car.cruise import StingerCruiseTarget, V_CRUISE_MAX, V_CRUISE_UNSET
 from openpilot.selfdrive.car.scc_following import scc_following_time, stinger_long_control_ready, uses_scc_following
 from openpilot.common.swaglog import cloudlog
 
@@ -46,6 +47,10 @@ class LongitudinalPlanner:
     self.curve_speed = CurveSpeed(dt)
 
     self.v_desired_filter = FirstOrderFilter(init_v, 2.0, self.dt)
+    self.stinger_camera_enabled = False
+    self.stinger_long_active = False
+    self.stinger_target = StingerCruiseTarget(dt) if CP.openpilotLongitudinalControl and uses_scc_following(CP) else None
+    self.stinger_params = Params() if self.stinger_target is not None else None
     self.a_cruise = init_a
     self.output_a_target = init_a
     self.output_should_stop = False
@@ -59,6 +64,12 @@ class LongitudinalPlanner:
     v_ego = car_state.vEgo
     personality = sm['selfdriveState'].personality
     v_cruise_kph = min(sm['carState'].vCruise, V_CRUISE_MAX)
+    if self.stinger_target is not None:
+      active = sm['carControl'].longActive
+      if active and not self.stinger_long_active:
+        self.stinger_camera_enabled = self.stinger_params.get_bool("StingerHdaCamera")
+      self.stinger_long_active = active
+      v_cruise_kph = self.stinger_target.update(car_state, v_cruise_kph, active, self.stinger_camera_enabled)
     v_cruise = v_cruise_kph * CV.KPH_TO_MS
     a_cruise_min = A_CRUISE_MIN
     if sm['controlsState'].forceDecel:
