@@ -42,6 +42,7 @@ def update_stinger_hda(cruise, parsers, cp_cruise, now, metric):
   cruise.navCamera = (nav is not None and nav["SpeedLim_Nav_Cam"] == 1 and factory_scc is not None
                       and factory_scc.vl["SCC11"]["Navi_SCC_Camera_Act"] == 2)
 
+  cruise.navCameraSpeedKph = 0
   cruise.hdaCameraLimitKph = 0
   if nav is None or not metric:
     return
@@ -49,8 +50,10 @@ def update_stinger_hda(cruise, parsers, cp_cruise, now, metric):
     cruise.hdaCameraLimitKph = -1
     return
   limit = int(nav["SpeedLim_Nav_Clu"])
-  if cruise.navCamera and active and 0 < limit < 255 and hda["HDA_VSetReq"] == limit:
-    cruise.hdaCameraLimitKph = limit
+  if cruise.navCamera and 0 < limit < 255:
+    cruise.navCameraSpeedKph = limit
+    if active and hda["HDA_VSetReq"] == limit:
+      cruise.hdaCameraLimitKph = limit
 
 
 class CarState(CarStateBase):
