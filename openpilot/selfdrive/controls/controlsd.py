@@ -33,8 +33,6 @@ LaneChangeState = log.LaneChangeState
 LaneChangeDirection = log.LaneChangeDirection
 
 ACTUATOR_FIELDS = tuple(car.CarControl.Actuators.schema.fields.keys())
-STINGER_OPEN_ROAD_ACCEL = 1.0  # m/s²
-STINGER_OPEN_ROAD_ACCEL_RATE = 0.6  # m/s³
 STINGER_LANE_SMOOTH_REFERENCE_SPEED = 45 * CV.KPH_TO_MS
 STINGER_LANE_SMOOTH_FULL_SPEED = 115 * CV.KPH_TO_MS
 STINGER_LANE_SMOOTH_MIN_SECONDS = 0.004
@@ -169,11 +167,6 @@ class Controls:
       now_ns = max(self.sm.logMonoTime[service] for service in ('carState', 'modelV2', 'radarTracks'))
       lead, lead_time_ns = stinger_scc_control_lead(self.sm, CS.vEgo, now_ns)
       accel_cap = stinger_scc_approach_accel_cap(CS, self.CP, lead, now_ns - lead_time_ns)
-      radar_state = self.sm['radarState']
-      if (math.isfinite(a_target) and a_target > 0.0
-          and not (radar_state.leadOne.present or radar_state.leadTwo.present or should_stop)):
-        open_road_cap = min(STINGER_OPEN_ROAD_ACCEL, max(0.0, self.LoC.last_output_accel) + STINGER_OPEN_ROAD_ACCEL_RATE * DT_CTRL)
-        accel_cap = open_road_cap if accel_cap is None else min(accel_cap, open_road_cap)
       if accel_cap is not None:
         a_target = min(a_target, accel_cap) if math.isfinite(a_target) else accel_cap
     actuators.accel = float(self.LoC.update(CC.longActive, CS, a_target, should_stop, pid_accel_limits, accel_cap=accel_cap))
