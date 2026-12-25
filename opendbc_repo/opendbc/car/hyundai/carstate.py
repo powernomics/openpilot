@@ -18,6 +18,7 @@ STANDSTILL_THRESHOLD = 12 * 0.03125
 LCA11_TIMEOUT_NS = 300_000_000
 LCA11_MERGE_WINDOW_NS = 60_000_000  # Allow one 20 Hz message period plus jitter.
 STINGER_MODE_BUTTON_TIMEOUT_NS = 100_000_000
+STINGER_NAV_TIMEOUT_NS = 1_000_000_000
 
 # Cancel button can sometimes be ACC pause/resume button, main button can also enable on some cars
 ENABLE_BUTTONS = (Buttons.RES_ACCEL, Buttons.SET_DECEL, Buttons.CANCEL)
@@ -25,7 +26,7 @@ BUTTONS_DICT = {Buttons.RES_ACCEL: ButtonType.accelCruise, Buttons.SET_DECEL: Bu
                 Buttons.GAP_DIST: ButtonType.gapAdjustCruise, Buttons.CANCEL: ButtonType.cancel}
 
 
-def update_stinger_hda(cruise, parsers, cp_cruise, now, metric, previous_limit):
+def update_stinger_hda(cruise, parsers, cp_cruise, now, metric, previous_limit, pending=None) -> tuple[int, int] | None:
   # HDA and head unit traffic may reach different buses. Never read our TX echoes.
   def latest(name, signal, timeout_ns):
     parser = max(parsers, key=lambda p: p.ts_nanos[name][signal])
@@ -34,12 +35,13 @@ def update_stinger_hda(cruise, parsers, cp_cruise, now, metric, previous_limit):
 
   hda = latest("LFAHDA_MFC", "HDA_Active", 300_000_000)
   active = hda is not None and hda["HDA_Active"] == 1
-  nav = latest("Navi_HU", "SpeedLim_Nav_Cam", 1_000_000_000)
+  nav = latest("Navi_HU", "SpeedLim_Nav_Cam", STINGER_NAV_TIMEOUT_NS)
   cruise.hdaActive = active
   cruise.hdaIndicated = active or (hda is not None and hda["HDA_Icon_State"] in (1, 2))
   # The head unit may assert the camera bit outside a zone. Use only the factory SCC bus.
   factory_scc = get_fresh_scc11_parser((cp_cruise,), now)
-  camera_active = factory_scc is not None and factory_scc.vl["SCC11"]["Navi_SCC_Camera_Act"] == 2
+  camera_act = factory_scc.vl["SCC11"]["Navi_SCC_Camera_Act"] if factory_scc is not None else 0
+  camera_active = camera_act == 2
   # SCC activity can end before the navigation warning. Retain only the matching display,
   # never a control request or a value transmitted to the factory cluster.
   cruise.navCamera = (nav is not None and nav["SpeedLim_Nav_Cam"] == 1 and
@@ -48,17 +50,32 @@ def update_stinger_hda(cruise, parsers, cp_cruise, now, metric, previous_limit):
   cruise.navCameraSpeedKph = 0
   cruise.hdaCameraLimitKph = 0
   if nav is None or not metric:
-    return
+    return None
   if nav["SpeedLim_Nav_Cam"] == 0:
     cruise.hdaCameraLimitKph = -1
-    return
+    return None
   limit = int(nav["SpeedLim_Nav_Clu"])
-  if cruise.navCamera and 0 < limit < 255:
+  if not 0 < limit < 255:
+    return None
+
+  # A restart can miss Act=2 at entry. Recover the sign only after both sources
+  # have refreshed with the same warning. A cached frame cannot confirm itself.
+  if not cruise.navCamera and camera_act == 1 and factory_scc is not None:
+    if pending is None or pending[0] != limit or not 0 <= now - pending[1] <= STINGER_NAV_TIMEOUT_NS:
+      return limit, now
+    nav_ts = max(p.ts_nanos["Navi_HU"]["SpeedLim_Nav_Cam"] for p in parsers)
+    scc_ts = factory_scc.ts_nanos["SCC11"]["Navi_SCC_Camera_Act"]
+    if min(nav_ts, scc_ts) <= pending[1]:
+      return pending
+    cruise.navCamera = True
+
+  if cruise.navCamera:
     cruise.navCameraSpeedKph = limit
     # With the SCC isolated on CAN2 the Stinger can report inactive HDA throughout a zone.
     # Require live SCC confirmation for entry. A retained sign alone cannot start deceleration.
     if camera_active and (not active or hda["HDA_VSetReq"] == limit):
       cruise.hdaCameraLimitKph = limit
+  return None
 
 
 class CarState(CarStateBase):
@@ -97,6 +114,7 @@ class CarState(CarStateBase):
     self.cruise_info = {}
     self.stinger_scc_mode: tuple[int, int] | None = None
     self.stinger_scc_camera: tuple[int, int] | None = None
+    self.stinger_pending_camera: tuple[int, int] | None = None
     self.stinger_cruise_on = False
     self.stinger_last_cruise_on_ns = 0
     self.stinger_limit_selected = False
@@ -284,7 +302,8 @@ class CarState(CarStateBase):
       lca_samples = [(parser, parser.ts_nanos["LCA11"]["CF_Lca_IndLeft"]) for parser in lca_parsers]
       newest = max(timestamp for _, timestamp in lca_samples)
       now = max(parser.last_nonempty_nanos for parser in lca_parsers)
-      update_stinger_hda(ret.cruiseState, (cp_cam, cp), cp_cruise, now, self.is_metric, self.out.cruiseState.navCameraSpeedKph)
+      self.stinger_pending_camera = update_stinger_hda(
+        ret.cruiseState, (cp_cam, cp), cp_cruise, now, self.is_metric, self.out.cruiseState.navCameraSpeedKph, self.stinger_pending_camera)
       for parser, timestamp in lca_samples:
         if timestamp > 0 and 0 <= now - timestamp <= LCA11_TIMEOUT_NS and newest - timestamp <= LCA11_MERGE_WINDOW_NS:
           lca = parser.vl["LCA11"]
