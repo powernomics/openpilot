@@ -197,5 +197,7 @@ class LongitudinalPlanner:
     longitudinalPlan.aTarget = float(self.output_a_target)
     longitudinalPlan.shouldStop = bool(self.output_should_stop)
     longitudinalPlan.allowBrake = True
+    if self.stinger_target is not None and 0 < self.stinger_target.camera_limit <= sm['carState'].vCruise:
+      longitudinalPlan.stingerCameraLimitKph = self.stinger_target.camera_limit
 
     pm.send('longitudinalPlan', plan_send)
