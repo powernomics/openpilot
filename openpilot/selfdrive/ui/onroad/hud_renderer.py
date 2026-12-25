@@ -19,6 +19,7 @@ SET_SPEED_NA = 255
 KM_TO_MILE = 0.621371
 CRUISE_DISABLED_CHAR = '–'
 REDLINE_DIGIT_WIDTH = 208
+REDLINE_DIGIT_PAD = 8
 REDLINE_DIGIT_HEIGHT = 174
 REDLINE_DIGIT_ADVANCE = 193
 REDLINE_SPEED_TOP = 87
@@ -189,17 +190,20 @@ class HudRenderer(Widget):
     distance = radar.points[0].dRel
     return distance if 0.0 < distance < float("inf") else None
 
-  def _draw_camera_toast(self, rect: rl.Rectangle) -> None:
+  def _draw_camera_toast(self, rect: rl.Rectangle, unit_bottom: float) -> None:
     text = "제한속도 적용 중"
-    size = 46
+    size = 62
+    max_width = rect.width - 160
     width = measure_text_cached(self._font_semi_bold, text, size).x
-    if width > rect.width - 96:
-      size = max(1, int(size * (rect.width - 96) / width))
-    text_size = measure_text_cached(self._font_semi_bold, text, size)
-    x, y = rect.x + rect.width / 2, rect.y + rect.height * 0.76
-    box = rl.Rectangle(x - text_size.x / 2 - 36, y - text_size.y / 2 - 16, text_size.x + 72, text_size.y + 32)
-    rl.draw_rectangle_rounded(box, 0.6, 12, rl.Color(0, 0, 0, 210))
-    self._draw_centered_label(text, x, y - text_size.y / 2, size, COLORS.WHITE)
+    if width > max_width:
+      size = max(1, int(size * max_width / width))
+    bounds = measure_text_cached(self._font_semi_bold, text, size)
+    center = rect.x + rect.width / 2
+    top = unit_bottom + 16
+    width = bounds.x + 112
+    box = rl.Rectangle(center - width / 2, top, width, bounds.y + 32)
+    rl.draw_rectangle_rounded(box, 1.0, 24, rl.Color(0, 0, 0, 242))
+    self._draw_centered_label(text, center, top + 16, size, COLORS.WHITE)
 
   def _render(self, rect: rl.Rectangle) -> None:
     """Render HUD elements to the screen."""
@@ -219,11 +223,11 @@ class HudRenderer(Widget):
     if self.stinger_hud:
       if self.camera_speed_kph:
         self._draw_camera_speed(rect)
-      self._draw_redline_speed(rect)
+      unit_bottom = self._draw_redline_speed(rect)
       self._draw_cpu_temperature(rect)
       self._draw_stinger_status(rect)
       if self.nav_camera and self.camera_limit_applied:
-        self._draw_camera_toast(rect)
+        self._draw_camera_toast(rect, unit_bottom)
     else:
       self._draw_current_speed(rect)
 
@@ -273,23 +277,31 @@ class HudRenderer(Widget):
     text_position = rl.Vector2(x + (width - text_size.x) / 2, y + (height - text_size.y) / 2)
     rl.draw_text_ex(self._font_semi_bold, text, text_position, font_size, 0, COLORS.WHITE)
 
-  def _draw_redline_speed(self, rect: rl.Rectangle) -> None:
+  def _draw_speed_digits(self, text: str, center: float, y: float, *, limit: bool) -> None:
+    # Top row: padded Redline digits. Bottom row: Inter ExtraBold numerals.
     if self._redline_digits is None:
-      self._redline_digits = gui_app.texture("images/redline_speed_digits.png")
-    speed = str(round(self.speed))
+      self._redline_digits = gui_app.texture("images/stinger_speed_bold.png")
+    tile_w = REDLINE_DIGIT_WIDTH + 2 * REDLINE_DIGIT_PAD
+    tile_h = REDLINE_DIGIT_HEIGHT + 2 * REDLINE_DIGIT_PAD
+    if limit:
+      width, height = (39, 58) if len(text) == 3 else (53, 78)
+      advance = width
+      color = rl.Color(15, 15, 15, 255)
+    else:
+      width, height, advance = tile_w, tile_h, REDLINE_DIGIT_ADVANCE
+      color = COLORS.WHITE
+    left = center - ((len(text) - 1) * advance + width) / 2
+    origin = rl.Vector2(0, 0)
+    for index, digit in enumerate(text):
+      source = rl.Rectangle(int(digit) * tile_w, tile_h if limit else 0, tile_w, tile_h)
+      destination = rl.Rectangle(left + index * advance, y - height / 2, width, height)
+      rl.draw_texture_pro(self._redline_digits, source, destination, origin, 0.0, color)
+
+  def _draw_redline_speed(self, rect: rl.Rectangle) -> float:
     center = rect.x + rect.width / 2
-    speed_width = (len(speed) - 1) * REDLINE_DIGIT_ADVANCE + REDLINE_DIGIT_WIDTH
-    start = center - speed_width / 2
     speed_y = rect.y + REDLINE_SPEED_TOP
     unit_y = speed_y + REDLINE_DIGIT_HEIGHT + 12
-    origin = rl.Vector2(0, 0)
-    for index, digit in enumerate(speed):
-      source = rl.Rectangle(int(digit) * REDLINE_DIGIT_WIDTH, 0, REDLINE_DIGIT_WIDTH, REDLINE_DIGIT_HEIGHT)
-      # Thicken the existing digit atlas symmetrically without changing its advance.
-      x = start + index * REDLINE_DIGIT_ADVANCE
-      for dx, dy in ((-3, 0), (3, 0), (0, -3), (0, 3), (0, 0)):
-        destination = rl.Rectangle(x + dx, speed_y + dy, REDLINE_DIGIT_WIDTH, REDLINE_DIGIT_HEIGHT)
-        rl.draw_texture_pro(self._redline_digits, source, destination, origin, 0.0, COLORS.WHITE)
+    self._draw_speed_digits(str(round(self.speed)), center, speed_y + REDLINE_DIGIT_HEIGHT / 2, limit=False)
     self._draw_turn_signals(center, speed_y + REDLINE_DIGIT_HEIGHT / 2)
 
     unit = tr("km/h") if ui_state.is_metric else tr("mph")
@@ -303,9 +315,12 @@ class HudRenderer(Widget):
       width = tile_width / 2 * unit_scale
       unit_height = tile_height / 2 * unit_scale
       destination = rl.Rectangle(center - width / 2, unit_y, width, unit_height)
-      rl.draw_texture_pro(self._redline_units, source, destination, origin, 0.0, COLORS.WHITE)
+      rl.draw_texture_pro(self._redline_units, source, destination, rl.Vector2(0, 0), 0.0, COLORS.WHITE)
     else:
-      self._draw_centered_label(unit, center, unit_y, round(REDLINE_UNIT_FONT_SIZE * unit_scale), COLORS.WHITE)
+      unit_size = round(REDLINE_UNIT_FONT_SIZE * unit_scale)
+      self._draw_centered_label(unit, center, unit_y, unit_size, COLORS.WHITE)
+      unit_height = measure_text_cached(self._font_semi_bold, unit, unit_size).y
+    return unit_y + unit_height
 
   def _draw_turn_signals(self, center: float, y: float) -> None:
     if (monotonic() - self.turn_started) % TURN_SIGNAL_PERIOD >= TURN_SIGNAL_PERIOD / 2:
@@ -437,15 +452,7 @@ class HudRenderer(Widget):
     rl.draw_circle_v(center, 82, rl.Color(215, 22, 36, 255))
     rl.draw_circle_v(center, 67, COLORS.WHITE)
     text = str(self.camera_speed_kph if ui_state.is_metric else round(self.camera_speed_kph * KM_TO_MILE))
-    size = 94
-    bounds = measure_text_cached(self._font_bold, text, size)
-    if bounds.x > 116:
-      size = max(1, int(size * 116 / bounds.x))
-      bounds = measure_text_cached(self._font_bold, text, size)
-    ink = rl.Color(15, 15, 15, 255)
-    for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1), (0, 0)):
-      pos = rl.Vector2(center.x - bounds.x / 2 + dx, center.y - bounds.y / 2 + dy)
-      rl.draw_text_ex(self._font_bold, text, pos, size, 0, ink)
+    self._draw_speed_digits(text, center.x, center.y, limit=True)
 
   def _draw_set_speed(self, rect: rl.Rectangle) -> None:
     """Draw the MAX speed indicator box."""
