@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import math
 from numbers import Number
+from time import monotonic
 
 from openpilot.cereal import log
 from opendbc.car.structs import car
@@ -239,6 +240,13 @@ class Controls:
     hudControl.speedVisible = CC.enabled
     hudControl.lanesVisible = CC.enabled
     hudControl.leadVisible = self.sm['longitudinalPlan'].hasLead
+    if self.use_stinger_scc_long and CC.longActive and CS.canValid:
+      now = monotonic()
+      fresh = all(self.sm.valid[k] and self.sm.alive[k] and 0 <= now - self.sm.recv_time[k] <= 0.25
+                  for k in ('carState', 'longitudinalPlan'))
+      cap = self.sm['longitudinalPlan'].stingerCameraLimitKph
+      if fresh and 0 < cap < CS.vCruise < 255:
+        hudControl.stingerCameraLimitKph = cap
     if uses_scc_following(self.CP):
       hudControl.leadDistanceBars = scc_following_bars(CS.cruiseState.leadDistanceBars)
     else:

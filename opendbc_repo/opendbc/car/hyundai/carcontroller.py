@@ -48,6 +48,17 @@ def process_hud_alert(enabled, fingerprint, hud_control):
   return sys_warning, sys_state, left_lane_warning, right_lane_warning
 
 
+def stinger_cluster_camera(camera, cs, cc):
+  # Factory Act can drop to 1 at the limit while our planner still caps cruise.
+  # Keep Status and the original CAN2 sample intact. Never extend a stale warning.
+  if camera == (1, 2) and cs.canValid and cc.enabled and cc.longActive and not (cs.gasPressed or cs.brakePressed):
+    cruise = cs.cruiseState
+    cap = cc.hudControl.stingerCameraLimitKph
+    if cruise.navCamera and 0 < cap == cruise.navCameraSpeedKph == cruise.hdaCameraLimitKph:
+      return 2, 2
+  return camera
+
+
 class CarController(CarControllerBase):
   def __init__(self, dbc_names, CP):
     super().__init__(dbc_names, CP)
@@ -156,7 +167,8 @@ class CarController(CarControllerBase):
       can_sends.extend(hyundaican.create_acc_commands(self.packer, CC.enabled, accel, jerk, int(self.frame / 2),
                                                       hud_control, set_speed_in_units, stopping,
                                                       CC.cruiseControl.override, use_fca, self.CP,
-                                                      scc_mode=CS.stinger_scc_mode, scc_camera=CS.stinger_scc_camera))
+                                                      scc_mode=CS.stinger_scc_mode,
+                                                      scc_camera=stinger_cluster_camera(CS.stinger_scc_camera, CS.out, CC)))
 
     # 20 Hz LFA MFA message
     if self.frame % 5 == 0 and self.CP.flags & HyundaiFlags.SEND_LFA.value:
