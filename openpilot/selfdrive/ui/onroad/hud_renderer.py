@@ -87,6 +87,7 @@ class HudRenderer(Widget):
     self.stinger_hud = False
     self.hda_visible = False
     self.nav_camera = False
+    self.camera_speed_kph = 0
     self.brake_active = False
     self.hold_active = False
     self.steering_active = False
@@ -118,6 +119,7 @@ class HudRenderer(Widget):
     car_valid = self.stinger_hud and car_state_received and sm.alive['carState'] and sm.valid['carState'] and car_state.canValid
     self.hda_visible = car_valid and car_state.cruiseState.hdaIndicated
     self.nav_camera = car_valid and car_state.cruiseState.navCamera
+    self.camera_speed_kph = car_state.cruiseState.navCameraSpeedKph if self.nav_camera else 0
     self.steering_active = (car_valid and ui_state.received_since_started("carControl")
                             and sm.alive["carControl"] and sm.valid["carControl"] and sm["carControl"].latActive)
     turn_signals = (car_state.leftBlinker, car_state.rightBlinker) if car_valid else (False, False)
@@ -194,6 +196,8 @@ class HudRenderer(Widget):
       self._draw_set_speed(rect)
 
     if self.stinger_hud:
+      if self.camera_speed_kph:
+        self._draw_camera_speed(rect)
       self._draw_redline_speed(rect)
       self._draw_cpu_temperature(rect)
       self._draw_stinger_status(rect)
@@ -403,6 +407,23 @@ class HudRenderer(Widget):
     rl.draw_circle_v(wheel_point(-0.015, -0.065), wheel_radius * 0.17, color)
     tail = [(center.x + wheel_radius * x, center.y + wheel_radius * y) for x, y in STEERING_COMMA_TAIL]
     rl.draw_triangle_fan(tail, len(tail), color)
+
+  def _draw_camera_speed(self, rect: rl.Rectangle) -> None:
+    # The MAX box keeps the same center in metric and imperial layouts.
+    center = rl.Vector2(rect.x + 60 + UI_CONFIG.set_speed_width_imperial / 2,
+                        rect.y + 45 + UI_CONFIG.set_speed_height + 20 + 86)
+    rl.draw_circle_v(center, 89, rl.Color(0, 0, 0, 165))
+    rl.draw_circle_v(center, 86, COLORS.WHITE)
+    rl.draw_circle_v(center, 82, rl.Color(215, 22, 36, 255))
+    rl.draw_circle_v(center, 67, COLORS.WHITE)
+    text = str(self.camera_speed_kph if ui_state.is_metric else round(self.camera_speed_kph * KM_TO_MILE))
+    size = 94
+    bounds = measure_text_cached(self._font_bold, text, size)
+    if bounds.x > 116:
+      size = max(1, int(size * 116 / bounds.x))
+      bounds = measure_text_cached(self._font_bold, text, size)
+    pos = rl.Vector2(center.x - bounds.x / 2, center.y - bounds.y / 2)
+    rl.draw_text_ex(self._font_bold, text, pos, size, 0, rl.Color(15, 15, 15, 255))
 
   def _draw_set_speed(self, rect: rl.Rectangle) -> None:
     """Draw the MAX speed indicator box."""
