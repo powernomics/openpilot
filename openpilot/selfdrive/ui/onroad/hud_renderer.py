@@ -19,7 +19,9 @@ SET_SPEED_NA = 255
 KM_TO_MILE = 0.621371
 CRUISE_DISABLED_CHAR = '–'
 REDLINE_DIGIT_WIDTH = 208
-REDLINE_DIGIT_PAD = 8
+# Barlow Condensed Bold, 420 px source. Each tile stores its ink bounds and advance.
+BARLOW_DIGITS = ((12, 166, 190), (3, 102, 119), (10, 167, 184), (9, 161, 183), (5, 193, 203),
+                 (13, 162, 184), (13, 163, 185), (5, 162, 171), (12, 161, 185), (7, 163, 183))
 REDLINE_DIGIT_HEIGHT = 174
 REDLINE_DIGIT_ADVANCE = 193
 REDLINE_SPEED_TOP = 87
@@ -102,6 +104,7 @@ class HudRenderer(Widget):
     self._font_medium: rl.Font = gui_app.font(FontWeight.MEDIUM)
     self._brake_icon = gui_app.texture("images/img_brake_disc.png", 144, 144, keep_aspect_ratio=False)
     self._redline_digits: rl.Texture | None = None
+    self._limit_digits: rl.Texture | None = None
     self._redline_units: rl.Texture | None = None
     self._monopilot_logo: rl.Texture | None = None
 
@@ -268,40 +271,58 @@ class HudRenderer(Widget):
         rl.draw_circle_v(end, stroke / 2, outline)
     rl.draw_rectangle_rounded_lines_ex(chip, 0.27, 8, stroke, outline)
 
-    text = f"{self.cpu_temperature:.0f}°C"
-    font_size = 48
-    text_size = measure_text_cached(self._font_semi_bold, text, font_size)
-    if text_size.x > width - 20:
-      font_size = int(font_size * (width - 20) / text_size.x)
-      text_size = measure_text_cached(self._font_semi_bold, text, font_size)
-    text_position = rl.Vector2(x + (width - text_size.x) / 2, y + (height - text_size.y) / 2)
-    rl.draw_text_ex(self._font_semi_bold, text, text_position, font_size, 0, COLORS.WHITE)
+    self._draw_barlow(f"{self.cpu_temperature:.0f}°C", x + width / 2, y + height / 2, width - 20, 56, COLORS.WHITE)
 
-  def _draw_speed_digits(self, text: str, center: float, y: float, *, limit: bool) -> None:
-    # Top row: padded Redline digits. Bottom row: Inter ExtraBold numerals.
-    if self._redline_digits is None:
-      self._redline_digits = gui_app.texture("images/stinger_speed_bold.png")
-    tile_w = REDLINE_DIGIT_WIDTH + 2 * REDLINE_DIGIT_PAD
-    tile_h = REDLINE_DIGIT_HEIGHT + 2 * REDLINE_DIGIT_PAD
-    if limit:
-      width, height = (39, 58) if len(text) == 3 else (53, 78)
-      advance = width
-      color = rl.Color(15, 15, 15, 255)
-    else:
-      width, height, advance = tile_w, tile_h, REDLINE_DIGIT_ADVANCE
-      color = COLORS.WHITE
-    left = center - ((len(text) - 1) * advance + width) / 2
+  def _draw_barlow(self, text: str, center: float, y: float, max_width: float, height: float, color: rl.Color) -> None:
+    if self._limit_digits is None:
+      self._limit_digits = gui_app.texture("images/stinger_speed_bold.png")
     origin = rl.Vector2(0, 0)
-    for index, digit in enumerate(text):
-      source = rl.Rectangle(int(digit) * tile_w, tile_h if limit else 0, tile_w, tile_h)
-      destination = rl.Rectangle(left + index * advance, y - height / 2, width, height)
-      rl.draw_texture_pro(self._redline_digits, source, destination, origin, 0.0, color)
+    if text == "MAX":
+      width = min(max_width, height * 604 / 294)
+      source = rl.Rectangle(17, 334, 604, 294)
+      dest = rl.Rectangle(center - width / 2, y - height / 2, width, height)
+      rl.draw_texture_pro(self._limit_digits, source, dest, origin, 0.0, color)
+      return
+
+    temperature = text.endswith("°C")
+    number = text.removesuffix("°C")
+    digits = [int(c) for c in number.lstrip("-")]
+    first = BARLOW_DIGITS[digits[0]][0]
+    last, ink, _ = BARLOW_DIGITS[digits[-1]]
+    span = sum(BARLOW_DIGITS[d][2] for d in digits[:-1]) + last + ink - first
+    prefix = 139 if number.startswith("-") else 0
+    total = prefix + span + (348 if temperature else 0)
+    scale = min(max_width / total, height / (342 if temperature else 303))
+    left = center - total * scale / 2
+    if temperature:
+      y += 20 * scale  # The degree mark extends above the numerals.
+      unit = rl.Rectangle(left + (total - 328) * scale, y - 191 * scale, 328 * scale, 342 * scale)
+      rl.draw_texture_pro(self._limit_digits, rl.Rectangle(680, 330, 328, 342), unit, origin, 0.0, color)
+    if prefix:
+      minus = rl.Rectangle(left, y - 25 * scale, 119 * scale, 51 * scale)
+      rl.draw_texture_pro(self._limit_digits, rl.Rectangle(1050, 330, 119, 51), minus, origin, 0.0, color)
+    x = left + (prefix - first) * scale
+    for digit in digits:
+      advance = BARLOW_DIGITS[digit][2]
+      source = rl.Rectangle(digit * 224, 0, advance + 2, 320)
+      dest = rl.Rectangle(x, y - 160 * scale, (advance + 2) * scale, 320 * scale)
+      rl.draw_texture_pro(self._limit_digits, source, dest, origin, 0.0, color)
+      x += advance * scale
 
   def _draw_redline_speed(self, rect: rl.Rectangle) -> float:
+    if self._redline_digits is None:
+      self._redline_digits = gui_app.texture("images/redline_speed_digits.png")
+    speed = str(round(self.speed))
     center = rect.x + rect.width / 2
+    speed_width = (len(speed) - 1) * REDLINE_DIGIT_ADVANCE + REDLINE_DIGIT_WIDTH
+    start = center - speed_width / 2
     speed_y = rect.y + REDLINE_SPEED_TOP
     unit_y = speed_y + REDLINE_DIGIT_HEIGHT + 12
-    self._draw_speed_digits(str(round(self.speed)), center, speed_y + REDLINE_DIGIT_HEIGHT / 2, limit=False)
+    origin = rl.Vector2(0, 0)
+    for index, digit in enumerate(speed):
+      source = rl.Rectangle(int(digit) * REDLINE_DIGIT_WIDTH, 0, REDLINE_DIGIT_WIDTH, REDLINE_DIGIT_HEIGHT)
+      destination = rl.Rectangle(start + index * REDLINE_DIGIT_ADVANCE, speed_y, REDLINE_DIGIT_WIDTH, REDLINE_DIGIT_HEIGHT)
+      rl.draw_texture_pro(self._redline_digits, source, destination, origin, 0.0, COLORS.WHITE)
     self._draw_turn_signals(center, speed_y + REDLINE_DIGIT_HEIGHT / 2)
 
     unit = tr("km/h") if ui_state.is_metric else tr("mph")
@@ -452,7 +473,8 @@ class HudRenderer(Widget):
     rl.draw_circle_v(center, 82, rl.Color(215, 22, 36, 255))
     rl.draw_circle_v(center, 67, COLORS.WHITE)
     text = str(self.camera_speed_kph if ui_state.is_metric else round(self.camera_speed_kph * KM_TO_MILE))
-    self._draw_speed_digits(text, center.x, center.y, limit=True)
+    width, height = (109, 64) if len(text) == 3 else (95, 72)
+    self._draw_barlow(text, center.x, center.y, width, height, rl.Color(15, 15, 15, 255))
 
   def _draw_set_speed(self, rect: rl.Rectangle) -> None:
     """Draw the MAX speed indicator box."""
@@ -476,18 +498,26 @@ class HudRenderer(Widget):
         max_color = COLORS.OVERRIDE
 
     max_text = tr("MAX")
-    max_font_size = 54
-    max_text_width = measure_text_cached(self._font_semi_bold, max_text, max_font_size).x
-    rl.draw_text_ex(
-      self._font_semi_bold,
-      max_text,
-      rl.Vector2(x + (set_speed_width - max_text_width) / 2, y + 13),
-      max_font_size,
-      0,
-      max_color,
-    )
+    center = x + set_speed_width / 2
+    if self.stinger_hud and max_text == "MAX":
+      self._draw_barlow("MAX", center, y + 46, set_speed_width - 24, 48, max_color)
+    else:
+      max_font_size = 54
+      max_font = gui_app.font(FontWeight.ALERT) if self.stinger_hud else self._font_semi_bold
+      max_text_width = measure_text_cached(max_font, max_text, max_font_size).x
+      rl.draw_text_ex(
+        max_font,
+        max_text,
+        rl.Vector2(x + (set_speed_width - max_text_width) / 2, y + 13),
+        max_font_size,
+        0,
+        max_color,
+      )
 
     set_speed_text = CRUISE_DISABLED_CHAR if not self.is_cruise_set else str(round(self.set_speed))
+    if self.stinger_hud and self.is_cruise_set:
+      self._draw_barlow(set_speed_text, center, y + 132, set_speed_width - 24, 94, set_speed_color)
+      return
     speed_text_width = measure_text_cached(self._font_bold, set_speed_text, FONT_SIZES.set_speed).x
     rl.draw_text_ex(
       self._font_bold,
