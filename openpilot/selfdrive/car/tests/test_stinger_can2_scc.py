@@ -44,6 +44,24 @@ class TestStingerCan2Scc(unittest.TestCase):
         self.assertTrue(parser.message_states[0x485].ignore_alive)
         self.assertTrue(parser.message_states[0x544].ignore_alive)
 
+  def test_stinger_hda_display_independent_of_speed_control(self):
+    packer = CANPacker("hyundai_can_generated")
+    for alpha, vehicle, bus in ((False, STINGER_STOCK_PROFILE, 0), (True, STINGER_CAN2_PROFILE, 2)):
+      ci = self.get_interface(vehicle=vehicle, alpha=alpha)
+      def icon(value):
+        return packer.make_can_msg("LFAHDA_MFC", bus, {"HDA_Icon_State": value, "HDA_VSetReq": 80})
+
+      camera = packer.make_can_msg("Navi_HU", 0, {"SpeedLim_Nav_Cam": 1, "SpeedLim_Nav_Clu": 80})
+      end = packer.make_can_msg("Navi_HU", 0, {"SpeedLim_Nav_Cam": 0})
+      cases = ((0, [icon(1)], True, False), (10, [camera], True, True), (20, [icon(2)], True, True),
+               (30, [icon(0)], False, True), (40, [end], False, False), (50, [camera], False, True),
+               (1060, [icon(3)], False, False))
+      for ms, frames, badge, cam in cases:
+        state = ci.update([(1_000_000_000 + ms * 1_000_000, frames)]).cruiseState
+        self.assertEqual((state.hdaIndicated, state.navCamera), (badge, cam))
+        self.assertFalse(state.hdaActive)
+        self.assertLessEqual(state.hdaCameraLimitKph, 0)
+
   def test_stinger_display_speed_and_camera_target(self):
     cp = self.get_interface(vehicle=STINGER_CAN2_PROFILE, alpha=True).CP
     cs = structs.CarState.new_message(vEgo=95 / 3.6, vEgoCluster=100 / 3.6, vCruise=100, canValid=True)
