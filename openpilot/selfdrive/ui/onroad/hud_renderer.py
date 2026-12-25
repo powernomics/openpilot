@@ -271,7 +271,33 @@ class HudRenderer(Widget):
         rl.draw_circle_v(end, stroke / 2, outline)
     rl.draw_rectangle_rounded_lines_ex(chip, 0.27, 8, stroke, outline)
 
-    self._draw_barlow(f"{self.cpu_temperature:.0f}°C", x + width / 2, y + height / 2, width - 20, 56, COLORS.WHITE)
+    # Reserve three fixed columns for the reading. Neither a narrow 1 nor a
+    # transition through 100 should move the unit or change the digit height.
+    if self._limit_digits is None:
+      self._limit_digits = gui_app.texture("images/stinger_speed_bold.png")
+    origin = rl.Vector2(0, 0)
+    cy = y + height / 2
+    unit_x = x + width - 58
+    unit = rl.Rectangle(unit_x, cy - 25, 48, 50)
+    rl.draw_texture_pro(self._limit_digits, rl.Rectangle(680, 330, 328, 342), unit, origin, 0.0, COLORS.WHITE)
+    reading = str(round(self.cpu_temperature))
+    pitch = 93 / max(3, len(reading))
+    scale = min(0.145, (pitch - 3) / 193)
+    for column, char in enumerate(reversed(reading)):
+      cx = unit_x - 3 - (column + 0.5) * pitch
+      if char == "-":
+        source = rl.Rectangle(1050, 330, 119, 51)
+        dest = rl.Rectangle(cx - 59.5 * scale, cy, 119 * scale, 51 * scale)
+      else:
+        digit = int(char)
+        offset, ink, _ = BARLOW_DIGITS[digit]
+        source = rl.Rectangle(digit * 224 + offset, 0, ink, 320)
+        dest = rl.Rectangle(cx - ink * scale / 2, cy + 3 - 160 * scale, ink * scale, 320 * scale)
+      rl.draw_texture_pro(self._limit_digits, source, dest, origin, 0.0, COLORS.WHITE)
+
+  def _draw_speed_value(self, text: str, center: float, y: float, color: rl.Color) -> None:
+    width, height = (109, 64) if len(text) == 3 else (95, 72)
+    self._draw_barlow(text, center, y, width, height, color)
 
   def _draw_barlow(self, text: str, center: float, y: float, max_width: float, height: float, color: rl.Color) -> None:
     if self._limit_digits is None:
@@ -284,24 +310,12 @@ class HudRenderer(Widget):
       rl.draw_texture_pro(self._limit_digits, source, dest, origin, 0.0, color)
       return
 
-    temperature = text.endswith("°C")
-    number = text.removesuffix("°C")
-    digits = [int(c) for c in number.lstrip("-")]
+    digits = [int(c) for c in text]
     first = BARLOW_DIGITS[digits[0]][0]
     last, ink, _ = BARLOW_DIGITS[digits[-1]]
     span = sum(BARLOW_DIGITS[d][2] for d in digits[:-1]) + last + ink - first
-    prefix = 139 if number.startswith("-") else 0
-    total = prefix + span + (348 if temperature else 0)
-    scale = min(max_width / total, height / (342 if temperature else 303))
-    left = center - total * scale / 2
-    if temperature:
-      y += 20 * scale  # The degree mark extends above the numerals.
-      unit = rl.Rectangle(left + (total - 328) * scale, y - 191 * scale, 328 * scale, 342 * scale)
-      rl.draw_texture_pro(self._limit_digits, rl.Rectangle(680, 330, 328, 342), unit, origin, 0.0, color)
-    if prefix:
-      minus = rl.Rectangle(left, y - 25 * scale, 119 * scale, 51 * scale)
-      rl.draw_texture_pro(self._limit_digits, rl.Rectangle(1050, 330, 119, 51), minus, origin, 0.0, color)
-    x = left + (prefix - first) * scale
+    scale = min(max_width / span, height / 303)
+    x = center - (span / 2 + first) * scale
     for digit in digits:
       advance = BARLOW_DIGITS[digit][2]
       source = rl.Rectangle(digit * 224, 0, advance + 2, 320)
@@ -473,8 +487,7 @@ class HudRenderer(Widget):
     rl.draw_circle_v(center, 82, rl.Color(215, 22, 36, 255))
     rl.draw_circle_v(center, 67, COLORS.WHITE)
     text = str(self.camera_speed_kph if ui_state.is_metric else round(self.camera_speed_kph * KM_TO_MILE))
-    width, height = (109, 64) if len(text) == 3 else (95, 72)
-    self._draw_barlow(text, center.x, center.y, width, height, rl.Color(15, 15, 15, 255))
+    self._draw_speed_value(text, center.x, center.y, rl.Color(15, 15, 15, 255))
 
   def _draw_set_speed(self, rect: rl.Rectangle) -> None:
     """Draw the MAX speed indicator box."""
@@ -516,7 +529,7 @@ class HudRenderer(Widget):
 
     set_speed_text = CRUISE_DISABLED_CHAR if not self.is_cruise_set else str(round(self.set_speed))
     if self.stinger_hud and self.is_cruise_set:
-      self._draw_barlow(set_speed_text, center, y + 132, set_speed_width - 24, 94, set_speed_color)
+      self._draw_speed_value(set_speed_text, center, y + 132, set_speed_color)
       return
     speed_text_width = measure_text_cached(self._font_bold, set_speed_text, FONT_SIZES.set_speed).x
     rl.draw_text_ex(
