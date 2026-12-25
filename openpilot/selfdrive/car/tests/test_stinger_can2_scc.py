@@ -244,6 +244,28 @@ class TestStingerCan2Scc(unittest.TestCase):
     cs.vCruise = 255
     self.assertEqual(target.update(cs, 145, True), 145)
 
+  def test_stinger_cluster_camera_limit(self):
+    from opendbc.car.hyundai.carcontroller import stinger_cluster_camera
+
+    cs = structs.CarState.new_message(canValid=True)
+    cc = structs.CarControl.new_message(enabled=True, longActive=True)
+    cruise = cs.cruiseState
+    cruise.navCamera = True
+    cruise.navCameraSpeedKph = cruise.hdaCameraLimitKph = 100
+    cc.hudControl.stingerCameraLimitKph = 100
+    for camera in [None] + [(act, status) for act in range(4) for status in range(4)]:
+      expected = (2, 2) if camera == (1, 2) else camera
+      self.assertEqual(stinger_cluster_camera(camera, cs, cc), expected)
+
+    for obj, field, value in ((cs, "canValid", False), (cs, "gasPressed", True), (cs, "brakePressed", True),
+                              (cc, "enabled", False), (cc, "longActive", False), (cruise, "navCamera", False),
+                              (cruise, "navCameraSpeedKph", 80), (cruise, "hdaCameraLimitKph", -1),
+                              (cc.hudControl, "stingerCameraLimitKph", 0)):
+      old = getattr(obj, field)
+      setattr(obj, field, value)
+      self.assertEqual(stinger_cluster_camera((1, 2), cs, cc), (1, 2))
+      setattr(obj, field, old)
+
   def test_stinger_keeps_factory_cruise_even_if_alpha_was_enabled(self):
     for scc, has_can2 in ((False, True), (True, False), (True, True)):
       with self.subTest(scc=scc, has_can2=has_can2):

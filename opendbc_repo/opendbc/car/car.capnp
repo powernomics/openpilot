@@ -415,6 +415,7 @@ struct CarControl {
     leftLaneVisible @7: Bool;
     rightLaneDepart @8: Bool;
     leftLaneDepart @9: Bool;
+    stingerCameraLimitKph @11 :UInt16;  # Active planner limit for the cluster, zero when inactive
     leadDistanceBars @10: Int8;  # 1-3: 1 is closest, 3 is farthest. some ports may utilize 2-4 bars instead
 
     # not used with the dash, TODO: separate structs for dash UI and device UI
