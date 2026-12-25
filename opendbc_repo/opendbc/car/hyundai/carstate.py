@@ -25,7 +25,7 @@ BUTTONS_DICT = {Buttons.RES_ACCEL: ButtonType.accelCruise, Buttons.SET_DECEL: Bu
                 Buttons.GAP_DIST: ButtonType.gapAdjustCruise, Buttons.CANCEL: ButtonType.cancel}
 
 
-def stinger_hda_state(parsers, now, metric):
+def update_stinger_hda(cruise, parsers, now, metric):
   # HDA and head unit traffic may reach different buses. Never read our TX echoes.
   def latest(name, signal, timeout_ns):
     parser = max(parsers, key=lambda p: p.ts_nanos[name][signal])
@@ -35,14 +35,19 @@ def stinger_hda_state(parsers, now, metric):
   hda = latest("LFAHDA_MFC", "HDA_Active", 300_000_000)
   active = hda is not None and hda["HDA_Active"] == 1
   nav = latest("Navi_HU", "SpeedLim_Nav_Cam", 1_000_000_000)
+  cruise.hdaActive = active
+  cruise.hdaIndicated = active or (hda is not None and hda["HDA_Icon_State"] in (1, 2))
+  cruise.navCamera = nav is not None and nav["SpeedLim_Nav_Cam"] == 1
+
+  cruise.hdaCameraLimitKph = 0
   if nav is None or not metric:
-    return active, 0
+    return
   if nav["SpeedLim_Nav_Cam"] == 0:
-    return active, -1
+    cruise.hdaCameraLimitKph = -1
+    return
   limit = int(nav["SpeedLim_Nav_Clu"])
   if active and 0 < limit < 255 and hda["HDA_VSetReq"] == limit:
-    return True, limit
-  return active, 0
+    cruise.hdaCameraLimitKph = limit
 
 
 class CarState(CarStateBase):
@@ -264,7 +269,7 @@ class CarState(CarStateBase):
       lca_samples = [(parser, parser.ts_nanos["LCA11"]["CF_Lca_IndLeft"]) for parser in lca_parsers]
       newest = max(timestamp for _, timestamp in lca_samples)
       now = max(parser.last_nonempty_nanos for parser in lca_parsers)
-      ret.cruiseState.hdaActive, ret.cruiseState.hdaCameraLimitKph = stinger_hda_state((cp_cam, cp), now, self.is_metric)
+      update_stinger_hda(ret.cruiseState, (cp_cam, cp), now, self.is_metric)
       for parser, timestamp in lca_samples:
         if timestamp > 0 and 0 <= now - timestamp <= LCA11_TIMEOUT_NS and newest - timestamp <= LCA11_MERGE_WINDOW_NS:
           lca = parser.vl["LCA11"]
