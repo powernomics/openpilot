@@ -25,7 +25,7 @@ BUTTONS_DICT = {Buttons.RES_ACCEL: ButtonType.accelCruise, Buttons.SET_DECEL: Bu
                 Buttons.GAP_DIST: ButtonType.gapAdjustCruise, Buttons.CANCEL: ButtonType.cancel}
 
 
-def update_stinger_hda(cruise, parsers, now, metric):
+def update_stinger_hda(cruise, parsers, cp_cruise, now, metric):
   # HDA and head unit traffic may reach different buses. Never read our TX echoes.
   def latest(name, signal, timeout_ns):
     parser = max(parsers, key=lambda p: p.ts_nanos[name][signal])
@@ -37,7 +37,10 @@ def update_stinger_hda(cruise, parsers, now, metric):
   nav = latest("Navi_HU", "SpeedLim_Nav_Cam", 1_000_000_000)
   cruise.hdaActive = active
   cruise.hdaIndicated = active or (hda is not None and hda["HDA_Icon_State"] in (1, 2))
-  cruise.navCamera = nav is not None and nav["SpeedLim_Nav_Cam"] == 1
+  # The head unit may assert the camera bit outside a zone. Use only the factory SCC bus.
+  factory_scc = get_fresh_scc11_parser((cp_cruise,), now)
+  cruise.navCamera = (nav is not None and nav["SpeedLim_Nav_Cam"] == 1 and factory_scc is not None
+                      and factory_scc.vl["SCC11"]["Navi_SCC_Camera_Act"] == 2)
 
   cruise.hdaCameraLimitKph = 0
   if nav is None or not metric:
@@ -46,7 +49,7 @@ def update_stinger_hda(cruise, parsers, now, metric):
     cruise.hdaCameraLimitKph = -1
     return
   limit = int(nav["SpeedLim_Nav_Clu"])
-  if active and 0 < limit < 255 and hda["HDA_VSetReq"] == limit:
+  if cruise.navCamera and active and 0 < limit < 255 and hda["HDA_VSetReq"] == limit:
     cruise.hdaCameraLimitKph = limit
 
 
@@ -269,7 +272,7 @@ class CarState(CarStateBase):
       lca_samples = [(parser, parser.ts_nanos["LCA11"]["CF_Lca_IndLeft"]) for parser in lca_parsers]
       newest = max(timestamp for _, timestamp in lca_samples)
       now = max(parser.last_nonempty_nanos for parser in lca_parsers)
-      update_stinger_hda(ret.cruiseState, (cp_cam, cp), now, self.is_metric)
+      update_stinger_hda(ret.cruiseState, (cp_cam, cp), cp_cruise, now, self.is_metric)
       for parser, timestamp in lca_samples:
         if timestamp > 0 and 0 <= now - timestamp <= LCA11_TIMEOUT_NS and newest - timestamp <= LCA11_MERGE_WINDOW_NS:
           lca = parser.vl["LCA11"]
