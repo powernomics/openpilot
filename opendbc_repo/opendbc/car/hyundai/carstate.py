@@ -58,12 +58,11 @@ def update_stinger_hda(cruise, parsers, cp_cruise, now, metric, previous_limit, 
   if not 0 < limit < 255:
     return None
 
-  # MADS can show the live navigation limit without an SCC camera command.
-  # This value is not confirmation for the camera icon or for speed control.
-  if cruise.madsAvailable:
-    cruise.navCameraSpeedKph = limit
+  # The live sign is independent of SCC, MADS and vehicle speed. It must not
+  # confirm a camera for the next frame or authorize a cruise target.
+  cruise.navCameraSpeedKph = limit
 
-  # A restart can miss Act=2 at entry. Recover the sign only after both sources
+  # A restart can miss Act=2 at entry. Recover the camera icon only after both sources
   # have refreshed with the same warning. A cached frame cannot confirm itself.
   if not cruise.navCamera and camera_act == 1 and factory_scc is not None:
     if pending is None or pending[0] != limit or not 0 <= now - pending[1] <= STINGER_NAV_TIMEOUT_NS:
@@ -75,7 +74,6 @@ def update_stinger_hda(cruise, parsers, cp_cruise, now, metric, previous_limit, 
     cruise.navCamera = True
 
   if cruise.navCamera:
-    cruise.navCameraSpeedKph = limit
     # Only isolated Stinger longitudinal control may resume an already confirmed zone.
     # An Act=1 warning alone cannot supply a new target. After a cold start require
     # an independent, matching HDA request or wait for the usual Act=2 confirmation.

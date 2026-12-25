@@ -118,13 +118,17 @@ class HudRenderer(Widget):
     car_state_received = ui_state.received_since_started("carState")
     car_valid = self.stinger_hud and car_state_received and sm.alive['carState'] and sm.valid['carState'] and car_state.canValid
     self.nav_camera = car_valid and car_state.cruiseState.navCamera
-    mads = (car_valid and car_state.cruiseState.madsAvailable and ui_state.received_since_started("selfdriveStateSP")
-            and sm.alive["selfdriveStateSP"] and sm.valid["selfdriveStateSP"] and sm["selfdriveStateSP"].mads.enabled)
-    self.camera_speed_kph = car_state.cruiseState.navCameraSpeedKph if self.nav_camera or mads else 0
-    self.camera_limit_applied = (self.nav_camera and self.camera_speed_kph > 0 and ui_state.CP.openpilotLongitudinalControl
-                                 and ui_state.received_since_started("longitudinalPlan") and ui_state.received_since_started("carControl")
-                                 and sm.all_checks(["longitudinalPlan", "carControl"]) and sm["carControl"].longActive
-                                 and sm["longitudinalPlan"].stingerCameraLimitKph == self.camera_speed_kph)
+    self.camera_speed_kph = car_state.cruiseState.navCameraSpeedKph if car_valid else 0
+    # A held planner cap may outlast the SCC camera icon. Check the current
+    # samples directly, without depending on the UI's average receive rate.
+    self.camera_limit_applied = False
+    if car_valid and ui_state.CP.openpilotLongitudinalControl:
+      now = monotonic()
+      fresh = all(ui_state.received_since_started(service) and sm.valid[service] and sm.alive[service]
+                  and 0 <= now - sm.recv_time[service] <= 0.25 for service in ("carControl", "longitudinalPlan"))
+      if fresh and sm["carControl"].longActive:
+        cap = sm["longitudinalPlan"].stingerCameraLimitKph
+        self.camera_limit_applied = cap > 0 and cap == self.camera_speed_kph
     self.steering_active = (car_valid and ui_state.received_since_started("carControl")
                             and sm.alive["carControl"] and sm.valid["carControl"] and sm["carControl"].latActive)
     turn_signals = (car_state.leftBlinker, car_state.rightBlinker) if car_valid else (False, False)
@@ -218,7 +222,7 @@ class HudRenderer(Widget):
       self._draw_redline_speed(rect)
       self._draw_cpu_temperature(rect)
       self._draw_stinger_status(rect)
-      if self.camera_limit_applied:
+      if self.nav_camera and self.camera_limit_applied:
         self._draw_camera_toast(rect)
     else:
       self._draw_current_speed(rect)
@@ -235,7 +239,7 @@ class HudRenderer(Widget):
     y = rect.y + inset
     if self.nav_camera:
       green = rl.Color(34, 245, 105, 255)
-      left, top = x - pin_length - 12 - 101, y + (height - 56) / 2
+      left, top = x - pin_length - 92 - 101, y + (height - 56) / 2
       rl.draw_rectangle_rounded(rl.Rectangle(left, top, 66, 56), 0.30, 8, green)
       lens = [(left + 73, top + 14), (left + 73, top + 42), (left + 101, top + 56), (left + 101, top)]
       rl.draw_triangle_fan(lens, len(lens), green)
@@ -281,8 +285,11 @@ class HudRenderer(Widget):
     origin = rl.Vector2(0, 0)
     for index, digit in enumerate(speed):
       source = rl.Rectangle(int(digit) * REDLINE_DIGIT_WIDTH, 0, REDLINE_DIGIT_WIDTH, REDLINE_DIGIT_HEIGHT)
-      destination = rl.Rectangle(start + index * REDLINE_DIGIT_ADVANCE, speed_y, REDLINE_DIGIT_WIDTH, REDLINE_DIGIT_HEIGHT)
-      rl.draw_texture_pro(self._redline_digits, source, destination, origin, 0.0, COLORS.WHITE)
+      # Thicken the existing digit atlas symmetrically without changing its advance.
+      x = start + index * REDLINE_DIGIT_ADVANCE
+      for dx, dy in ((-3, 0), (3, 0), (0, -3), (0, 3), (0, 0)):
+        destination = rl.Rectangle(x + dx, speed_y + dy, REDLINE_DIGIT_WIDTH, REDLINE_DIGIT_HEIGHT)
+        rl.draw_texture_pro(self._redline_digits, source, destination, origin, 0.0, COLORS.WHITE)
     self._draw_turn_signals(center, speed_y + REDLINE_DIGIT_HEIGHT / 2)
 
     unit = tr("km/h") if ui_state.is_metric else tr("mph")
@@ -435,8 +442,10 @@ class HudRenderer(Widget):
     if bounds.x > 116:
       size = max(1, int(size * 116 / bounds.x))
       bounds = measure_text_cached(self._font_bold, text, size)
-    pos = rl.Vector2(center.x - bounds.x / 2, center.y - bounds.y / 2)
-    rl.draw_text_ex(self._font_bold, text, pos, size, 0, rl.Color(15, 15, 15, 255))
+    ink = rl.Color(15, 15, 15, 255)
+    for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1), (0, 0)):
+      pos = rl.Vector2(center.x - bounds.x / 2 + dx, center.y - bounds.y / 2 + dy)
+      rl.draw_text_ex(self._font_bold, text, pos, size, 0, ink)
 
   def _draw_set_speed(self, rect: rl.Rectangle) -> None:
     """Draw the MAX speed indicator box."""
