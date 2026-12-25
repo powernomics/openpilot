@@ -85,7 +85,6 @@ class HudRenderer(Widget):
     self.speed: float = 0.0
     self.v_ego_cluster_seen: bool = False
     self.stinger_hud = False
-    self.hda_visible = False
     self.nav_camera = False
     self.camera_speed_kph = 0
     self.brake_active = False
@@ -117,7 +116,6 @@ class HudRenderer(Widget):
     car_state = sm['carState']
     car_state_received = ui_state.received_since_started("carState")
     car_valid = self.stinger_hud and car_state_received and sm.alive['carState'] and sm.valid['carState'] and car_state.canValid
-    self.hda_visible = car_valid and car_state.cruiseState.hdaIndicated
     self.nav_camera = car_valid and car_state.cruiseState.navCamera
     self.camera_speed_kph = car_state.cruiseState.navCameraSpeedKph if self.nav_camera else 0
     self.steering_active = (car_valid and ui_state.received_since_started("carControl")
@@ -214,19 +212,13 @@ class HudRenderer(Widget):
     inset = 42 + pin_length + stroke / 2
     x = rect.x + rect.width - width - inset
     y = rect.y + inset
-    badge = rl.Rectangle(x - pin_length - 16 - 140, y + (height - 70) / 2, 140, 70)
     if self.nav_camera:
       green = rl.Color(34, 245, 105, 255)
-      left, top = badge.x - 120, badge.y + 7
+      left, top = x - pin_length - 16 - 101, y + (height - 56) / 2
       rl.draw_rectangle_rounded(rl.Rectangle(left, top, 66, 56), 0.30, 8, green)
       lens = [(left + 73, top + 14), (left + 73, top + 42), (left + 101, top + 56), (left + 101, top)]
       rl.draw_triangle_fan(lens, len(lens), green)
 
-    if self.hda_visible:
-      rl.draw_rectangle_rounded(badge, 0.40, 12, rl.Color(0, 142, 78, 255))
-      size = measure_text_cached(self._font_bold, "HDA", 46)
-      pos = rl.Vector2(badge.x + (badge.width - size.x) / 2, badge.y + (badge.height - size.y) / 2)
-      rl.draw_text_ex(self._font_bold, "HDA", pos, 46, 0, COLORS.WHITE)
     if self.cpu_temperature is None:
       return
 
