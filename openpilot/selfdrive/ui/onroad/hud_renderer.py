@@ -86,6 +86,7 @@ class HudRenderer(Widget):
     self.v_ego_cluster_seen: bool = False
     self.stinger_hud = False
     self.nav_camera = False
+    self.camera_limit_applied = False
     self.camera_speed_kph = 0
     self.brake_active = False
     self.hold_active = False
@@ -118,6 +119,10 @@ class HudRenderer(Widget):
     car_valid = self.stinger_hud and car_state_received and sm.alive['carState'] and sm.valid['carState'] and car_state.canValid
     self.nav_camera = car_valid and car_state.cruiseState.navCamera
     self.camera_speed_kph = car_state.cruiseState.navCameraSpeedKph if self.nav_camera else 0
+    self.camera_limit_applied = (car_valid and ui_state.CP.openpilotLongitudinalControl
+                                 and ui_state.received_since_started("longitudinalPlan") and ui_state.received_since_started("carControl")
+                                 and sm.all_checks(["longitudinalPlan", "carControl"]) and sm["carControl"].longActive
+                                 and sm["longitudinalPlan"].stingerCameraLimitKph > 0)
     self.steering_active = (car_valid and ui_state.received_since_started("carControl")
                             and sm.alive["carControl"] and sm.valid["carControl"] and sm["carControl"].latActive)
     turn_signals = (car_state.leftBlinker, car_state.rightBlinker) if car_valid else (False, False)
@@ -178,6 +183,18 @@ class HudRenderer(Widget):
     distance = radar.points[0].dRel
     return distance if 0.0 < distance < float("inf") else None
 
+  def _draw_camera_toast(self, rect: rl.Rectangle) -> None:
+    text = "제한속도 적용 중"
+    size = 46
+    width = measure_text_cached(self._font_semi_bold, text, size).x
+    if width > rect.width - 96:
+      size = max(1, int(size * (rect.width - 96) / width))
+    text_size = measure_text_cached(self._font_semi_bold, text, size)
+    x, y = rect.x + rect.width / 2, rect.y + rect.height * 0.76
+    box = rl.Rectangle(x - text_size.x / 2 - 36, y - text_size.y / 2 - 16, text_size.x + 72, text_size.y + 32)
+    rl.draw_rectangle_rounded(box, 0.6, 12, rl.Color(0, 0, 0, 210))
+    self._draw_centered_label(text, x, y - text_size.y / 2, size, COLORS.WHITE)
+
   def _render(self, rect: rl.Rectangle) -> None:
     """Render HUD elements to the screen."""
     # Draw the header background
@@ -199,6 +216,8 @@ class HudRenderer(Widget):
       self._draw_redline_speed(rect)
       self._draw_cpu_temperature(rect)
       self._draw_stinger_status(rect)
+      if self.camera_limit_applied:
+        self._draw_camera_toast(rect)
     else:
       self._draw_current_speed(rect)
 
