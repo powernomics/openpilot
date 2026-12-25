@@ -63,8 +63,21 @@ class TestStingerCan2Scc(unittest.TestCase):
       for ms, frames, badge, cam in cases:
         state = ci.update([(1_000_000_000 + ms * 1_000_000, frames)]).cruiseState
         self.assertEqual((state.hdaIndicated, state.navCamera), (badge, cam))
+        self.assertEqual(state.navCameraSpeedKph, 80 if cam else 0)
         self.assertFalse(state.hdaActive)
         self.assertLessEqual(state.hdaCameraLimitKph, 0)
+
+  def test_stinger_camera_sign_updates_without_requesting_deceleration(self):
+    packer = CANPacker("hyundai_can_generated")
+    for alpha, vehicle, bus in ((False, STINGER_STOCK_PROFILE, 0), (True, STINGER_CAN2_PROFILE, 2)):
+      ci = self.get_interface(vehicle=vehicle, alpha=alpha)
+      for i, (act, limit, expected) in enumerate(((0, 80, 0), (2, 80, 80), (2, 100, 100), (2, 110, 110),
+                                                (2, 0, 0), (2, 255, 0), (2, 60, 60), (0, 60, 0))):
+        nav = packer.make_can_msg("Navi_HU", 0, {"SpeedLim_Nav_Cam": 1, "SpeedLim_Nav_Clu": limit})
+        scc = packer.make_can_msg("SCC11", bus, {"Navi_SCC_Camera_Act": act})
+        state = ci.update([(1_000_000_000 + i * 20_000_000, [scc, nav])]).cruiseState
+        self.assertEqual(state.navCameraSpeedKph, expected)
+        self.assertEqual(state.hdaCameraLimitKph, 0)
 
   def test_stinger_camera_requires_factory_scc_activity(self):
     packer = CANPacker("hyundai_can_generated")
