@@ -87,6 +87,12 @@ class TogglesLayout(Widget):
         "disengage_on_accelerator.png",
         False,
       ),
+      "StingerHdaCamera": (
+        "HDA 단속구간 자동감속",
+        tr_noop("순정 HDA 요청 속도와 내비 단속 제한속도가 일치하면 목표속도를 낮춥니다. 구간 종료 신호가 오면 설정속도로 복귀합니다. 변경은 다음 롱컨 작동부터 적용됩니다."),
+        "speed_limit.png",
+        False,
+      ),
       "IsLdwEnabled": (
         lambda: tr("Enable Lane Departure Warnings"),
         DESCRIPTIONS["IsLdwEnabled"],
@@ -164,6 +170,9 @@ class TogglesLayout(Widget):
       if locked:
         self._locked_toggles.add(param)
 
+      if param == "StingerHdaCamera":
+        toggle.set_visible(lambda: ui_state.CP is not None and ui_state.has_longitudinal_control
+                           and ui_state.CP.openpilotLongitudinalControl and uses_scc_following(ui_state.CP))
       self._toggles[param] = toggle
 
       # Keep the cruise settings together below the accelerator toggle.
