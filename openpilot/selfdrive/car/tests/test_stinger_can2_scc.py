@@ -108,6 +108,28 @@ class TestStingerCan2Scc(unittest.TestCase):
         self.assertEqual(state.navCameraSpeedKph, 100 if visible else 0)
         self.assertEqual(state.hdaCameraLimitKph, 100 if act == 2 else (0 if flag else -1))
 
+  def test_stinger_camera_zone_survives_lower_actual_and_set_speeds(self):
+    packer = CANPacker("hyundai_can_generated")
+    for alpha, vehicle, bus in ((False, STINGER_STOCK_PROFILE, 0), (True, STINGER_CAN2_PROFILE, 2)):
+      ci = self.get_interface(vehicle=vehicle, alpha=alpha)
+      target = StingerCruiseTarget(0.05)
+      ci.update([(980_000_000, [packer.make_can_msg("CLU11", 0, {})])])
+      end = 162  # 32.4 seconds of 5 Hz navigation updates
+      for i in range(end + 1):
+        speed = 110 if i == 0 else 100 if i == 1 else 74
+        inside = i < end
+        frames = [packer.make_can_msg("SCC11", bus, {"Navi_SCC_Camera_Act": 2 if i == 0 else 1}),
+                  packer.make_can_msg("Navi_HU", 0, {"SpeedLim_Nav_Cam": int(inside), "SpeedLim_Nav_Clu": 100})]
+        cs = ci.update([(1_000_000_000 + i * 200_000_000, frames)])
+        cs.canValid = True  # Only the two zone messages are needed for this scenario.
+        cs.vEgo = cs.vEgoCluster = speed / 3.6
+        cs.vCruise = 110 if i == 0 else 90
+        self.assertEqual(cs.cruiseState.navCamera, inside)
+        self.assertEqual(cs.cruiseState.navCameraSpeedKph, 100 if inside else 0)
+        if alpha:
+          self.assertEqual(target.update(cs, cs.vCruise, True, True), 100 if i == 0 else 90)
+          self.assertEqual(target.camera_limit, 100 if inside else 0)
+
   def test_stinger_relay_only_fresh_factory_camera_fields(self):
     ci = self.get_interface(vehicle=STINGER_CAN2_PROFILE, alpha=True)
     packer = CANPacker("hyundai_can_generated")
