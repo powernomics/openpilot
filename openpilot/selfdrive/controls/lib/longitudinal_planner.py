@@ -19,7 +19,7 @@ from openpilot.selfdrive.controls.lib.stinger_stop_and_go import (CRAWL_STOP_DEC
                                                                  scc_queue_blend, stinger_radar_is_valid, stopping_brake)
 from openpilot.selfdrive.controls.radard import STINGER_VISION_STOP_SPEED, get_stinger_camera_leads
 from openpilot.selfdrive.car.cruise import StingerCruiseTarget, V_CRUISE_MAX, V_CRUISE_UNSET
-from openpilot.selfdrive.car.scc_following import scc_following_time, stinger_long_control_ready, uses_scc_following
+from openpilot.selfdrive.car.scc_following import read_scc_settings, scc_following_time, stinger_long_control_ready, uses_scc_following
 from openpilot.common.swaglog import cloudlog
 
 J_CRUISE_VALS = [1.6, 1.2, 0.8, 0.6]
@@ -67,7 +67,7 @@ class LongitudinalPlanner:
     if self.stinger_target is not None:
       active = sm['carControl'].longActive
       if active and not self.stinger_long_active:
-        self.stinger_camera_enabled = self.stinger_params.get_bool("StingerHdaCamera")
+        self.stinger_camera_enabled = read_scc_settings(self.stinger_params).hda_camera
       self.stinger_long_active = active
       v_cruise_kph = self.stinger_target.update(car_state, v_cruise_kph, active, self.stinger_camera_enabled)
     v_cruise = v_cruise_kph * CV.KPH_TO_MS
