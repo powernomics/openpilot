@@ -25,6 +25,26 @@ BUTTONS_DICT = {Buttons.RES_ACCEL: ButtonType.accelCruise, Buttons.SET_DECEL: Bu
                 Buttons.GAP_DIST: ButtonType.gapAdjustCruise, Buttons.CANCEL: ButtonType.cancel}
 
 
+def stinger_hda_state(parsers, now, metric):
+  # HDA and head unit traffic may reach different buses. Never read our TX echoes.
+  def latest(name, signal, timeout_ns):
+    parser = max(parsers, key=lambda p: p.ts_nanos[name][signal])
+    timestamp = parser.ts_nanos[name][signal]
+    return parser.vl[name] if timestamp > 0 and 0 <= now - timestamp <= timeout_ns else None
+
+  hda = latest("LFAHDA_MFC", "HDA_Active", 300_000_000)
+  active = hda is not None and hda["HDA_Active"] == 1
+  nav = latest("Navi_HU", "SpeedLim_Nav_Cam", 1_000_000_000)
+  if nav is None or not metric:
+    return active, 0
+  if nav["SpeedLim_Nav_Cam"] == 0:
+    return active, -1
+  limit = int(nav["SpeedLim_Nav_Clu"])
+  if active and 0 < limit < 255 and hda["HDA_VSetReq"] == limit:
+    return True, limit
+  return active, 0
+
+
 class CarState(CarStateBase):
   def __init__(self, CP):
     super().__init__(CP)
@@ -244,6 +264,7 @@ class CarState(CarStateBase):
       lca_samples = [(parser, parser.ts_nanos["LCA11"]["CF_Lca_IndLeft"]) for parser in lca_parsers]
       newest = max(timestamp for _, timestamp in lca_samples)
       now = max(parser.last_nonempty_nanos for parser in lca_parsers)
+      ret.cruiseState.hdaActive, ret.cruiseState.hdaCameraLimitKph = stinger_hda_state((cp_cam, cp), now, self.is_metric)
       for parser, timestamp in lca_samples:
         if timestamp > 0 and 0 <= now - timestamp <= LCA11_TIMEOUT_NS and newest - timestamp <= LCA11_MERGE_WINDOW_NS:
           lca = parser.vl["LCA11"]
@@ -401,9 +422,11 @@ class CarState(CarStateBase):
     stinger = CP.carFingerprint == CAR.KIA_STINGER
     # Blind spot indicators are optional display inputs on all three receive buses.
     lca_msgs = [("LCA11", float("nan"))] if stinger else []
+    # Missing optional navigation messages must not affect CAN validity.
+    optional = lca_msgs + ([("LFAHDA_MFC", float("nan")), ("Navi_HU", float("nan"))] if stinger else [])
     parsers = {
-      Bus.pt: CANParser(dbc, lca_msgs, 0),
-      Bus.cam: CANParser(dbc, cam_msgs + lca_msgs, 2),
+      Bus.pt: CANParser(dbc, optional, 0),
+      Bus.cam: CANParser(dbc, cam_msgs + optional, 2),
     }
     if stinger:
       parsers[Bus.alt] = CANParser(dbc, lca_msgs, 1)
