@@ -55,7 +55,9 @@ def update_stinger_hda(cruise, parsers, cp_cruise, now, metric, previous_limit):
   limit = int(nav["SpeedLim_Nav_Clu"])
   if cruise.navCamera and 0 < limit < 255:
     cruise.navCameraSpeedKph = limit
-    if camera_active and active and hda["HDA_VSetReq"] == limit:
+    # With the SCC isolated on CAN2 the Stinger can report inactive HDA throughout a zone.
+    # Require live SCC confirmation for entry. A retained sign alone cannot start deceleration.
+    if camera_active and (not active or hda["HDA_VSetReq"] == limit):
       cruise.hdaCameraLimitKph = limit
 
 
