@@ -85,6 +85,7 @@ class HudRenderer(Widget):
     self.speed: float = 0.0
     self.v_ego_cluster_seen: bool = False
     self.stinger_hud = False
+    self.hda_active = False
     self.brake_active = False
     self.hold_active = False
     self.steering_active = False
@@ -114,6 +115,7 @@ class HudRenderer(Widget):
     car_state = sm['carState']
     car_state_received = ui_state.received_since_started("carState")
     car_valid = self.stinger_hud and car_state_received and sm.alive['carState'] and sm.valid['carState'] and car_state.canValid
+    self.hda_active = car_valid and car_state.cruiseState.hdaActive
     self.steering_active = (car_valid and ui_state.received_since_started("carControl")
                             and sm.alive["carControl"] and sm.valid["carControl"] and sm["carControl"].latActive)
     turn_signals = (car_state.leftBlinker, car_state.rightBlinker) if car_valid else (False, False)
@@ -201,14 +203,20 @@ class HudRenderer(Widget):
     rl.draw_text_ex(self._font_semi_bold, text, rl.Vector2(x - width / 2, y), size, 0, color)
 
   def _draw_cpu_temperature(self, rect: rl.Rectangle) -> None:
-    if self.cpu_temperature is None:
-      return
-
     width, height = 164, 92
     pin_length, stroke = 18, 4
     inset = 42 + pin_length + stroke / 2
     x = rect.x + rect.width - width - inset
     y = rect.y + inset
+    if self.hda_active:
+      badge = rl.Rectangle(x - pin_length - 16 - 140, y + (height - 70) / 2, 140, 70)
+      rl.draw_rectangle_rounded(badge, 0.40, 12, rl.Color(0, 142, 78, 255))
+      size = measure_text_cached(self._font_bold, "HDA", 46)
+      pos = rl.Vector2(badge.x + (badge.width - size.x) / 2, badge.y + (badge.height - size.y) / 2)
+      rl.draw_text_ex(self._font_bold, "HDA", pos, 46, 0, COLORS.WHITE)
+    if self.cpu_temperature is None:
+      return
+
     chip = rl.Rectangle(x, y, width, height)
     outline = COLORS.WHITE_TRANSLUCENT
     rl.draw_rectangle_rounded(chip, 0.27, 8, COLORS.REDLINE_PANEL)
@@ -283,34 +291,58 @@ class HudRenderer(Widget):
     distance, radar = self.lead
     source = "SCC" if radar else "VISION"
     accent = COLORS.REDLINE_SCC if radar else COLORS.REDLINE_VISION
+    if distance is not None and not 0 <= distance < 999.5:
+      distance = None
     value = CRUISE_DISABLED_CHAR if distance is None else f"{distance:.{1 if radar else 0}f}"
     height, gap, tag_padding = 106, 12, 18
     panel = rl.Rectangle(logo.x, logo.y - height - 12, logo.width, height)
     rl.draw_rectangle_rounded(panel, 1.0, 16, COLORS.REDLINE_LEAD_PANEL)
     rl.draw_rectangle_rounded_lines_ex(panel, 1.0, 16, 2, rl.Color(accent.r, accent.g, accent.b, 132))
 
-    fields = [
-      (source, self._font_bold, 76, accent),
-      ("" if radar else tr("Approx."), self._font_semi_bold, 38, COLORS.WHITE_TRANSLUCENT),
-      (value, self._font_bold, 76, COLORS.WHITE),
-      ("" if distance is None else "m", self._font_semi_bold, 38, COLORS.WHITE_TRANSLUCENT),
-    ]
-    fields = [field for field in fields if field[0]]
-    spacing = 2 * tag_padding + gap * (len(fields) - 1)
-    natural_width = sum(measure_text_cached(font, text, size).x for text, font, size, _ in fields)
-    scale = min(1.0, max(1.0, panel.width - spacing - 24) / natural_width)
-    sizes = [max(1, int(size * scale)) for _, _, size, _ in fields]
-    bounds = [measure_text_cached(font, text, size) for (text, font, _, _), size in zip(fields, sizes, strict=True)]
-    content_width = sum(bound.x for bound in bounds) + spacing
-    x = panel.x + (panel.width - content_width) / 2
-    tag = rl.Rectangle(x, panel.y + 9, bounds[0].x + 2 * tag_padding, panel.height - 18)
+    # Lay out the source and units once per panel size, never from the live distance.
+    approx = "" if radar else tr("Approx.")
+    slots = "000.0" if radar else "000"
+    def digit_width(size):
+      return max(measure_text_cached(self._font_bold, digit, size).x for digit in "0123456789")
+
+    def layout(size):
+      small = max(1, size // 2)
+      digit = digit_width(size)
+      point = measure_text_cached(self._font_bold, ".", size).x if radar else 0
+      number = digit * (4 if radar else 3) + point
+      label = measure_text_cached(self._font_bold, source, size).x + 2 * tag_padding
+      note = measure_text_cached(self._font_semi_bold, approx, small).x + gap if approx else 0
+      unit = measure_text_cached(self._font_semi_bold, "m", small).x
+      return label + note + number + unit + 2 * gap, label, note, digit, point, small
+
+    size = 76
+    total, label, note, digit, point, small = layout(size)
+    if total > panel.width - 24:
+      size = max(2, int(size * (panel.width - 24 - 2 * tag_padding - 3 * gap) / (total - 2 * tag_padding - 3 * gap)))
+      total, label, note, digit, point, small = layout(size)
+    x = panel.x + (panel.width - total) / 2
+    tag = rl.Rectangle(x, panel.y + 9, label, panel.height - 18)
     rl.draw_rectangle_rounded(tag, 1.0, 16, rl.Color(accent.r, accent.g, accent.b, 54))
 
-    x += tag_padding
-    for index, ((text, font, _, color), size, bound) in enumerate(zip(fields, sizes, bounds, strict=True)):
-      position = rl.Vector2(x, panel.y + (panel.height - bound.y) / 2)
-      rl.draw_text_ex(font, text, position, size, 0, color)
-      x += bound.x + gap + (tag_padding if index == 0 else 0)
+    def draw(text, font, font_size, left, color, slot_width=0):
+      bound = measure_text_cached(font, text, font_size)
+      pos = rl.Vector2(left + (slot_width - bound.x) / 2 if slot_width else left, panel.y + (panel.height - bound.y) / 2)
+      rl.draw_text_ex(font, text, pos, font_size, 0, color)
+
+    draw(source, self._font_bold, size, x + tag_padding, accent)
+    x += label + gap
+    if approx:
+      draw(approx, self._font_semi_bold, small, x, COLORS.WHITE_TRANSLUCENT)
+      x += note
+    if distance is None:
+      draw(value, self._font_bold, size, x, COLORS.WHITE, 4 * digit + point if radar else 3 * digit)
+      return
+    for slot, char in zip(slots, value.rjust(len(slots)), strict=True):
+      width = point if slot == "." else digit
+      if char != " ":
+        draw(char, self._font_bold, size, x, COLORS.WHITE, width)
+      x += width
+    draw("m", self._font_semi_bold, small, x + gap, COLORS.WHITE_TRANSLUCENT)
 
   def _draw_stinger_status(self, rect: rl.Rectangle) -> None:
     radius = BTN_SIZE // 2
