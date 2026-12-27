@@ -223,6 +223,9 @@ struct CarState {
   doorOpen @24 :Bool;           # ideally includes all doors
   seatbeltUnlatched @25 :Bool;  # driver seatbelt
 
+  stingerBsmReady @63 :Bool;  # Fresh LCA11 with the observed operating status
+  stingerTurnLamp @64 :UInt8;  # Current CGW1 lamp, 1 left / 2 right, zero otherwise
+
   # blindspot sensors
   leftBlindspot @33 :Bool;  # Is there something blocking the left lane change
   rightBlindspot @34 :Bool; # Is there something blocking the right lane change

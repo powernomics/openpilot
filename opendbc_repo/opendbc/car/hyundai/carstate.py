@@ -322,9 +322,19 @@ class CarState(CarStateBase):
         self.stinger_confirmed_limit = cruise.hdaCameraLimitKph
       elif not cruise.navCamera or cruise.navCameraSpeedKph != self.stinger_confirmed_limit or cruise.hdaActive:
         self.stinger_confirmed_limit = 0
+      # Status 2 is present in the Stinger's recorded idle and warning frames.
+      # A missing, conflicting or unrecognized status cannot authorize a maneuver.
+      ret.stingerBsmReady = newest > 0 and 0 <= now - newest <= 150_000_000
+      stamp = cp.ts_nanos["CGW1"]["CF_Gway_TurnSigLh"]
+      if stamp > 0 and 0 <= now - stamp <= 100_000_000:
+        lamps = cp.vl["CGW1"]
+        pair = (lamps["CF_Gway_TurnSigLh"], lamps["CF_Gway_TurnSigRh"])
+        ret.stingerTurnLamp = 1 if pair == (1, 0) else 2 if pair == (0, 1) else 0
       for parser, timestamp in lca_samples:
         if timestamp > 0 and 0 <= now - timestamp <= LCA11_TIMEOUT_NS and newest - timestamp <= LCA11_MERGE_WINDOW_NS:
           lca = parser.vl["LCA11"]
+          if lca["CF_Lca_Stat"] != 2:
+            ret.stingerBsmReady = False
           ret.leftBlindspot |= lca["CF_Lca_IndLeft"] != 0
           ret.rightBlindspot |= lca["CF_Lca_IndRight"] != 0
     elif self.CP.flags & HyundaiFlags.HAS_BSM:

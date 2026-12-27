@@ -34,6 +34,8 @@ class SccFollowingSettings:
   use_scc: bool = True
   vehicle: str = "auto"
   hda_camera: bool = False
+  auto_lane_change: bool = False
+  lane_delay_ms: int = 2000
 
 
 class StingerSccBusCheck:
@@ -96,7 +98,10 @@ def read_scc_settings(params: Params) -> SccFollowingSettings:
     use_scc = settings["use_scc"]
     vehicle = settings["vehicle"]
     if type(use_scc) is bool and vehicle in SCC_VEHICLES:
-      return SccFollowingSettings(use_scc, vehicle, settings.get("hda_camera") is True)
+      delay = settings.get("lane_delay_ms")
+      valid_delay = type(delay) is int and delay in (500, 1000, 2000, 3000)
+      return SccFollowingSettings(use_scc, vehicle, settings.get("hda_camera") is True,
+                                  valid_delay and settings.get("auto_lane_change") is True, delay if valid_delay else 2000)
   except (OSError, ValueError, KeyError, TypeError):
     pass
   return SccFollowingSettings()
@@ -105,7 +110,8 @@ def read_scc_settings(params: Params) -> SccFollowingSettings:
 def write_scc_settings(params: Params, settings: SccFollowingSettings) -> None:
   # Store this profile next to Params so the prebuilt release needs no new native parameter key.
   with atomic_write(str(_settings_path(params)), overwrite=True) as f:
-    json.dump({"use_scc": settings.use_scc, "vehicle": settings.vehicle, "hda_camera": settings.hda_camera}, f)
+    json.dump({"use_scc": settings.use_scc, "vehicle": settings.vehicle, "hda_camera": settings.hda_camera,
+               "auto_lane_change": settings.auto_lane_change, "lane_delay_ms": settings.lane_delay_ms}, f)
 
 
 def stinger_firmware_matches(CP: structs.CarParamsT) -> bool:

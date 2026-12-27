@@ -38,7 +38,9 @@ from openpilot.common.realtime import config_realtime_process, DT_MDL
 from openpilot.common.transformations.camera import DEVICE_CAMERAS
 from openpilot.system.camerad.cameras.nv12_info import get_nv12_info
 from openpilot.common.transformations.model import get_warp_matrix
-from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper
+from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper, StingerLaneChange
+from openpilot.selfdrive.car.scc_following import read_scc_settings
+from opendbc.car.hyundai.values import CAR as HYUNDAI
 from openpilot.selfdrive.controls.lib.drive_helpers import get_accel_from_plan, should_stop, smooth_value, get_curvature_from_plan
 from openpilot.selfdrive.modeld.parse_model_outputs import Parser
 from openpilot.selfdrive.modeld.fill_model_msg import fill_model_msg, fill_driving_model_data, fill_pose_msg, PublishState
@@ -352,6 +354,11 @@ def main(demo=False):
   prev_action = log.ModelDataV2.Action()
 
   DH = DesireHelper()
+  alc = None
+  if not demo and CP.carFingerprint == HYUNDAI.KIA_STINGER and not CP.dashcamOnly:
+    profile = read_scc_settings(params)
+    if profile.auto_lane_change:
+      alc = StingerLaneChange(profile.lane_delay_ms)
 
   while True:
     # Keep receiving frames until we are at least 1 frame ahead of previous extra frame
@@ -387,7 +394,10 @@ def main(demo=False):
       meta_extra = meta_main
 
     sm.update(0)
-    desire = DH.desire
+    if alc is not None:
+      # Recheck CAN, direction and driver state immediately before the model consumes the pulse.
+      alc.step(sm, time.monotonic(), meta_main.frame_id, meta_main.timestamp_eof)
+    desire = DH.desire if alc is None else alc.desire
     is_rhd = sm["driverMonitoringState"].isRHD
     frame_id = sm["narrowRoadCameraState"].frameId
     v_ego = max(sm["carState"].vEgo, 0.)
@@ -451,6 +461,8 @@ def main(demo=False):
     mt2 = time.perf_counter()
     model_execution_time = mt2 - mt1
 
+    if model_output is None and alc is not None:
+      alc.cancel()
     if model_output is not None:
       modelv2_send = messaging.new_message('modelV2')
       drivingdata_send = messaging.new_message('drivingModelData')
@@ -469,9 +481,14 @@ def main(demo=False):
       l_lane_change_prob = desire_state[log.Desire.laneChangeLeft]
       r_lane_change_prob = desire_state[log.Desire.laneChangeRight]
       lane_change_prob = l_lane_change_prob + r_lane_change_prob
-      DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob)
-      modelv2_send.modelV2.meta.laneChangeState = DH.lane_change_state
-      modelv2_send.modelV2.meta.laneChangeDirection = DH.lane_change_direction
+      if alc is None:
+        DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob)
+      else:
+        alc.observe(modelv2_send.modelV2, modelv2_send.valid, lane_change_prob)
+        modelv2_send.modelV2.meta.stingerLaneStatus = alc.status
+      helper = DH if alc is None else alc
+      modelv2_send.modelV2.meta.laneChangeState = helper.lane_change_state
+      modelv2_send.modelV2.meta.laneChangeDirection = helper.lane_change_direction
 
       fill_driving_model_data(drivingdata_send, modelv2_send)
       fill_pose_msg(posenet_send, model_output, meta_main.frame_id, vipc_dropped_frames, meta_main.timestamp_eof, extrinsics_calibration_seen)

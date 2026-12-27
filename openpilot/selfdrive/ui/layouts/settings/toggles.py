@@ -61,6 +61,18 @@ class TogglesLayout(Widget):
     )
     self._hda_camera.set_visible(lambda: ui_state.CP is not None and ui_state.has_longitudinal_control
                                 and ui_state.CP.openpilotLongitudinalControl and uses_scc_following(ui_state.CP))
+    self._alc = toggle_item(
+      "스팅어 자동 차선변경",
+      "다음 주행부터 40km/h 이상에서 조향보조 중 방향지시등을 켜면 한 차로 변경을 요청합니다. "
+      "실선과 빠르게 접근하는 후방 차량을 판별하지 못합니다. 먼저 거울과 사각지대를 직접 확인하세요.",
+      initial_state=self._scc_settings.auto_lane_change, callback=self._set_alc, icon="road.png", enabled=ui_state.is_offroad,
+    )
+    self._alc_delay = ListItem(
+      title="차선변경 대기시간", icon="road.png",
+      description="변경 조건이 연속으로 유지돼야 하는 시간입니다. 후측방 경고가 사라져도 최소 1초 대기합니다.",
+      action_item=ButtonAction(lambda: tr("SELECT"), enabled=ui_state.is_offroad), callback=self._select_alc_delay,
+    )
+    self._alc_delay.set_visible(lambda: self._scc_settings.auto_lane_change)
     self._scc_vehicle = ListItem(
       title=lambda: tr("Vehicle Settings"), icon="settings.png",
       description=lambda: tr("Select the profile that matches the vehicle and SCC wiring. Applies next drive."),
@@ -178,6 +190,8 @@ class TogglesLayout(Widget):
         self._toggles["LongitudinalPersonality"] = self._long_personality_setting
         self._toggles["InitialCruiseSpeedKph"] = self._initial_cruise_speed
         self._toggles["StingerHdaCamera"] = self._hda_camera
+        self._toggles["StingerAutoLaneChange"] = self._alc
+        self._toggles["StingerLaneDelay"] = self._alc_delay
         self._toggles["SccSource"] = self._scc_source
         self._toggles["SccVehicle"] = self._scc_vehicle
         self._toggles["RainbowPath"] = self._rainbow_path_toggle
@@ -205,6 +219,7 @@ class TogglesLayout(Widget):
   def _update_toggles(self):
     ui_state.update_params()
     self._scc_settings = read_scc_settings(self._params)
+    self._refresh_alc()
     self._scc_source.action_item.set_state(self._scc_settings.use_scc)
     self._hda_camera.action_item.set_state(self._scc_settings.hda_camera)
     self._rainbow_path_toggle.action_item.set_state(ui_state.rainbow_path_enabled)
@@ -255,6 +270,28 @@ class TogglesLayout(Widget):
       except OSError:
         gui_app.push_widget(ConfirmDialog(tr("Could not save the SCC settings."), tr("OK"), cancel_text=""))
     self._scc_source.action_item.set_state(self._scc_settings.use_scc)
+
+  def _refresh_alc(self):
+    self._alc.action_item.set_state(self._scc_settings.auto_lane_change)
+    self._alc_delay.action_item.set_value(lambda: f"{self._scc_settings.lane_delay_ms / 1000:g}초")
+
+  def _set_alc(self, enabled: bool):
+    if ui_state.is_offroad():
+      self._save_scc_settings(replace(self._scc_settings, auto_lane_change=enabled))
+    self._refresh_alc()
+
+  def _select_alc_delay(self):
+    if not ui_state.is_offroad():
+      return
+    choices = {f"{ms / 1000:g}초": ms for ms in (500, 1000, 2000, 3000)}
+
+    def on_select(result: DialogResult):
+      if ui_state.is_offroad() and result == DialogResult.CONFIRM and dialog.selection in choices:
+        self._save_scc_settings(replace(self._scc_settings, lane_delay_ms=choices[dialog.selection]))
+        self._refresh_alc()
+
+    dialog = MultiOptionDialog("차선변경 대기시간", list(choices), current=f"{self._scc_settings.lane_delay_ms / 1000:g}초", callback=on_select)
+    gui_app.push_widget(dialog)
 
   def _set_hda_camera(self, enabled: bool) -> None:
     self._save_scc_settings(replace(self._scc_settings, hda_camera=enabled))

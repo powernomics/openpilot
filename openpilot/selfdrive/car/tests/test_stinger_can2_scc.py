@@ -289,13 +289,16 @@ class TestStingerCan2Scc(unittest.TestCase):
     clu = packer.make_can_msg("CLU11", 0, {})
     state = interface.update([(timestamp + 400_000_000, [clu])])
     self.assertFalse(state.leftBlindspot or state.rightBlindspot)
+    self.assertFalse(state.stingerBsmReady)
 
   def test_stinger_blind_spot_warning_survives_nearby_idle_copy(self):
     interface = self.get_interface(vehicle=STINGER_CAN2_PROFILE, alpha=True)
     warning = CanData(0x58B, bytes.fromhex("1201040000000000"), 0)  # Left warning from the public Stinger route.
     idle = CanData(0x58B, bytes.fromhex("1200040000000000"), 2)
     now = 1_000_000_000
-    self.assertTrue(interface.update([(now, [warning])]).leftBlindspot)
+    state = interface.update([(now, [warning])])
+    self.assertTrue(state.leftBlindspot)
+    self.assertTrue(state.stingerBsmReady)
     state = interface.update([(now + 20_000_000, [idle])])
     self.assertTrue(state.leftBlindspot)
     self.assertFalse(state.rightBlindspot)
@@ -638,3 +641,110 @@ class TestStingerSccBusCheck(unittest.TestCase):
     self.check.update([], relay_active=False, can_valid=False)
     self.check.update([(self.sample_end_ns + 20_000_000, self.can2)], relay_active=True, can_valid=True)
     self.assertFalse(self.check.ready)
+
+
+class TestStingerAutoLaneChange(unittest.TestCase):
+  def setUp(self):
+    from openpilot.cereal import log
+    from openpilot.selfdrive.controls.lib.desire_helper import StingerLaneChange
+
+    self.log = log
+    self.helper = StingerLaneChange(500)
+    self.cs = structs.CarState.new_message(canValid=True, gearShifter="drive", vEgo=20., stingerBsmReady=True)
+    self.cc = structs.CarControl.new_message(latActive=True, longActive=False)
+    self.dm = log.DriverMonitoringState.new_message(activePolicy="vision")
+    self.dm.visionPolicyState.faceDetected = True
+
+    class Inputs(dict):
+      pass
+
+    self.sm = Inputs(carState=self.cs, carControl=self.cc, driverMonitoringState=self.dm)
+    self.sm.valid = dict.fromkeys(self.sm, True)
+    self.sm.alive = dict.fromkeys(self.sm, True)
+    self.model = log.ModelDataV2.new_message(laneLineProbs=[.9]*4, roadEdgeStds=[.1]*2)
+    for key, offsets in (("laneLines", [-5.4, -1.8, 1.8, 5.4]), ("roadEdges", [-6., 6.])):
+      for line, y in zip(self.model.init(key, len(offsets)), offsets, strict=True):
+        line.y = [y]*33
+    self.pulses = []
+    self.frame = 0
+    self.run_frames(15)
+
+  def run_frames(self, count, stale=None):
+    for _ in range(count):
+      self.frame += 1
+      now = 10. + self.frame / 20
+      self.sm.recv_time = dict.fromkeys(self.sm, now)
+      self.sm.logMonoTime = dict.fromkeys(self.sm, round((now - .01) * 1e9))
+      if stale:
+        self.sm.recv_time[stale] -= .4
+      self.model.frameId = self.frame
+      self.model.timestampEof = int((now - .04) * 1e9)
+      self.helper.step(self.sm, now, self.frame, self.model.timestampEof)
+      if self.helper.desire != self.log.Desire.none:
+        self.pulses.append(self.helper.desire)
+      self.helper.observe(self.model, True, 0.)
+
+  def signal(self, left=True):
+    self.cs.leftBlinker, self.cs.rightBlinker = left, not left
+    self.cs.stingerTurnLamp = 1 if left else 2
+
+  def test_one_request_per_signal(self):
+    self.signal()
+    self.run_frames(10)
+    self.assertFalse(self.pulses)
+    self.run_frames(220)
+    self.assertEqual(self.pulses, [self.log.Desire.laneChangeLeft])
+    self.cs.leftBlinker = False
+    self.cs.stingerTurnLamp = 0
+    self.run_frames(15)
+    self.cc.longActive = True
+    self.signal(False)
+    self.run_frames(30)
+    self.assertEqual(self.pulses, [self.log.Desire.laneChangeLeft, self.log.Desire.laneChangeRight])
+
+  def test_bsm_clear_requires_an_extra_second(self):
+    self.signal()
+    self.cs.leftBlindspot = True
+    self.run_frames(25)
+    self.cs.leftBlindspot = False
+    self.run_frames(19)
+    self.assertFalse(self.pulses)
+    self.run_frames(3)
+    self.assertEqual(len(self.pulses), 1)
+
+  def test_shoulder_and_taper_block_start(self):
+    self.signal()
+    self.model.laneLineProbs = [.1, .9, .9, .9]
+    self.run_frames(20)
+    self.model.laneLineProbs = [.9]*4
+    self.model.roadEdges[0].y[12] = -3.
+    self.run_frames(20)
+    self.model.roadEdges[0].y[12] = -6.
+    self.model.laneLines[0].y[0] = -4.
+    self.run_frames(20)
+    self.assertFalse(self.pulses)
+
+  def test_cancel_without_rearming(self):
+    for reason in ("brake", "steering", "hazards", "driver", "bsm", "can", "lat", "speed", "stale", "lamp"):
+      with self.subTest(reason=reason):
+        self.setUp()
+        self.signal()
+        self.run_frames(10)
+        self.cs.brakePressed = reason == "brake"
+        self.cs.steeringPressed = reason == "steering"
+        self.cs.steeringTorque = -100 if self.cs.steeringPressed else 0
+        self.cs.rightBlinker = reason == "hazards"
+        self.dm.visionPolicyState.isDistracted = reason == "driver"
+        self.cs.stingerBsmReady = reason != "bsm"
+        self.cs.canValid = reason != "can"
+        self.cc.latActive = reason != "lat"
+        self.cs.vEgo = 10. if reason == "speed" else 20.
+        if reason == "lamp":
+          self.cs.stingerTurnLamp = 0
+        self.run_frames(10, "driverMonitoringState" if reason == "stale" else None)
+        self.cs.brakePressed = self.cs.steeringPressed = self.cs.rightBlinker = False
+        self.cs.stingerBsmReady = self.cs.canValid = self.cc.latActive = True
+        self.dm.visionPolicyState.isDistracted = False
+        self.cs.vEgo = 20.
+        self.run_frames(30)
+        self.assertFalse(self.pulses)

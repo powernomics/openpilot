@@ -88,6 +88,7 @@ class HudRenderer(Widget):
     self.speed: float = 0.0
     self.v_ego_cluster_seen: bool = False
     self.stinger_hud = False
+    self.lane_status = ""
     self.nav_camera = False
     self.camera_limit_applied = False
     self.camera_speed_kph = 0
@@ -121,6 +122,9 @@ class HudRenderer(Widget):
     car_state = sm['carState']
     car_state_received = ui_state.received_since_started("carState")
     car_valid = self.stinger_hud and car_state_received and sm.alive['carState'] and sm.valid['carState'] and car_state.canValid
+    self.lane_status = ""
+    if car_valid and sm.valid["modelV2"] and sm.alive["modelV2"] and 0 <= monotonic() - sm.recv_time["modelV2"] <= 0.25:
+      self.lane_status = sm["modelV2"].meta.stingerLaneStatus
     self.nav_camera = car_valid and car_state.cruiseState.navCamera
     self.camera_speed_kph = car_state.cruiseState.navCameraSpeedKph if car_valid else 0
     # A held planner cap may outlast the SCC camera icon. Check the current
@@ -193,9 +197,7 @@ class HudRenderer(Widget):
     distance = radar.points[0].dRel
     return distance if 0.0 < distance < float("inf") else None
 
-  def _draw_camera_toast(self, rect: rl.Rectangle, unit_bottom: float) -> None:
-    text = "제한속도 적용 중"
-    size = 62
+  def _draw_toast(self, rect: rl.Rectangle, unit_bottom: float, text: str, color: rl.Color, size: int) -> float:
     max_width = rect.width - 160
     width = measure_text_cached(self._font_semi_bold, text, size).x
     if width > max_width:
@@ -206,7 +208,8 @@ class HudRenderer(Widget):
     width = bounds.x + 112
     box = rl.Rectangle(center - width / 2, top, width, bounds.y + 32)
     rl.draw_rectangle_rounded(box, 1.0, 24, rl.Color(0, 0, 0, 242))
-    self._draw_centered_label(text, center, top + 16, size, COLORS.WHITE)
+    self._draw_centered_label(text, center, top + 16, size, color)
+    return top + bounds.y + 32
 
   def _render(self, rect: rl.Rectangle) -> None:
     """Render HUD elements to the screen."""
@@ -230,7 +233,14 @@ class HudRenderer(Widget):
       self._draw_cpu_temperature(rect)
       self._draw_stinger_status(rect)
       if self.nav_camera and self.camera_limit_applied:
-        self._draw_camera_toast(rect, unit_bottom)
+        unit_bottom = self._draw_toast(rect, unit_bottom, "제한속도 적용 중", COLORS.WHITE, 62)
+      if self.lane_status:
+        color = rl.Color(255, 176, 45, 255)
+        if "차량 감지" in self.lane_status:
+          color = rl.Color(255, 80, 80, 255)
+        elif "변경 대기" in self.lane_status or "변경 중" in self.lane_status:
+          color = rl.Color(74, 231, 144, 255)
+        self._draw_toast(rect, unit_bottom, self.lane_status, color, 48)
     else:
       self._draw_current_speed(rect)
 

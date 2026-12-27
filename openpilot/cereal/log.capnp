@@ -1129,6 +1129,7 @@ struct ModelDataV2 {
     hardBrakePredicted @7 :Bool;
     laneChangeState @8 :LaneChangeState;
     laneChangeDirection @9 :LaneChangeDirection;
+    stingerLaneStatus @10 :Text;  # Empty when the manual helper is in use
 
 
     deprecated :group {

@@ -340,7 +340,8 @@ class SelfdriveD:
       if (CS.leftBlindspot and direction == LaneChangeDirection.left) or \
          (CS.rightBlindspot and direction == LaneChangeDirection.right):
         self.events.add(EventName.laneChangeBlocked)
-      else:
+      elif not self.sm['modelV2'].meta.stingerLaneStatus:
+        # The automatic helper supplies a countdown instead of asking for steering torque.
         if direction == LaneChangeDirection.left:
           self.events.add(EventName.preLaneChangeLeft)
         else:
