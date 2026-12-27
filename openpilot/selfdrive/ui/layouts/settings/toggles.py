@@ -63,16 +63,22 @@ class TogglesLayout(Widget):
                                 and ui_state.CP.openpilotLongitudinalControl and uses_scc_following(ui_state.CP))
     self._alc = toggle_item(
       "스팅어 자동 차선변경",
-      "다음 주행부터 40km/h 이상에서 조향보조 중 방향지시등을 켜면 한 차로 변경을 요청합니다. "
+      "다음 주행부터 30km/h 이상에서 조향보조 중 방향지시등을 켜면 한 차로 변경을 요청합니다. "
       "실선과 빠르게 접근하는 후방 차량을 판별하지 못합니다. 먼저 거울과 사각지대를 직접 확인하세요.",
       initial_state=self._scc_settings.auto_lane_change, callback=self._set_alc, icon="road.png", enabled=ui_state.is_offroad,
     )
     self._alc_delay = ListItem(
       title="차선변경 대기시간", icon="road.png",
-      description="변경 조건이 연속으로 유지돼야 하는 시간입니다. 후측방 경고가 사라져도 최소 1초 대기합니다.",
+      description="방향지시등을 켠 뒤 자동 차선변경 요청까지 기다리는 시간입니다. 후측방 경고 중에는 시작하지 않습니다.",
       action_item=ButtonAction(lambda: tr("SELECT"), enabled=ui_state.is_offroad), callback=self._select_alc_delay,
     )
     self._alc_delay.set_visible(lambda: self._scc_settings.auto_lane_change)
+    self._alc_edge = toggle_item(
+      "도로 가장자리 감지",
+      "변경 방향에 도로 가장자리가 감지되면 자동 차선변경을 보류합니다. 실선과 점선은 구분하지 않습니다.",
+      initial_state=self._scc_settings.lane_road_edge, callback=self._set_alc_edge, icon="road.png", enabled=ui_state.is_offroad,
+    )
+    self._alc_edge.set_visible(lambda: self._scc_settings.auto_lane_change)
     self._scc_vehicle = ListItem(
       title=lambda: tr("Vehicle Settings"), icon="settings.png",
       description=lambda: tr("Select the profile that matches the vehicle and SCC wiring. Applies next drive."),
@@ -192,6 +198,7 @@ class TogglesLayout(Widget):
         self._toggles["StingerHdaCamera"] = self._hda_camera
         self._toggles["StingerAutoLaneChange"] = self._alc
         self._toggles["StingerLaneDelay"] = self._alc_delay
+        self._toggles["StingerRoadEdge"] = self._alc_edge
         self._toggles["SccSource"] = self._scc_source
         self._toggles["SccVehicle"] = self._scc_vehicle
         self._toggles["RainbowPath"] = self._rainbow_path_toggle
@@ -273,7 +280,13 @@ class TogglesLayout(Widget):
 
   def _refresh_alc(self):
     self._alc.action_item.set_state(self._scc_settings.auto_lane_change)
+    self._alc_edge.action_item.set_state(self._scc_settings.lane_road_edge)
     self._alc_delay.action_item.set_value(lambda: f"{self._scc_settings.lane_delay_ms / 1000:g}초")
+
+  def _set_alc_edge(self, enabled: bool):
+    if ui_state.is_offroad():
+      self._save_scc_settings(replace(self._scc_settings, lane_road_edge=enabled))
+    self._refresh_alc()
 
   def _set_alc(self, enabled: bool):
     if ui_state.is_offroad():

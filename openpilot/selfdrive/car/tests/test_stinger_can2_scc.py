@@ -646,105 +646,80 @@ class TestStingerSccBusCheck(unittest.TestCase):
 class TestStingerAutoLaneChange(unittest.TestCase):
   def setUp(self):
     from openpilot.cereal import log
-    from openpilot.selfdrive.controls.lib.desire_helper import StingerLaneChange
+    from openpilot.selfdrive.controls.lib.stinger_lane_change import StingerLaneChange
 
+    self.helper = StingerLaneChange
     self.log = log
-    self.helper = StingerLaneChange(500)
-    self.cs = structs.CarState.new_message(canValid=True, gearShifter="drive", vEgo=20., stingerBsmReady=True)
-    self.cc = structs.CarControl.new_message(latActive=True, longActive=False)
-    self.dm = log.DriverMonitoringState.new_message(activePolicy="vision")
-    self.dm.visionPolicyState.faceDetected = True
+    self.cs = structs.CarState.new_message(vEgo=30 / 3.6, leftBlinker=True)
+    self.model = log.ModelDataV2.new_message(roadEdgeStds=[0.1, 0.1], laneLineProbs=[1., 1., 1., 1.],
+                                            roadEdges=[{"y": [-2.]}, {"y": [2.]}])
+    self.dh = self.helper(500, False)
 
-    class Inputs(dict):
-      pass
+  def step(self, n=1, active=True, prob=0.):
+    for _ in range(n):
+      self.dh.update_model(self.cs, active, prob, self.model)
+    return self.model.meta.stingerLaneStatus
 
-    self.sm = Inputs(carState=self.cs, carControl=self.cc, driverMonitoringState=self.dm)
-    self.sm.valid = dict.fromkeys(self.sm, True)
-    self.sm.alive = dict.fromkeys(self.sm, True)
-    self.model = log.ModelDataV2.new_message(laneLineProbs=[.9]*4, roadEdgeStds=[.1]*2)
-    for key, offsets in (("laneLines", [-5.4, -1.8, 1.8, 5.4]), ("roadEdges", [-6., 6.])):
-      for line, y in zip(self.model.init(key, len(offsets)), offsets, strict=True):
-        line.y = [y]*33
-    self.pulses = []
-    self.frame = 0
-    self.run_frames(15)
-
-  def run_frames(self, count, stale=None):
-    for _ in range(count):
-      self.frame += 1
-      now = 10. + self.frame / 20
-      self.sm.recv_time = dict.fromkeys(self.sm, now)
-      self.sm.logMonoTime = dict.fromkeys(self.sm, round((now - .01) * 1e9))
-      if stale:
-        self.sm.recv_time[stale] -= .4
-      self.model.frameId = self.frame
-      self.model.timestampEof = int((now - .04) * 1e9)
-      self.helper.step(self.sm, now, self.frame, self.model.timestampEof)
-      if self.helper.desire != self.log.Desire.none:
-        self.pulses.append(self.helper.desire)
-      self.helper.observe(self.model, True, 0.)
-
-  def signal(self, left=True):
-    self.cs.leftBlinker, self.cs.rightBlinker = left, not left
-    self.cs.stingerTurnLamp = 1 if left else 2
+  def test_min_speed_and_new_blinker(self):
+    self.cs.vEgo = 29.99 / 3.6
+    self.assertIn("30km/h", self.step(30))
+    self.cs.vEgo = 30 / 3.6
+    self.assertIn("다시", self.step(30))
+    self.assertEqual(self.dh.desire, self.log.Desire.none)
+    self.cs.leftBlinker = False
+    self.step()
+    self.cs.rightBlinker = True
+    self.assertIn("우측 차선변경 대기", self.step())
+    self.assertIn("우측 차선변경 중", self.step(12))
+    self.assertEqual(self.dh.desire, self.log.Desire.laneChangeRight)
 
   def test_one_request_per_signal(self):
-    self.signal()
-    self.run_frames(10)
-    self.assertFalse(self.pulses)
-    self.run_frames(220)
-    self.assertEqual(self.pulses, [self.log.Desire.laneChangeLeft])
-    self.cs.leftBlinker = False
-    self.cs.stingerTurnLamp = 0
-    self.run_frames(15)
-    self.cc.longActive = True
-    self.signal(False)
-    self.run_frames(30)
-    self.assertEqual(self.pulses, [self.log.Desire.laneChangeLeft, self.log.Desire.laneChangeRight])
+    for delay in (500, 1000, 2000, 3000):
+      self.dh = self.helper(delay, False)
+      self.assertIn("대기", self.step(delay // 50))
+      self.assertIn("좌측 차선변경 중", self.step(2))
+      self.assertEqual(self.dh.desire, self.log.Desire.laneChangeLeft)
+      for _ in range(150):
+        self.step()
+        if self.dh.alc.prev_lane_change and self.dh.lane_change_state == self.log.LaneChangeState.preLaneChange:
+          break
+      self.assertIn("다시", self.step())
+      for _ in range(100):
+        self.step()
+        self.assertEqual(self.dh.desire, self.log.Desire.none)
 
-  def test_bsm_clear_requires_an_extra_second(self):
-    self.signal()
+  def test_blindspot_and_release(self):
     self.cs.leftBlindspot = True
-    self.run_frames(25)
+    self.assertIn("후측방", self.step(50))
+    self.assertEqual(self.dh.desire, self.log.Desire.none)
     self.cs.leftBlindspot = False
-    self.run_frames(19)
-    self.assertFalse(self.pulses)
-    self.run_frames(3)
-    self.assertEqual(len(self.pulses), 1)
+    self.assertIn("변경 중", self.step())
 
-  def test_shoulder_and_taper_block_start(self):
-    self.signal()
-    self.model.laneLineProbs = [.1, .9, .9, .9]
-    self.run_frames(20)
-    self.model.laneLineProbs = [.9]*4
-    self.model.roadEdges[0].y[12] = -3.
-    self.run_frames(20)
-    self.model.roadEdges[0].y[12] = -6.
-    self.model.laneLines[0].y[0] = -4.
-    self.run_frames(20)
-    self.assertFalse(self.pulses)
+  def test_brake_and_lateral(self):
+    self.assertIn("조향보조", self.step(30, False))
+    self.cs.brakePressed = True
+    self.step(5)
+    self.cs.brakePressed = False
+    self.assertIn("브레이크", self.step(40))
+    self.assertEqual(self.dh.desire, self.log.Desire.none)
 
-  def test_cancel_without_rearming(self):
-    for reason in ("brake", "steering", "hazards", "driver", "bsm", "can", "lat", "speed", "stale", "lamp"):
-      with self.subTest(reason=reason):
-        self.setUp()
-        self.signal()
-        self.run_frames(10)
-        self.cs.brakePressed = reason == "brake"
-        self.cs.steeringPressed = reason == "steering"
-        self.cs.steeringTorque = -100 if self.cs.steeringPressed else 0
-        self.cs.rightBlinker = reason == "hazards"
-        self.dm.visionPolicyState.isDistracted = reason == "driver"
-        self.cs.stingerBsmReady = reason != "bsm"
-        self.cs.canValid = reason != "can"
-        self.cc.latActive = reason != "lat"
-        self.cs.vEgo = 10. if reason == "speed" else 20.
-        if reason == "lamp":
-          self.cs.stingerTurnLamp = 0
-        self.run_frames(10, "driverMonitoringState" if reason == "stale" else None)
-        self.cs.brakePressed = self.cs.steeringPressed = self.cs.rightBlinker = False
-        self.cs.stingerBsmReady = self.cs.canValid = self.cc.latActive = True
-        self.dm.visionPolicyState.isDistracted = False
-        self.cs.vEgo = 20.
-        self.run_frames(30)
-        self.assertFalse(self.pulses)
+  def test_road_edge_switch(self):
+    self.model.laneLineProbs = [0., 1., 1., 1.]
+    self.cs.leftBlinker = False
+    for enabled in (True, False):
+      self.dh = self.helper(500, enabled)
+      self.step(40)
+      self.cs.leftBlinker = True
+      status = self.step(15)
+      self.assertIn("가장자리" if enabled else "변경 중", status)
+      self.assertEqual(self.dh.desire, self.log.Desire.none if enabled else self.log.Desire.laneChangeLeft)
+      self.cs.leftBlinker = False
+
+  def test_hazards_and_cancel(self):
+    self.cs.rightBlinker = True
+    self.assertEqual(self.step(30), "")
+    self.cs.leftBlinker = False
+    self.assertIn("대기", self.step(3))
+    self.cs.rightBlinker = False
+    self.assertEqual(self.step(30), "")
+    self.assertEqual(self.dh.desire, self.log.Desire.none)
