@@ -11,14 +11,12 @@ _PAINT = np.abs(_LATERAL) <= .30
 
 
 def _paint(y: np.ndarray, u: np.ndarray, v: np.ndarray) -> np.ndarray:
-  # Sample the pavement at 46-60 cm on both sides of the line. Account for
-  # the increase in the light's blue deficit when a white stripe is brighter.
+  # Sample the pavement at 46-60 cm on both sides of the line.
   road_y, road_u, road_v = (p[:, _ROAD] for p in (y, u, v))
   y, u, v = (p[:, _PAINT] for p in (y, u, v))
   y0, u0, v0 = (np.median(p, axis=1, keepdims=True) for p in (road_y, road_u, road_v))
   light = np.clip((y - y0) / np.maximum(y0 - 16., 14.), 0., 4.)
-  warm = np.maximum(128. - u0, 0.)
-  blue = u0 - u - warm * light
+  blue = u0 - u
   red = v - v0
 
   # Allow weaker chroma in low light.

@@ -318,6 +318,8 @@ class StingerLaneChange:
       return f"{side} 도로 가장자리 감지"
     if self.alc.prev_brake_pressed:
       return "브레이크 입력 · 자동변경 해제"
+    if cs.leftBlinker and self.left_yellow_seen:
+      return "좌측 황색선 감지 · 자동변경 차단"
     delay = AUTO_LANE_CHANGE_TIMER[self.alc.lane_change_set_timer]
     remaining = max(0., delay - self.alc.lane_change_wait_timer)
     return f"{side} 차선변경 대기 {math.ceil(remaining * 10) / 10:g}초"
