@@ -46,7 +46,7 @@ class TestStingerStopAndGo(unittest.TestCase):
     self.assertIsNone(stinger_scc_control_lead(sm, 0.5, raw_time_ns)[0])
 
   def test_queue_distance_blend(self):
-    self.assertEqual((MIN_GAP, STOP_GAP), (1.5, 2.0))
+    self.assertEqual((MIN_GAP, STOP_GAP), (2.2, 2.7))
     for kph, blend in ((5, 1.0), (10, 0.5), (15, 0.0)):
       with self.subTest(kph=kph):
         self.assertAlmostEqual(scc_queue_blend(kph * CV.KPH_TO_MS, make_lead(3.0)), blend)
@@ -57,8 +57,8 @@ class TestStingerStopAndGo(unittest.TestCase):
   def test_rolling_scc_braking_increases_as_gap_closes(self):
     self.CS.standstill = False
     self.CS.vEgo = 0.6
-    farther_cap = stinger_scc_approach_accel_cap(self.CS, self.CP, make_lead(3.4, -0.6), 0)
-    near_cap = stinger_scc_approach_accel_cap(self.CS, self.CP, make_lead(2.9, -0.6), 0)
+    farther_cap = stinger_scc_approach_accel_cap(self.CS, self.CP, make_lead(STOP_GAP + 1.4, -0.6), 0)
+    near_cap = stinger_scc_approach_accel_cap(self.CS, self.CP, make_lead(STOP_GAP + 0.9, -0.6), 0)
     inside_cap = stinger_scc_approach_accel_cap(self.CS, self.CP, make_lead(STOP_GAP - 0.05, -0.6), 0)
     self.assertLess(farther_cap, 0.0)
     self.assertEqual(inside_cap, self.CP.stopAccel)

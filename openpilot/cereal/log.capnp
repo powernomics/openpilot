@@ -1130,6 +1130,7 @@ struct ModelDataV2 {
     laneChangeState @8 :LaneChangeState;
     laneChangeDirection @9 :LaneChangeDirection;
     stingerLaneStatus @10 :Text;  # Empty when the manual helper is in use
+    stingerYellowDetected @11 :Bool;  # Left boundary observation only. False is not permission to change lanes.
 
 
     deprecated :group {

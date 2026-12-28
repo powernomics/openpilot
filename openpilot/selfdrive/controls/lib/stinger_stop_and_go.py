@@ -7,7 +7,7 @@ from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.car.scc_following import scc_following_time
 
-MIN_GAP = 1.5  # m, measured from the front bumper
+MIN_GAP = 2.2  # m, measured from the front bumper
 STOP_GAP = MIN_GAP + 0.5  # Reserve for measurement and actuation error.
 GAP_CORRECTION_START = STOP_GAP + 0.2
 MAX_CREEP_SPEED = 10.0 * CV.KPH_TO_MS

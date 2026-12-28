@@ -206,6 +206,7 @@ class StingerLaneChange:
     self.lane_change_direction = LaneChangeDirection.none
     self.lane_change_timer = 0.0
     self.prev_one_blinker = False
+    self.left_yellow_seen = False
     self.prev_steering_pressed = False
     self.steering_pressed = False
     self.desire = log.Desire.none
@@ -216,10 +217,17 @@ class StingerLaneChange:
   def get_lane_change_direction(CS):
     return LaneChangeDirection.left if CS.leftBlinker else LaneChangeDirection.right
 
-  def update(self, carstate, lateral_active, lane_change_prob, left_edge_detected=False, right_edge_detected=False):
+  def update(self, carstate, lateral_active, lane_change_prob, left_edge_detected=False, right_edge_detected=False,
+             left_yellow_detected=False):
     v_ego = carstate.vEgo
     one_blinker = carstate.leftBlinker != carstate.rightBlinker
     below_lane_change_speed = v_ego < LANE_CHANGE_SPEED_MIN
+
+    # Hold a detection through gaps in the line for this left signal only.
+    if not carstate.leftBlinker or carstate.steeringPressed:
+      self.left_yellow_seen = False
+    elif one_blinker and left_yellow_detected:
+      self.left_yellow_seen = True
 
     # only count steering presses that start after engaging
     self.steering_pressed = lateral_active and carstate.steeringPressed and (self.steering_pressed or not self.prev_steering_pressed)
@@ -256,7 +264,7 @@ class StingerLaneChange:
           self.lane_change_state = LaneChangeState.off
           self.lane_change_direction = LaneChangeDirection.none
           self.lane_change_timer = 0.0
-        elif (torque_applied or self.alc.auto_lane_change_allowed) and not self.alc.lane_change_blocked:
+        elif (torque_applied or (self.alc.auto_lane_change_allowed and not self.left_yellow_seen)) and not self.alc.lane_change_blocked:
           self.lane_change_state = LaneChangeState.laneChangeStarting
           self.lane_change_timer = 0.0
 
@@ -285,7 +293,8 @@ class StingerLaneChange:
 
   def update_model(self, cs, lateral_active, lane_change_prob, model):
     self.edge.update(model.roadEdgeStds, model.laneLineProbs, cs.vEgo, model.roadEdges)
-    self.update(cs, lateral_active, lane_change_prob, self.edge.left_edge_detected, self.edge.right_edge_detected)
+    self.update(cs, lateral_active, lane_change_prob, self.edge.left_edge_detected, self.edge.right_edge_detected,
+                left_yellow_detected=model.meta.stingerYellowDetected)
     model.meta.stingerLaneStatus = self.status(cs, lateral_active)
 
   def status(self, cs, lateral_active):
