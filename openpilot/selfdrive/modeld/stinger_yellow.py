@@ -5,9 +5,10 @@ from openpilot.selfdrive.modeld.constants import ModelConstants
 
 # Measure along the model curve in metres. Keep the full scan under 6k points.
 _FORWARD = np.arange(5., 40., .4)
-_LATERAL = np.arange(-30, 31) / 50.
-_ROAD = np.abs(_LATERAL) > .45
-_PAINT = np.abs(_LATERAL) <= .44
+# Add the 55 cm endpoints for paint only, keeping the original 2 cm pavement samples.
+_LATERAL = np.sort(np.r_[np.arange(-30, 31) / 50., -.55, .55])
+_ROAD = (np.abs(_LATERAL) > .45) & (np.abs(_LATERAL) != .55)
+_PAINT = np.abs(_LATERAL) <= .55
 
 
 def _paint(y: np.ndarray, u: np.ndarray, v: np.ndarray) -> np.ndarray:
