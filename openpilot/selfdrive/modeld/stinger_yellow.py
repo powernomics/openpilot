@@ -7,7 +7,7 @@ from openpilot.selfdrive.modeld.constants import ModelConstants
 _FORWARD = np.arange(5., 40., .4)
 _LATERAL = np.arange(-30, 31) / 50.
 _ROAD = np.abs(_LATERAL) > .45
-_PAINT = np.abs(_LATERAL) <= .30
+_PAINT = np.abs(_LATERAL) <= .44
 
 
 def _paint(y: np.ndarray, u: np.ndarray, v: np.ndarray) -> np.ndarray:
