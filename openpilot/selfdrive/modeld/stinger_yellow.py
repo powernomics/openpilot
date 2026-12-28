@@ -21,15 +21,6 @@ def _paint(y: np.ndarray, u: np.ndarray, v: np.ndarray) -> np.ndarray:
   blue = u0 - u - warm * light
   red = v - v0
 
-  # Reject a colour gradient across wet pavement. Paint must look more yellow
-  # than both margins, even if one is in shadow or has a warm reflection.
-  half = road_y.shape[1] // 2
-  for side in (slice(None, half), slice(half, None)):
-    sy = np.median(road_y[:, side], axis=1, keepdims=True)
-    su = np.median(road_u[:, side], axis=1, keepdims=True)
-    gain = np.clip((y - sy) / np.maximum(sy - 16., 14.), 0., 4.)
-    blue = np.where(su - u > np.maximum(128. - su, 0.) * gain, blue, 0.)
-
   # Allow weaker chroma in low light.
   minimum = np.clip(y * .03, 3., 7.) + np.maximum(0., light - 1.)
   # The blue deficit must dominate red excess to distinguish amber paint from red light.
