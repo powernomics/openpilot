@@ -6,14 +6,64 @@ from opendbc.car.hyundai.values import CAR
 from opendbc.car.structs import CarControl, CarState
 from openpilot.cereal import log
 from openpilot.common.constants import CV
+from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.controls.lib.longcontrol import LongControl
+from openpilot.selfdrive.controls.lib.longitudinal_planner import STOP_DISTANCE, stinger_stopped_lead_accel
 from openpilot.selfdrive.controls.lib.stinger_stop_and_go import (MAX_LEAD_AGE_NS, MIN_GAP, STOP_GAP, scc_queue_blend,
-                                                                 stinger_scc_approach_accel_cap, stinger_scc_control_lead)
+                                                                 stinger_scc_approach_accel_cap, stinger_scc_control_lead, stopping_brake)
 
 
 def make_lead(distance, relative_speed=0.0, *, radar=True, lead_speed=0.0):
   return log.RadarState.LeadData.new_message(dRel=distance, vRel=relative_speed, vLead=lead_speed,
                                             radar=radar, present=True, radarTrackId=0)
+
+
+class TestStingerStoppedLead(unittest.TestCase):
+  def setUp(self):
+    self.cs = CarState.new_message(vEgo=15.0, aEgo=0.0, standstill=False)
+    self.lead = make_lead(115.0, -15.0)
+
+  def request(self, previous_accel, previous_gap=115.75):
+    return stinger_stopped_lead_accel(self.cs, self.lead, previous_accel, 0.55, STOP_DISTANCE, DT_MDL, previous_gap)
+
+  def test_braking_continues_across_camera_to_scc(self):
+    self.lead.radar = False
+    self.assertIsNone(self.request(0.2))
+    camera = self.request(-1.5)
+    self.assertLess(camera, 0.0)
+    self.lead.radar = True
+    self.lead.dRel -= self.cs.vEgo * DT_MDL
+    measured = self.request(camera, 115.0)
+    self.assertLess(measured, 0.0)
+    self.assertLess(abs(measured - camera), 0.1)
+
+  def test_first_scc_sample_can_interrupt_acceleration(self):
+    for previous in (0.0, 0.21, 1.0):
+      with self.subTest(previous=previous):
+        self.assertLess(self.request(previous, None), 0.0)
+
+  def test_farther_target_does_not_inherit_previous_braking(self):
+    required, _ = stopping_brake(self.cs.vEgo, self.cs.aEgo, 0.55, self.lead.dRel, STOP_DISTANCE)
+    self.assertAlmostEqual(self.request(-3.5, 25.0), -required)
+
+  def test_departure_loss_and_invalid_data(self):
+    for field, value in (('vLead', 1.0), ('vRel', 0.0), ('present', False), ('dRel', 0.0),
+                         ('dRel', float('nan')), ('vLead', float('inf')), ('yRel', float('nan'))):
+      with self.subTest(field=field):
+        self.lead = make_lead(115.0, -15.0)
+        setattr(self.lead, field, value)
+        self.assertIsNone(self.request(-1.5))
+
+  def test_camera_outside_path_and_low_speed_use_existing_control(self):
+    self.lead.radar = False
+    self.lead.yRel = 2.5
+    self.assertIsNone(self.request(-1.0))
+    self.lead = make_lead(6.0, -2.0)
+    self.cs.vEgo = 2.0
+    self.assertIsNone(self.request(-1.0))
+    self.cs.standstill = True
+    self.cs.vEgo = 0.0
+    self.assertIsNone(self.request(-1.0))
 
 
 class TestStingerStopAndGo(unittest.TestCase):
