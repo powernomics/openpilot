@@ -7,7 +7,7 @@ from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.car.scc_following import scc_following_time
 
-MIN_GAP = 2.2  # m, measured from the front bumper
+MIN_GAP = 2.5  # m, measured from the front bumper
 STOP_GAP = MIN_GAP + 0.5  # Reserve for measurement and actuation error.
 GAP_CORRECTION_START = STOP_GAP + 0.2
 MAX_CREEP_SPEED = 10.0 * CV.KPH_TO_MS
@@ -64,6 +64,25 @@ def stopping_brake(v_ego, a_ego, delay, distance, stop_gap):
   travel_during_delay = 0.5 * (v_ego + speed_after_delay) * delay
   remaining = max(distance - stop_gap - travel_during_delay, 0.01)
   return speed_after_delay ** 2 / (2.0 * remaining), travel_during_delay
+
+
+def stinger_rolling_brake(cs, cp, lead, age_ns) -> float | None:
+  """Return the required deceleration magnitude during a rolling approach to a stopped SCC lead."""
+  if (cs.standstill or cs.cruiseState.standstill or cs.gearShifter not in SCC_FORWARD_GEARS
+      or not CRAWL_STOP_SPEED < cs.vEgo <= MAX_CREEP_SPEED or not math.isfinite(cs.aEgo)
+      or not 0 <= age_ns <= MAX_LEAD_AGE_NS):
+    return None
+  if lead is None or not lead.present or not lead.radar:
+    return None
+  if not (STOP_GAP < lead.dRel <= QUEUE_LEAD_DISTANCE + QUEUE_ACCEL_TRANSITION_DISTANCE and abs(lead.yRel) <= 1.5
+          and lead.vRel < -SCC_REL_SPEED_TOLERANCE and abs(lead.vLead) <= MIN_OPENING_SPEED
+          and abs(cs.vEgo + lead.vRel) <= MIN_OPENING_SPEED):
+    return None
+
+  delay = cp.longitudinalActuatorDelay + DT_MDL + (age_ns + BRAKE_BUILDUP_NS) * 1e-9
+  required, _ = stopping_brake(cs.vEgo, cs.aEgo, delay, lead.dRel, STOP_GAP)
+  # Leave the existing hard-braking branch of the SCC approach cap in control.
+  return required if required < -cp.stopAccel / 2.0 else None
 
 
 def stinger_scc_approach_accel_cap(CS, CP, lead, age_ns):

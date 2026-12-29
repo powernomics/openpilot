@@ -2,15 +2,16 @@ import unittest
 from types import SimpleNamespace
 
 from opendbc.car.hyundai.interface import CarInterface
-from opendbc.car.hyundai.values import CAR
+from opendbc.car.hyundai.values import CAR, HyundaiFlags
 from opendbc.car.structs import CarControl, CarState
 from openpilot.cereal import log
 from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.controls.lib.longcontrol import LongControl
-from openpilot.selfdrive.controls.lib.longitudinal_planner import STOP_DISTANCE, stinger_stopped_lead_accel
-from openpilot.selfdrive.controls.lib.stinger_stop_and_go import (MAX_LEAD_AGE_NS, MIN_GAP, STOP_GAP, scc_queue_blend,
-                                                                 stinger_scc_approach_accel_cap, stinger_scc_control_lead, stopping_brake)
+from openpilot.selfdrive.controls.lib.longitudinal_planner import STOP_DISTANCE, LongitudinalPlanner, stinger_stopped_lead_accel
+from openpilot.selfdrive.controls.lib.stinger_stop_and_go import (CRAWL_STOP_DECEL, MAX_LEAD_AGE_NS, MIN_GAP, STOP_GAP, scc_queue_blend,
+                                                                 stinger_rolling_brake, stinger_scc_approach_accel_cap,
+                                                                 stinger_scc_control_lead, stopping_brake)
 
 
 def make_lead(distance, relative_speed=0.0, *, radar=True, lead_speed=0.0):
@@ -96,7 +97,7 @@ class TestStingerStopAndGo(unittest.TestCase):
     self.assertIsNone(stinger_scc_control_lead(sm, 0.5, raw_time_ns)[0])
 
   def test_queue_distance_blend(self):
-    self.assertEqual((MIN_GAP, STOP_GAP), (2.2, 2.7))
+    self.assertEqual((MIN_GAP, STOP_GAP), (2.5, 3.0))
     for kph, blend in ((5, 1.0), (10, 0.5), (15, 0.0)):
       with self.subTest(kph=kph):
         self.assertAlmostEqual(scc_queue_blend(kph * CV.KPH_TO_MS, make_lead(3.0)), blend)
@@ -114,6 +115,65 @@ class TestStingerStopAndGo(unittest.TestCase):
     self.assertEqual(inside_cap, self.CP.stopAccel)
     self.assertLess(inside_cap, near_cap)
     self.assertLess(near_cap, farther_cap)
+
+  def test_final_approach_requires_a_live_stopped_scc_lead(self):
+    self.CS.standstill = False
+    self.CS.vEgo = 0.25
+    lead = make_lead(4.0, -0.25)
+    self.assertLess(stinger_rolling_brake(self.CS, self.CP, lead, 0), CRAWL_STOP_DECEL)
+    for sample, age in ((None, 0), (lead, -1), (lead, MAX_LEAD_AGE_NS + 1), (make_lead(4.0, -0.25, radar=False), 0),
+                        (make_lead(4.0, 0.5, lead_speed=0.75), 0), (make_lead(float('nan'), -0.25), 0),
+                        (make_lead(STOP_GAP, -0.25), 0), (make_lead(STOP_GAP + 0.1, -0.25), 0)):
+      self.assertIsNone(stinger_rolling_brake(self.CS, self.CP, sample, age))
+    self.CS.standstill = True
+    self.assertIsNone(stinger_rolling_brake(self.CS, self.CP, lead, 0))
+    self.CS.standstill = False
+    self.CS.cruiseState.standstill = True
+    self.assertIsNone(stinger_rolling_brake(self.CS, self.CP, lead, 0))
+
+  def test_final_approach_rolls_without_accelerating_and_respects_other_stops(self):
+    class Messages(dict):
+      logMonoTime = {'carState': 1_000_000_000, 'modelV2': 1_000_000_000}
+
+      def all_checks(self, names):
+        return True
+
+    self.CP.openpilotLongitudinalControl = True
+    self.CP.flags |= int(HyundaiFlags.STINGER_SCC_LEAD)
+    self.CS.standstill = False
+    self.CS.cruiseState.available = True
+    self.CS.vEgo = 0.25
+    self.CS.vCruise = 40.0
+    model = log.ModelDataV2.new_message()
+    model.action.desiredAcceleration = 1.0
+    radar = log.RadarState.new_message(leadOne=make_lead(4.0, -0.25), mdMonoTime=Messages.logMonoTime['modelV2'])
+    controls = SimpleNamespace(longControlState=CarControl.Actuators.LongControlState.pid, forceDecel=False)
+    sm = Messages(carState=self.CS, modelV2=model, radarState=radar, carControl=SimpleNamespace(longActive=True), controlsState=controls,
+                  selfdriveState=SimpleNamespace(personality=log.LongitudinalPersonality.standard), vehicleParameters=SimpleNamespace(roll=0.0))
+
+    def plan(cruise_accel=0.5):
+      planner = LongitudinalPlanner(self.CP, init_v=self.CS.vEgo, init_a=-0.05)
+      planner.stinger_target = None
+      planner.a_cruise = cruise_accel
+      planner.update(sm)
+      return planner
+
+    rolling = plan()
+    self.assertLessEqual(rolling.output_a_target, 0.0)
+    self.assertFalse(rolling.output_should_stop)
+    # The cruise controller can request a separate stop even with a clear model.
+    self.assertTrue(plan(cruise_accel=-0.05).output_should_stop)
+    model.action.shouldStop = True
+    self.assertTrue(plan().output_should_stop)
+    model.action.shouldStop = False
+    radar.leadTwo = make_lead(2.0, -0.25)
+    self.assertTrue(plan().output_should_stop)
+    radar.leadTwo.present = False
+    self.CS.brakePressed = True
+    self.assertTrue(plan().output_should_stop)
+    self.CS.brakePressed = False
+    radar.leadOne.dRel = STOP_GAP
+    self.assertTrue(plan().output_should_stop)
 
   def test_approach_cap_does_not_persist_after_lead_loss(self):
     self.CS.standstill = False

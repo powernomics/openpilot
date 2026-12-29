@@ -17,7 +17,7 @@ from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import Longi
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import LEAD_DANGER_FACTOR, STOP_DISTANCE, T_IDXS as T_IDXS_MPC
 from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N, get_accel_from_plan, should_stop
 from openpilot.selfdrive.controls.lib.stinger_stop_and_go import (CRAWL_STOP_DECEL, MAX_CREEP_SPEED, MAX_LEAD_AGE_NS, STOP_GAP,
-                                                                 scc_queue_blend, stinger_radar_is_valid, stopping_brake)
+                                                                 scc_queue_blend, stinger_radar_is_valid, stinger_rolling_brake, stopping_brake)
 from openpilot.selfdrive.controls.radard import STINGER_VISION_STOP_SPEED, get_stinger_camera_leads
 from openpilot.selfdrive.car.cruise import StingerCruiseTarget, V_CRUISE_MAX, V_CRUISE_UNSET
 from openpilot.selfdrive.car.scc_following import read_scc_settings, scc_following_time, stinger_long_control_ready, uses_scc_following
@@ -123,12 +123,11 @@ class LongitudinalPlanner:
 
     radar_state = sm['radarState']
     stopped_lead_accel = None
+    rolling_brake = None
     queue_blend = 0.0
     vision_stop_distance = None
     action_t = self.CP.longitudinalActuatorDelay + DT_MDL
-    self.mpc.set_weights(prev_accel_constraint, personality=personality)
     if self.CP.openpilotLongitudinalControl:
-      self.mpc.set_cur_state(self.v_desired_filter.x, self.output_a_target)
       use_scc = uses_scc_following(self.CP)
       t_follow = scc_following_time(car_state.cruiseState.leadDistanceBars) if use_scc else None
       # SCC provides a measured lead with its own speed and acceleration estimate.
@@ -151,6 +150,9 @@ class LongitudinalPlanner:
                          and not (car_state.gasPressed or car_state.brakePressed or car_state.regenBraking or sm['controlsState'].forceDecel))
       if scc_lead and approach_active and not radar_state.leadTwo.present:
         queue_blend = scc_queue_blend(v_ego, radar_state.leadOne)
+        if (queue_blend > 0.0 and sm['controlsState'].longControlState == LongCtrlState.pid
+            and sm.all_checks(['modelV2']) and not sm['modelV2'].action.shouldStop):
+          rolling_brake = stinger_rolling_brake(car_state, self.CP, radar_state.leadOne, now_ns - radar_state.mdMonoTime)
       stop_distance = STOP_DISTANCE - queue_blend * (STOP_DISTANCE - STOP_GAP)
       if approach_active:
         # radarState can briefly retain a camera lead after the model drops it.
@@ -159,9 +161,14 @@ class LongitudinalPlanner:
           stopped_lead_accel = stinger_stopped_lead_accel(car_state, radar_state.leadOne, self.output_a_target, action_t, stop_distance,
                                                           self.dt, self.stinger_stop_gap)
       danger_factor = LEAD_DANGER_FACTOR + queue_blend * (1.0 - LEAD_DANGER_FACTOR)
+      # Use measured speed without tracking the earlier, stronger braking trajectory during the final approach.
+      track_previous = prev_accel_constraint and (rolling_brake is None or self.output_a_target >= 0.0)
+      self.mpc.set_weights(track_previous, personality=personality)
+      self.mpc.set_cur_state(v_ego if rolling_brake is not None else self.v_desired_filter.x, self.output_a_target)
       self.mpc.update(None if scc_lead else sm['modelV2'], radar_state, personality=personality, t_follow=t_follow,
                       lead0_stop_distance=stop_distance, lead0_danger_factor=danger_factor, scc_model_lead=scc_model_lead)
     else:
+      self.mpc.set_weights(prev_accel_constraint, personality=personality)
       self.mpc.set_cur_state(v_ego, sm['carState'].aEgo)
       self.mpc.update(None, radar_state, personality=personality)
 
@@ -179,7 +186,13 @@ class LongitudinalPlanner:
 
     output_a_target_mpc = get_accel_from_plan(self.v_desired_trajectory, self.a_desired_trajectory, CONTROL_N_T_IDX,
                                               action_t=action_t)
+    if rolling_brake is not None:
+      # No acceleration to close the gap. The raw SCC braking cap remains independent.
+      output_a_target_mpc = min(output_a_target_mpc, 0.0)
     output_should_stop_mpc = should_stop(v_ego, output_a_target_mpc)
+    # Defer only the MPC's low-speed stop flag while gentle braking suffices.
+    if rolling_brake is not None and rolling_brake < CRAWL_STOP_DECEL and output_a_target_mpc > -CRAWL_STOP_DECEL:
+      output_should_stop_mpc = False
     if vision_stop_distance is not None:
       # Keep a confirmed, distinct stopped obstacle in the braking calculation
       # through standstill. Use the regular stopped gap for camera-only distance.
