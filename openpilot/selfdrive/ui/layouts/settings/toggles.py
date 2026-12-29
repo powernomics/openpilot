@@ -79,6 +79,12 @@ class TogglesLayout(Widget):
       initial_state=self._scc_settings.lane_road_edge, callback=self._set_alc_edge, icon="road.png", enabled=ui_state.is_offroad,
     )
     self._alc_edge.set_visible(lambda: self._scc_settings.auto_lane_change)
+    self._alc_left_yellow = toggle_item(
+      "차선변경 시 좌측 황색선 인식",
+      "좌측 방향지시등을 켰을 때 황색선이 감지되면 좌측 자동 차선변경을 차단합니다. 다음 주행부터 적용됩니다.",
+      initial_state=self._scc_settings.lane_left_yellow, callback=self._set_alc_left_yellow, icon="road.png", enabled=ui_state.is_offroad,
+    )
+    self._alc_left_yellow.set_visible(lambda: self._scc_settings.auto_lane_change)
     self._scc_vehicle = ListItem(
       title=lambda: tr("Vehicle Settings"), icon="settings.png",
       description=lambda: tr("Select the profile that matches the vehicle and SCC wiring. Applies next drive."),
@@ -199,6 +205,7 @@ class TogglesLayout(Widget):
         self._toggles["StingerAutoLaneChange"] = self._alc
         self._toggles["StingerLaneDelay"] = self._alc_delay
         self._toggles["StingerRoadEdge"] = self._alc_edge
+        self._toggles["StingerLeftYellow"] = self._alc_left_yellow
         self._toggles["SccSource"] = self._scc_source
         self._toggles["SccVehicle"] = self._scc_vehicle
         self._toggles["RainbowPath"] = self._rainbow_path_toggle
@@ -281,11 +288,17 @@ class TogglesLayout(Widget):
   def _refresh_alc(self):
     self._alc.action_item.set_state(self._scc_settings.auto_lane_change)
     self._alc_edge.action_item.set_state(self._scc_settings.lane_road_edge)
+    self._alc_left_yellow.action_item.set_state(self._scc_settings.lane_left_yellow)
     self._alc_delay.action_item.set_value(lambda: f"{self._scc_settings.lane_delay_ms / 1000:g}초")
 
   def _set_alc_edge(self, enabled: bool):
     if ui_state.is_offroad():
       self._save_scc_settings(replace(self._scc_settings, lane_road_edge=enabled))
+    self._refresh_alc()
+
+  def _set_alc_left_yellow(self, enabled: bool):
+    if ui_state.is_offroad():
+      self._save_scc_settings(replace(self._scc_settings, lane_left_yellow=enabled))
     self._refresh_alc()
 
   def _set_alc(self, enabled: bool):

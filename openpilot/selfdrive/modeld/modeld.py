@@ -361,7 +361,8 @@ def main(demo=False):
     profile = read_scc_settings(params)
     if profile.auto_lane_change:
       DH = StingerLaneChange(profile.lane_delay_ms, profile.lane_road_edge)
-      yellow = YellowLineFilter()
+      if profile.lane_left_yellow:
+        yellow = YellowLineFilter()
 
   while True:
     # Keep receiving frames until we are at least 1 frame ahead of previous extra frame

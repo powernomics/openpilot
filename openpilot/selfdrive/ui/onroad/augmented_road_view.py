@@ -85,9 +85,9 @@ class AugmentedRoadView(CameraView):
     # Draw all UI overlays
     self.model_renderer.render(self._content_rect)
     self._hud_renderer.render(self._content_rect)
-    self.alert_renderer.fallback_text = self._hud_renderer.yellow_line_message
+    self.alert_renderer.lane_change_text = self._hud_renderer.lane_status
     self.alert_renderer.render(self._content_rect)
-    if not self.alert_renderer.fallback_text:
+    if not self.alert_renderer.lane_change_text:
       self.driver_state_renderer.render(self._content_rect)
 
     # Custom UI extension point - add custom overlays here

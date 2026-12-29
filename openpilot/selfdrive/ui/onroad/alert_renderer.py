@@ -112,7 +112,7 @@ def get_alert(sm: messaging.SubMaster) -> Alert | None:
 class AlertRenderer(Widget):
   def __init__(self):
     super().__init__()
-    self.fallback_text = ""
+    self.lane_change_text = ""
     self.font_bold: rl.Font = gui_app.font(FontWeight.ALERT)
 
     # font size is set dynamically
@@ -123,8 +123,15 @@ class AlertRenderer(Widget):
 
   def _render(self, rect: rl.Rectangle):
     alert = get_alert(ui_state.sm)
-    if not alert and self.fallback_text:
-      alert = Alert(text1=self.fallback_text, size=AlertSize.small, status=AlertStatus.normal)
+    lane_text = self.lane_change_text
+    if lane_text:
+      if alert is None:
+        alert = Alert(text1=lane_text, size=AlertSize.small, status=AlertStatus.normal)
+      elif alert.size == AlertSize.small and alert.status != AlertStatus.critical:
+        # Keep the original warning style and add the direction for the same event.
+        if ((alert.alert_type == "laneChangeBlocked/warning" and lane_text.endswith("후측방 차량 감지")) or
+            (alert.alert_type == "laneChange/warning" and lane_text.endswith("차선변경 중"))):
+          alert = replace(alert, text1=lane_text)
     if not alert:
       return
 
