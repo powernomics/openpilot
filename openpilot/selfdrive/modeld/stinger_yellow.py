@@ -23,8 +23,11 @@ def _paint(y: np.ndarray, u: np.ndarray, v: np.ndarray) -> np.ndarray:
   # Allow weaker chroma in low light.
   minimum = np.clip(y * .03, 3., 7.) + np.maximum(0., light - 1.)
   # The blue deficit must dominate red excess to distinguish amber paint from red light.
-  return ((blue >= minimum) & ((u <= 124) | ((u <= 127) & (v >= 129))) & (red > -.25 * blue - 2.) &
-          (red < u0 - u) & (y > y0 + 4.))
+  yellow = ((blue >= minimum) & ((u <= 124) | ((u <= 127) & (v >= 129))) & (red > -.25 * blue - 2.) &
+            (red < u0 - u) & (y > y0 + 4.))
+  # Include pale yellow through orange even with little brightness contrast.
+  yellow_to_orange = (u <= 120) & (v >= 129) & (blue >= 8.) & (red >= 0.) & (red <= 1.5 * blue)
+  return yellow | yellow_to_orange
 
 
 def _detected(band: np.ndarray) -> bool:

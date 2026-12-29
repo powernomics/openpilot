@@ -197,6 +197,10 @@ class HudRenderer(Widget):
     distance = radar.points[0].dRel
     return distance if 0.0 < distance < float("inf") else None
 
+  @property
+  def yellow_line_message(self) -> str:
+    return self.lane_status if self.lane_status.startswith("좌측 황색선 감지") else ""
+
   def _draw_toast(self, rect: rl.Rectangle, unit_bottom: float, text: str, color: rl.Color, size: int) -> float:
     max_width = rect.width - 160
     width = measure_text_cached(self._font_semi_bold, text, size).x
@@ -234,7 +238,7 @@ class HudRenderer(Widget):
       self._draw_stinger_status(rect)
       if self.nav_camera and self.camera_limit_applied:
         unit_bottom = self._draw_toast(rect, unit_bottom, "제한속도 적용 중", COLORS.WHITE, 62)
-      if self.lane_status:
+      if self.lane_status and not self.yellow_line_message:
         color = rl.Color(255, 176, 45, 255)
         if "차량 감지" in self.lane_status:
           color = rl.Color(255, 80, 80, 255)

@@ -112,6 +112,7 @@ def get_alert(sm: messaging.SubMaster) -> Alert | None:
 class AlertRenderer(Widget):
   def __init__(self):
     super().__init__()
+    self.fallback_text = ""
     self.font_bold: rl.Font = gui_app.font(FontWeight.ALERT)
 
     # font size is set dynamically
@@ -122,6 +123,8 @@ class AlertRenderer(Widget):
 
   def _render(self, rect: rl.Rectangle):
     alert = get_alert(ui_state.sm)
+    if not alert and self.fallback_text:
+      alert = Alert(text1=self.fallback_text, size=AlertSize.small, status=AlertStatus.normal)
     if not alert:
       return
 
