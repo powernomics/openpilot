@@ -99,18 +99,37 @@ class HudRenderer(Widget):
       COLORS.HEADER_GRADIENT_END,
     )
 
+    width = UI_CONFIG.set_speed_width_metric if ui_state.is_metric else UI_CONFIG.set_speed_width_imperial
+    x = rect.x + 60 + (UI_CONFIG.set_speed_width_imperial - width) // 2
+    speed_box = rl.Rectangle(x, rect.y + 45, width, UI_CONFIG.set_speed_height)
     if self.is_cruise_available:
-      self._draw_set_speed(rect)
+      self._draw_set_speed(speed_box)
+
+    if ui_state.CP is not None and ui_state.CP.openpilotLongitudinalControl and ui_state.received_since_started("selfdriveState"):
+      self._draw_personality(speed_box)
 
     self._draw_current_speed(rect)
 
-  def _draw_set_speed(self, rect: rl.Rectangle) -> None:
-    """Draw the MAX speed indicator box."""
-    set_speed_width = UI_CONFIG.set_speed_width_metric if ui_state.is_metric else UI_CONFIG.set_speed_width_imperial
-    x = rect.x + 60 + (UI_CONFIG.set_speed_width_imperial - set_speed_width) // 2
-    y = rect.y + 45
+  def _draw_personality(self, speed_box: rl.Rectangle) -> None:
+    box = rl.Rectangle(speed_box.x, speed_box.y + speed_box.height + 16, speed_box.width, 116)
+    rl.draw_rectangle_rounded(box, 0.4, 10, COLORS.BLACK_TRANSLUCENT)
+    rl.draw_rectangle_rounded_lines_ex(box, 0.4, 10, 3, COLORS.BORDER_TRANSLUCENT)
 
-    set_speed_rect = rl.Rectangle(x, y, set_speed_width, UI_CONFIG.set_speed_height)
+    personality = tr(str(ui_state.sm["selfdriveState"].personality).capitalize())
+    for text, font, size, center_y, color in (
+      (tr("Driving Personality"), self._font_medium, 30, 30, COLORS.WHITE_TRANSLUCENT),
+      (personality, self._font_bold, 46, 79, COLORS.WHITE),
+    ):
+      bounds = measure_text_cached(font, text, size)
+      if bounds.x > box.width - 20:
+        size = int(size * (box.width - 20) / bounds.x)
+        bounds = measure_text_cached(font, text, size)
+      pos = rl.Vector2(box.x + (box.width - bounds.x) / 2, box.y + center_y - bounds.y / 2)
+      rl.draw_text_ex(font, text, pos, size, 0, color)
+
+  def _draw_set_speed(self, set_speed_rect: rl.Rectangle) -> None:
+    """Draw the MAX speed indicator box."""
+    x, y, set_speed_width = set_speed_rect.x, set_speed_rect.y, set_speed_rect.width
     rl.draw_rectangle_rounded(set_speed_rect, 0.35, 10, COLORS.BLACK_TRANSLUCENT)
     rl.draw_rectangle_rounded_lines_ex(set_speed_rect, 0.35, 10, 6, COLORS.BORDER_TRANSLUCENT)
 

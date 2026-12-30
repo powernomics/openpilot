@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from opendbc.can import CANPacker
 from opendbc.car import Bus, gen_empty_fingerprint, structs
 from opendbc.car.hyundai.interface import CarInterface
-from opendbc.car.hyundai.values import CAR, DBC, HyundaiFlags, HyundaiSafetyFlags
+from opendbc.car.hyundai.values import CAR, DBC, Buttons, HyundaiFlags, HyundaiSafetyFlags
 from openpilot.selfdrive.car.stinger_scc import apply_stinger_wiring, has_modified_wiring, save_wiring, wiring_path
 
 
@@ -19,7 +19,7 @@ class TestStingerWiring(unittest.TestCase):
     self.can0 = self.packer.make_can_msg("SCC11", 0, {"TauGapSet": 1, "MainMode_ACC": 1})
     self.can2 = self.packer.make_can_msg("SCC11", 2, {"TauGapSet": 4, "MainMode_ACC": 0})
 
-  def start(self, car=CAR.KIA_STINGER, alpha=False):
+  def new_interface(self, car=CAR.KIA_STINGER, alpha=False):
     cp = CarInterface.get_params(car, gen_empty_fingerprint(), [], alpha, False, False)
     ci = CarInterface(cp)
     expected = cp.to_dict()
@@ -28,11 +28,31 @@ class TestStingerWiring(unittest.TestCase):
       expected["safetyConfigs"][0]["safetyParam"] |= HyundaiSafetyFlags.CAMERA_SCC.value
     apply_stinger_wiring(ci, self.params)
     self.assertEqual(cp.to_dict(), expected)
+    return ci
+
+  def start(self, car=CAR.KIA_STINGER, alpha=False):
+    ci = self.new_interface(car, alpha)
     ci.CS.update(ci.can_parsers)  # Register the stock signals.
     packer = CANPacker(DBC[car][Bus.pt])
     background = [packer.make_can_msg(addr, p.bus, {}) for p in ci.can_parsers.values() for addr in p.addresses]
     self.assertTrue(ci.update([(1_000_000, background)]).canValid)
     return ci
+
+  def test_first_scc11_and_malformed_frames(self):
+    for modified in (False, True):
+      save_wiring(self.params, modified)
+      for alpha in (False, True):
+        ci = self.new_interface(alpha=alpha)
+        bus = 2 if modified or alpha else 0
+        frame = self.packer.make_can_msg("SCC11", bus, {"TauGapSet": 3, "ObjValid": 1, "ACC_ObjDist": 33.5, "ACC_ObjRelSpd": -1.5})
+        other = self.can0 if bus == 2 else self.can2
+        first = ci.update([(10_000_000, [frame, other])]).cruiseState
+        self.assertEqual((first.scc11MonoTime, first.leadDistanceBars, first.sccLeadDistance, first.sccLeadRelativeSpeed),
+                         (10_000_000, 3, 33.5, -1.5))
+        addr, data, _ = frame
+        bad = [(addr, data[:3], bus), (addr, data[:6], bus), (addr, data + bytes(4), bus)]
+        self.assertEqual(ci.update([(20_000_000, [other, *bad])]).cruiseState.to_dict(), first.to_dict())
+        self.assertEqual(ci.update([(30_000_000, [frame])]).cruiseState.scc11MonoTime, 30_000_000)
 
   def test_profile_changes_on_next_start(self):
     self.assertFalse(has_modified_wiring(self.params))
@@ -94,6 +114,53 @@ class TestStingerWiring(unittest.TestCase):
       self.assertEqual(ci.update([(10_000_000, [self.can0])]).cruiseState.leadDistanceBars, 0)
       self.assertEqual(ci.update([(20_000_000, [self.can2, self.can0])]).cruiseState.leadDistanceBars, 4)
 
+  def test_gap_button_and_scc_setting_are_independent(self):
+    save_wiring(self.params, modified=True)
+    ci = self.start(alpha=True)
+    # A press and release may precede the new gap reported by the SCC.
+    steps = [(Buttons.NONE, 4, []), (Buttons.GAP_DIST, 4, [True]), (Buttons.GAP_DIST, 4, []),
+             (Buttons.NONE, 4, [False]), (Buttons.NONE, 3, []), (Buttons.NONE, 2, []), (Buttons.NONE, 1, [])]
+    for i, (button, bars, edges) in enumerate(steps, 1):
+      key = self.packer.make_can_msg("CLU11", 0, {"CF_Clu_CruiseSwState": button})
+      gap = self.packer.make_can_msg("SCC11", 2, {"TauGapSet": bars})
+      state = ci.update([(i * 20_000_000, [key, gap, self.can0])])
+      self.assertEqual(state.cruiseState.leadDistanceBars, bars)
+      self.assertEqual([e.pressed for e in state.buttonEvents if e.type == structs.CarState.ButtonEvent.Type.gapAdjustCruise], edges)
+
+  def test_scc_lead_uses_gap_source(self):
+    samples = [(17.3, -2.1, True, 1), (2.7, 0., True, 2), (4.1, 1.3, True, 3), (204.7, 0., False, 0)]
+    for modified in (False, True):
+      save_wiring(self.params, modified)
+      for alpha in (False, True):
+        ci = self.start(alpha=alpha)
+        bus = 2 if modified or alpha else 0
+        other = self.packer.make_can_msg("SCC11", 2 - bus, {"TauGapSet": 1, "ACC_ObjDist": 95., "ACC_ObjRelSpd": 7.})
+        for i, (distance, relative, valid, status) in enumerate(samples, 1):
+          stamp = i * 20_000_000
+          frame = self.packer.make_can_msg("SCC11", bus, {"TauGapSet": 4, "ACC_ObjDist": distance, "ACC_ObjRelSpd": relative,
+                                                         "ObjValid": valid, "ACC_ObjStatus": status})
+          state = ci.update([(stamp, [frame, other] if i % 2 else [other, frame])])
+          with structs.CarState.from_bytes(state.to_bytes()) as decoded:
+            cruise = decoded.cruiseState
+            self.assertEqual(cruise.leadDistanceBars, 4)
+            self.assertAlmostEqual(cruise.sccLeadDistance, distance, places=4)
+            self.assertAlmostEqual(cruise.sccLeadRelativeSpeed, relative, places=4)
+            self.assertEqual((cruise.sccObjValid, cruise.sccObjStatus, cruise.scc11MonoTime), (valid, status, stamp))
+
+  def test_scc_lead_timestamp_tracks_can2_reception(self):
+    save_wiring(self.params, modified=True)
+    ci = self.start(alpha=True)
+    self.assertEqual(ci.update([(10_000_000, [self.can0])]).cruiseState.scc11MonoTime, 0)
+    frame = self.packer.make_can_msg("SCC11", 2, {"ACC_ObjDist": 12., "ACC_ObjRelSpd": -3., "ObjValid": 1})
+    received = ci.update([(20_000_000, [frame]), (30_000_000, [self.can0])]).cruiseState
+    self.assertEqual(received.scc11MonoTime, 20_000_000)
+    short = (frame[0], frame[1][:3], 2)
+    for stamp, frames in ((40_000_000, [short]), (500_000_000, [self.can0])):
+      self.assertEqual(ci.update([(stamp, frames)]).cruiseState.to_dict(), received.to_dict())
+    restored = ci.update([(520_000_000, [self.can2])]).cruiseState
+    self.assertEqual(restored.scc11MonoTime, 520_000_000)
+    self.assertFalse(restored.sccObjValid)
+
   def test_radar_and_command_routes(self):
     for modified in (False, True):
       save_wiring(self.params, modified)
@@ -112,7 +179,9 @@ class TestStingerWiring(unittest.TestCase):
   def test_other_models_ignore_setting(self):
     save_wiring(self.params, modified=True)
     for car in (CAR.KIA_STINGER_2022, CAR.HYUNDAI_SONATA):
-      self.assertIsNone(self.start(car).CS.scc_can2)
+      ci = self.start(car)
+      self.assertIsNone(ci.CS.scc_can2)
+      self.assertEqual(ci.update([(20_000_000, [self.can0, self.can2])]).cruiseState.scc11MonoTime, 0)
 
   def test_unrecognized_setting_uses_default(self):
     wiring_path(self.params).write_bytes(b"\xff")

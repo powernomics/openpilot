@@ -139,8 +139,14 @@ class CarState(CarStateBase):
 
     if self.CP.carFingerprint == CAR.KIA_STINGER:
       scc = self.scc_can2 if self.scc_can2 is not None else cp_cruise
-      bars = int(scc.vl["SCC11"]["TauGapSet"])
+      scc11 = scc.vl["SCC11"]
+      bars = int(scc11["TauGapSet"])
       ret.cruiseState.leadDistanceBars = bars if 1 <= bars <= 4 else 0
+      ret.cruiseState.sccLeadDistance = scc11["ACC_ObjDist"]
+      ret.cruiseState.sccLeadRelativeSpeed = scc11["ACC_ObjRelSpd"]
+      ret.cruiseState.sccObjValid = bool(scc11["ObjValid"])
+      ret.cruiseState.sccObjStatus = int(scc11["ACC_ObjStatus"])
+      ret.cruiseState.scc11MonoTime = scc.ts_nanos["SCC11"]["ACC_ObjDist"]
 
     ret.brakePressed = cp.vl["TCS13"]["DriverOverride"] == 2  # 2 includes regen braking by user on HEV/EV
     ret.brakeHoldActive = cp.vl["TCS15"]["AVH_LAMP"] == 2  # 0 OFF, 1 ERROR, 2 ACTIVE, 3 READY

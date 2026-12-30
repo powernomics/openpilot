@@ -245,6 +245,11 @@ struct CarState {
     standstill @4 :Bool;
     nonAdaptive @5 :Bool;
     leadDistanceBars @7 :UInt8;  # Factory SCC gap selection, 1-4. Zero if unavailable.
+    sccLeadDistance @8 :Float32;       # SCC11 ACC_ObjDist [m]
+    sccLeadRelativeSpeed @9 :Float32;  # SCC11 ACC_ObjRelSpd [m/s]
+    sccObjValid @10 :Bool;            # ObjValid from the last SCC11
+    sccObjStatus @11 :UInt8;          # Raw ACC_ObjStatus (0-3)
+    scc11MonoTime @12 :UInt64;        # Last SCC11 reception [ns], zero before first reception
 
     deprecated :group {
       speedOffset @3 :Float32;

@@ -26,11 +26,14 @@ class CarInterface(CarInterfaceBase):
 
   def update(self, can_packets: list[tuple[int, list[CanData]]]) -> structs.CarState:
     if self.CP.carFingerprint == CAR.KIA_STINGER:
-      # Short SCC11/12 frames can still contain plausible gap and cruise state bits.
-      packets = [(t, [m for m in frames if m[2] != 2 or m[0] not in (0x420, 0x421) or len(m[1]) == 8]) for t, frames in can_packets]
+      scc = self.CS.scc_can2 or self.can_parsers[Bus.cam if self.CP.flags & HyundaiFlags.CAMERA_SCC else Bus.pt]
+      # CANParser subscribes on first access. Register before it sees the first batch.
+      _ = scc.vl["SCC11"]
+      addresses = (0x420, 0x421) if scc.bus == 2 else (0x420,)
+      packets = [(t, [m for m in frames if m[2] != scc.bus or m[0] not in addresses or len(m[1]) == 8]) for t, frames in can_packets]
       if self.CS.scc_can2 is not None:
         self.CS.scc_can2.update(packets)
-      if self.CP.flags & HyundaiFlags.CAMERA_SCC:
+      if self.CS.scc_can2 is None or self.CP.flags & HyundaiFlags.CAMERA_SCC:
         can_packets = packets
     return super().update(can_packets)
 
