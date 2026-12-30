@@ -56,12 +56,19 @@ class CarState(CarStateBase):
     self.buttons_counter = 0
 
     self.cruise_info = {}
+    self.scc_can2: CANParser | None = None
+    if CP.carFingerprint == CAR.KIA_STINGER and CP.openpilotLongitudinalControl:
+      self.use_scc_can2()
 
     # On some cars, CLU15->CF_Clu_VehicleSpeed can oscillate faster than the dash updates. Sample at 5 Hz
     self.cluster_speed = 0
     self.cluster_speed_counter = CLUSTER_SAMPLE_RATE
 
     self.params = CarControllerParams(CP)
+
+  def use_scc_can2(self) -> None:
+    # Keep the factory feed out of the stock CAN validity and timeout checks.
+    self.scc_can2 = CANParser(DBC[self.CP.carFingerprint][Bus.pt], [("SCC11", 50)], 2)
 
   def recent_button_interaction(self) -> bool:
     # On some newer model years, the CANCEL button acts as a pause/resume button based on the PCM state
@@ -129,6 +136,11 @@ class CarState(CarStateBase):
       ret.cruiseState.standstill = cp_cruise.vl["SCC11"]["SCCInfoDisplay"] == 4.
       ret.cruiseState.nonAdaptive = cp_cruise.vl["SCC11"]["SCCInfoDisplay"] == 2.  # Shows 'Cruise Control' on dash
       ret.cruiseState.speed = cp_cruise.vl["SCC11"]["VSetDis"] * speed_conv
+
+    if self.CP.carFingerprint == CAR.KIA_STINGER:
+      scc = self.scc_can2 if self.scc_can2 is not None else cp_cruise
+      bars = int(scc.vl["SCC11"]["TauGapSet"])
+      ret.cruiseState.leadDistanceBars = bars if 1 <= bars <= 4 else 0
 
     ret.brakePressed = cp.vl["TCS13"]["DriverOverride"] == 2  # 2 includes regen braking by user on HEV/EV
     ret.brakeHoldActive = cp.vl["TCS15"]["AVH_LAMP"] == 2  # 0 OFF, 1 ERROR, 2 ACTIVE, 3 READY

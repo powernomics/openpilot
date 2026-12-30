@@ -90,7 +90,8 @@ class CarController(CarControllerBase):
     # *** common hyundai stuff ***
 
     # tester present - w/ no response (keeps relevant ECU disabled)
-    if self.frame % 100 == 0 and not (self.CP.flags & HyundaiFlags.CANFD_CAMERA_SCC) and self.CP.openpilotLongitudinalControl:
+    camera_scc_flag = HyundaiFlags.CAMERA_SCC if self.car_fingerprint == CAR.KIA_STINGER else HyundaiFlags.CANFD_CAMERA_SCC
+    if self.frame % 100 == 0 and not (self.CP.flags & camera_scc_flag) and self.CP.openpilotLongitudinalControl:
       # for longitudinal control, either radar or ADAS driving ECU
       addr, bus = 0x7d0, self.CAN.ECAN if self.CP.flags & HyundaiFlags.CANFD else 0
       if self.CP.flags & HyundaiFlags.CANFD_LKA_STEER_MSG.value:

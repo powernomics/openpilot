@@ -1,0 +1,28 @@
+from pathlib import Path
+
+from opendbc.car.hyundai.values import CAR, HyundaiFlags, HyundaiSafetyFlags
+from openpilot.common.utils import atomic_write
+
+
+def wiring_path(params) -> Path:
+  # The release ships with a prebuilt Params library. Keep this setting separate from dev2.
+  return Path(params.get_param_path()).parent / "stinger-dev4-scc-wiring"
+
+
+def has_modified_wiring(params) -> bool:
+  try:
+    return wiring_path(params).read_bytes().strip() == b"modified"
+  except OSError:
+    return False
+
+
+def save_wiring(params, modified: bool) -> None:
+  with atomic_write(str(wiring_path(params)), overwrite=True) as f:
+    f.write("modified" if modified else "factory")
+
+
+def apply_stinger_wiring(ci, params) -> None:
+  if ci.CP.carFingerprint == CAR.KIA_STINGER and has_modified_wiring(params):
+    # Select the same stock SCC bus in CarState and Panda before the first CAN update.
+    ci.CP.flags |= HyundaiFlags.CAMERA_SCC.value
+    ci.CP.safetyConfigs[0].safetyParam |= HyundaiSafetyFlags.CAMERA_SCC.value

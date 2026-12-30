@@ -244,6 +244,7 @@ struct CarState {
     available @2 :Bool;
     standstill @4 :Bool;
     nonAdaptive @5 :Bool;
+    leadDistanceBars @7 :UInt8;  # Factory SCC gap selection, 1-4. Zero if unavailable.
 
     deprecated :group {
       speedOffset @3 :Float32;

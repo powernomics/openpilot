@@ -1,0 +1,120 @@
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+
+from opendbc.can import CANPacker
+from opendbc.car import Bus, gen_empty_fingerprint, structs
+from opendbc.car.hyundai.interface import CarInterface
+from opendbc.car.hyundai.values import CAR, DBC, HyundaiFlags, HyundaiSafetyFlags
+from openpilot.selfdrive.car.stinger_scc import apply_stinger_wiring, has_modified_wiring, save_wiring, wiring_path
+
+
+class TestStingerWiring(unittest.TestCase):
+  def setUp(self):
+    directory = TemporaryDirectory()
+    self.addCleanup(directory.cleanup)
+    self.params = SimpleNamespace(get_param_path=lambda: str(Path(directory.name) / "d"))
+    self.packer = CANPacker(DBC[CAR.KIA_STINGER][Bus.pt])
+    self.can0 = self.packer.make_can_msg("SCC11", 0, {"TauGapSet": 1, "MainMode_ACC": 1})
+    self.can2 = self.packer.make_can_msg("SCC11", 2, {"TauGapSet": 4, "MainMode_ACC": 0})
+
+  def start(self, car=CAR.KIA_STINGER, alpha=False):
+    cp = CarInterface.get_params(car, gen_empty_fingerprint(), [], alpha, False, False)
+    ci = CarInterface(cp)
+    expected = cp.to_dict()
+    if car == CAR.KIA_STINGER and has_modified_wiring(self.params):
+      expected["flags"] |= HyundaiFlags.CAMERA_SCC.value
+      expected["safetyConfigs"][0]["safetyParam"] |= HyundaiSafetyFlags.CAMERA_SCC.value
+    apply_stinger_wiring(ci, self.params)
+    self.assertEqual(cp.to_dict(), expected)
+    ci.CS.update(ci.can_parsers)  # Register the stock signals.
+    packer = CANPacker(DBC[car][Bus.pt])
+    background = [packer.make_can_msg(addr, p.bus, {}) for p in ci.can_parsers.values() for addr in p.addresses]
+    self.assertTrue(ci.update([(1_000_000, background)]).canValid)
+    return ci
+
+  def test_profile_changes_on_next_start(self):
+    self.assertFalse(has_modified_wiring(self.params))
+    factory = self.start()
+    save_wiring(self.params, modified=True)
+    self.assertTrue(has_modified_wiring(self.params))
+    frames = [(20_000_000, [self.can0, self.can2])]
+    self.assertEqual(factory.update(frames).cruiseState.leadDistanceBars, 1)
+    modified = self.start()
+    self.assertEqual(modified.update([(10_000_000, [self.can0])]).cruiseState.leadDistanceBars, 0)
+    state = modified.update(frames).cruiseState
+    self.assertEqual(state.leadDistanceBars, 4)
+    self.assertFalse(state.available)
+    save_wiring(self.params, modified=False)
+    self.assertEqual(self.start().update(frames).cruiseState.leadDistanceBars, 1)
+
+  def test_modified_scc_only_on_can2(self):
+    save_wiring(self.params, modified=True)
+    ci = self.start()
+    self.assertIsNone(ci.CS.scc_can2)  # Stock camera parser already reads both SCC messages.
+    for name in ("SCC11", "SCC12"):
+      self.assertNotIn(name, ci.can_parsers[Bus.pt].vl)
+      self.assertIn(name, ci.can_parsers[Bus.cam].vl)
+
+    on = [self.packer.make_can_msg("SCC11", 2, {"MainMode_ACC": 1, "SCCInfoDisplay": 4, "VSetDis": 72, "TauGapSet": 3}),
+          self.packer.make_can_msg("SCC12", 2, {"ACCMode": 1, "TakeOverReq": 1})]
+    off = [self.packer.make_can_msg(name, 0, {}) for name in ("SCC11", "SCC12")]
+    units = self.packer.make_can_msg("CLU11", 0, {"CF_Clu_SPEED_UNIT": 0})
+    state = ci.update([(20_000_000, [units, *on, *off])])
+    self.assertTrue(state.cruiseState.available and state.cruiseState.enabled and state.cruiseState.standstill)
+    self.assertTrue(state.stockFcw)
+    self.assertAlmostEqual(state.cruiseState.speed, 20.)
+    self.assertEqual(state.cruiseState.leadDistanceBars, 3)
+    partial = [(addr, data[:3], 2) for addr, data, _ in off]
+    retained = ci.update([(40_000_000, off + partial)])
+    self.assertEqual(retained.cruiseState.to_dict(), state.cruiseState.to_dict())
+
+  def test_modified_can2_loss_and_return(self):
+    save_wiring(self.params, modified=True)
+    ci = self.start()
+    background = [self.packer.make_can_msg(addr, p.bus, {}) for p in ci.can_parsers.values()
+                  for addr in p.addresses if p.message_states[addr].name not in ("SCC11", "SCC12")]
+    scc2 = [self.can2, self.packer.make_can_msg("SCC12", 2, {})]
+    scc0 = [self.can0, self.packer.make_can_msg("SCC12", 0, {"ACCMode": 1})]
+    for i in range(1, 101):
+      frames = scc2 if i <= 65 or i == 100 else scc0
+      state = ci.update([(i * 20_000_000, background + frames)])
+      if i in (65, 99, 100):
+        self.assertEqual(state.canValid, i != 99)
+        self.assertFalse(state.cruiseState.enabled)
+        self.assertEqual(state.cruiseState.leadDistanceBars, 4)
+
+  def test_longitudinal_never_reads_own_can0(self):
+    for modified in (False, True):
+      save_wiring(self.params, modified)
+      ci = self.start(alpha=True)
+      self.assertNotIn("SCC12", ci.can_parsers[Bus.pt].vl)
+      self.assertEqual("SCC12" in ci.can_parsers[Bus.cam].vl, modified)
+      self.assertEqual(ci.update([(10_000_000, [self.can0])]).cruiseState.leadDistanceBars, 0)
+      self.assertEqual(ci.update([(20_000_000, [self.can2, self.can0])]).cruiseState.leadDistanceBars, 4)
+
+  def test_radar_and_command_routes(self):
+    for modified in (False, True):
+      save_wiring(self.params, modified)
+      ci = self.start(alpha=True)
+      cc = structs.CarControl()
+      _, outgoing = ci.apply(cc.as_reader(), 20_000_000)
+      routes = {(addr, bus) for addr, _, bus in outgoing}
+      self.assertEqual((0x7D0, 0) in routes, not modified)
+      self.assertIn((0x420, 0), routes)
+      self.assertIn((0x421, 0), routes)
+      ci = self.start()
+      cc.cruiseControl.resume = True
+      buttons = [bus for i in range(20) for addr, _, bus in ci.apply(cc.as_reader(), i * 10_000_000)[1] if addr == 0x4F1]
+      self.assertEqual(set(buttons), {2 if modified else 0})
+
+  def test_other_models_ignore_setting(self):
+    save_wiring(self.params, modified=True)
+    for car in (CAR.KIA_STINGER_2022, CAR.HYUNDAI_SONATA):
+      self.assertIsNone(self.start(car).CS.scc_can2)
+
+  def test_unrecognized_setting_uses_default(self):
+    wiring_path(self.params).write_bytes(b"\xff")
+    self.assertFalse(has_modified_wiring(self.params))
+    self.assertIsNone(self.start().CS.scc_can2)

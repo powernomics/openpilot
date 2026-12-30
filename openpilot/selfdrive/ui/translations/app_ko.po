@@ -24,6 +24,10 @@ msgstr "--"
 msgid "1 year of drive storage"
 msgstr "주행 데이터 1년 보관"
 
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "2018–20 Stinger. Changes apply next drive. Factory wiring reads stock SCC on CAN0. Modified wiring reads SCC only on CAN2. With openpilot longitudinal control, both read the gap on CAN2."
+msgstr "2018~2020년형 스팅어에 다음 주행부터 적용됩니다. 미개조는 순정 SCC를 CAN0에서, 개조는 CAN2에서만 읽습니다. 롱컨 알파 작동 중에는 두 설정 모두 차간거리 단계를 CAN2에서 읽습니다."
+
 #: openpilot/selfdrive/ui/widgets/prime.py
 msgid "24/7 LTE connectivity"
 msgstr "연중무휴 LTE 연결"
@@ -153,6 +157,10 @@ msgstr "\"add new device\"를 눌러 오른쪽의 QR 코드를 스캔하세요"
 msgid "Close"
 msgstr "닫기"
 
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Could not save the Stinger wiring setting."
+msgstr "스팅어 SCC 배선 설정을 저장하지 못했습니다."
+
 #: openpilot/selfdrive/ui/layouts/settings/software.py
 msgid "Current Version"
 msgstr "현재 버전"
@@ -281,6 +289,10 @@ msgstr "오류"
 msgid "FORGETTING..."
 msgstr "삭제 중..."
 
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Factory"
+msgstr "미개조"
+
 #: openpilot/selfdrive/ui/widgets/setup.py
 msgid "Finish Setup"
 msgstr "설정 완료"
@@ -361,6 +373,10 @@ msgstr "최대"
 #: openpilot/selfdrive/ui/widgets/setup.py
 msgid "Maximize your training data uploads to improve openpilot's driving models."
 msgstr "학습 데이터 업로드를 최대화하여 openpilot의 주행 모델을 개선하세요."
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Modified"
+msgstr "개조"
 
 #: openpilot/selfdrive/ui/layouts/settings/device.py
 msgid "N/A"
@@ -567,6 +583,10 @@ msgstr "소프트웨어"
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
 msgid "Standard"
 msgstr "표준"
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Stinger SCC wiring"
+msgstr "스팅어 SCC 배선"
 
 #: openpilot/selfdrive/ui/onroad/alert_renderer.py
 msgid "System Unresponsive"

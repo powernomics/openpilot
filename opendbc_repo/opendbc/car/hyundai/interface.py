@@ -1,4 +1,5 @@
 from opendbc.car import Bus, get_safety_config, structs, uds
+from opendbc.car.can_definitions import CanData
 from opendbc.car.hyundai.hyundaicanfd import CanBus
 from opendbc.car.hyundai.values import HyundaiFlags, CAR, DBC, HyundaiSafetyFlags
 from opendbc.car.hyundai.radar_interface import RADAR_START_ADDR
@@ -16,11 +17,22 @@ ENABLE_BUTTONS = (ButtonType.accelCruise, ButtonType.decelCruise, ButtonType.can
 
 
 class CarInterface(CarInterfaceBase):
+  CS: CarState
   CarState = CarState
   CarController = CarController
   RadarInterface = RadarInterface
 
   DRIVABLE_GEARS = (structs.CarState.GearShifter.sport, structs.CarState.GearShifter.manumatic)
+
+  def update(self, can_packets: list[tuple[int, list[CanData]]]) -> structs.CarState:
+    if self.CP.carFingerprint == CAR.KIA_STINGER:
+      # Short SCC11/12 frames can still contain plausible gap and cruise state bits.
+      packets = [(t, [m for m in frames if m[2] != 2 or m[0] not in (0x420, 0x421) or len(m[1]) == 8]) for t, frames in can_packets]
+      if self.CS.scc_can2 is not None:
+        self.CS.scc_can2.update(packets)
+      if self.CP.flags & HyundaiFlags.CAMERA_SCC:
+        can_packets = packets
+    return super().update(can_packets)
 
   @staticmethod
   def _get_params(ret: structs.CarParams, candidate, fingerprint, car_fw, alpha_long, is_release, docs) -> structs.CarParams:

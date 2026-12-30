@@ -1,6 +1,9 @@
 from openpilot.cereal import log
 from openpilot.common.params import Params, UnknownKeyName
+from openpilot.selfdrive.car.stinger_scc import has_modified_wiring, save_wiring
+from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.widgets import Widget
+from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
 from openpilot.system.ui.widgets.list_view import ListItem, multiple_button_item, toggle_item
 from openpilot.system.ui.widgets.scroller_tici import Scroller
 from openpilot.system.ui.lib.multilang import tr, tr_noop
@@ -93,6 +96,16 @@ class TogglesLayout(Widget):
       icon="speed_limit.png"
     )
 
+    self._stinger_wiring = multiple_button_item(
+      lambda: tr("Stinger SCC wiring"),
+      lambda: tr("2018–20 Stinger. Changes apply next drive. Factory wiring reads stock SCC on CAN0. Modified wiring reads SCC only on CAN2. " +
+                 "With openpilot longitudinal control, both read the gap on CAN2."),
+      buttons=[lambda: tr("Factory"), lambda: tr("Modified")],
+      selected_index=int(has_modified_wiring(self._params)),
+      callback=self._set_stinger_wiring,
+      icon="speed_limit.png",
+    )
+
     self._toggles: dict[str, ListItem] = {}
     self._initial_cruise_speed = ListItem(
       title=lambda: tr("Initial Max Speed"),
@@ -134,6 +147,7 @@ class TogglesLayout(Widget):
       if param == "DisengageOnAccelerator":
         self._toggles["LongitudinalPersonality"] = self._long_personality_setting
         self._toggles["InitialCruiseSpeedKph"] = self._initial_cruise_speed
+        self._toggles["StingerWiring"] = self._stinger_wiring
 
     self._scroller = Scroller(list(self._toggles.values()), line_separator=True, spacing=0)
 
@@ -181,3 +195,10 @@ class TogglesLayout(Widget):
 
   def _set_longitudinal_personality(self, button_index: int):
     self._params.put("LongitudinalPersonality", button_index, block=True)
+
+  def _set_stinger_wiring(self, button_index: int):
+    try:
+      save_wiring(self._params, modified=button_index == 1)
+    except OSError:
+      self._stinger_wiring.action_item.set_selected_button(int(has_modified_wiring(self._params)))
+      gui_app.push_widget(ConfirmDialog(tr("Could not save the Stinger wiring setting."), tr("OK"), cancel_text=""))
