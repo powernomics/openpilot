@@ -10,7 +10,8 @@ from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.car.stinger_scc import DecelSetting
 from openpilot.selfdrive.controls.lib.longcontrol import LongControl
-from openpilot.selfdrive.controls.lib.longitudinal_planner import STOP_DISTANCE, LongitudinalPlanner, stinger_bump_accel, stinger_stopped_lead_accel
+from openpilot.selfdrive.controls.lib.longitudinal_planner import (BUMP_TARGET_KPH, STOP_DISTANCE, LongitudinalPlanner,
+                                                                  stinger_bump_accel, stinger_stopped_lead_accel)
 from openpilot.selfdrive.controls.lib.stinger_stop_and_go import (CRAWL_STOP_DECEL, MIN_GAP, STOP_GAP, scc_queue_blend,
                                                                  stinger_rolling_brake, stinger_scc_approach_brake,
                                                                  stinger_scc_control_lead, stopping_brake)
@@ -22,26 +23,30 @@ def make_lead(distance, relative_speed=0.0, *, radar=True, lead_speed=0.0):
 
 
 class TestStingerSpeedBump(unittest.TestCase):
-  def test_target_at_140_metres(self):
+  def test_target_at_90_metres(self):
     # Synthetic 0.5 s actuator delay, flat road and no other braking requests.
-    for kph in (28.3, 40, 50, 60):
+    target = BUMP_TARGET_KPH * CV.KPH_TO_MS
+    # At high entry speeds the deceleration limit takes priority over reaching 25 km/h.
+    for kph, expected_at_90m in ((28.3, 25), (30, 25), (40, 25), (50, 25), (55, 26.8), (60, 36.7)):
       v, travel, a = kph * CV.KPH_TO_MS, 0.0, 0.0
       delay = [0.0] * round(0.5 / DT_MDL)
       for _ in range(round(30 / DT_MDL)):
         previous = a
-        a = stinger_bump_accel(v, 20 * CV.KPH_TO_MS, travel, previous, previous, DT_MDL)
+        a = stinger_bump_accel(v, target, travel, previous, previous, DT_MDL)
+        self.assertGreaterEqual(a, -1.2)
         self.assertLessEqual(abs(a - previous), 1.6 * DT_MDL + 1e-6)
         delay.append(a)
         next_v = v + delay.pop(0) * DT_MDL
         travel += (v + next_v) * DT_MDL / 2
         v = next_v
-        if travel >= 140:
+        if travel >= 90:
           break
-        if travel < 115:
-          self.assertGreater(v * CV.MS_TO_KPH, 21)
-      self.assertGreaterEqual(travel, 140)
-      self.assertAlmostEqual(v * CV.MS_TO_KPH, 20, delta=0.5)
-    self.assertEqual(stinger_bump_accel(20, 20 / 3.6, 145, -1.2, -1.2, DT_MDL), -1.2)
+        if travel < 60:
+          self.assertGreater(v * CV.MS_TO_KPH, 26)
+      self.assertGreaterEqual(travel, 90)
+      self.assertAlmostEqual(v * CV.MS_TO_KPH, expected_at_90m, delta=0.5, msg=f"entry {kph} km/h")
+    self.assertEqual(stinger_bump_accel(target, target, 95, 0, 0, DT_MDL), 0)
+    self.assertEqual(stinger_bump_accel(20, target, 95, -1.2, -1.2, DT_MDL), -1.2)
 
   def test_cruise_and_braking_priorities(self):
     class Messages(dict):

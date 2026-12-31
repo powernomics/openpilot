@@ -129,7 +129,7 @@ class TogglesLayout(Widget):
     self._speed_bump = self._decel_toggle(
       DecelSetting.SPEED_BUMP, "과속 방지턱 감속",
       "시험 기능입니다. 꺼도 표지는 표시됩니다. 방지턱 신호와 실제 거리는 검증되지 않았습니다. "
-      "개조 롱컨에서 신호가 유지되면 수신 후 약 140m 주행 시점에 20km/h를 목표로 감속합니다. 변경은 다음 롱컨 작동부터 적용됩니다.",
+      "개조 롱컨에서 신호가 유지되면 첫 수신 후 약 90m 지점에서 계기판 속도 25km/h를 목표로 감속합니다. 변경은 다음 롱컨 작동부터 적용됩니다.",
       "road.png",
     )
     self._lane = read_lane_settings(self._params)

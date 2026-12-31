@@ -30,8 +30,8 @@ J_CRUISE_BP = [0., 10.0, 25., 40.]
 A_CRUISE_MIN = -0.5
 A_FORCE_DECEL_MIN = -1.2  # unresponsive driver, soft disable
 CONTROL_N_T_IDX = ModelConstants.T_IDXS[:CONTROL_N]
-BUMP_TARGET_KPH = 20.0
-BUMP_TARGET_DISTANCE = 140.0  # m travelled since the first AVN bump warning
+BUMP_TARGET_KPH = 25.0
+BUMP_TARGET_DISTANCE = 90.0  # m travelled since the first AVN bump warning
 BUMP_MAX_DECEL = 1.2  # m/s², applies only to the AVN request
 
 
