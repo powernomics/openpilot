@@ -3,7 +3,7 @@ from dataclasses import replace
 from openpilot.cereal import log
 from openpilot.common.params import Params, UnknownKeyName
 from openpilot.selfdrive.car.stinger_lane_settings import LANE_DELAYS_MS, read_lane_settings, write_lane_settings
-from openpilot.selfdrive.car.stinger_scc import has_modified_wiring, save_wiring
+from openpilot.selfdrive.car.stinger_scc import camera_enabled, has_modified_wiring, save_camera_enabled, save_wiring
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
@@ -42,6 +42,12 @@ class TogglesLayout(Widget):
   def __init__(self):
     super().__init__()
     self._params = Params()
+    self._rainbow_path_toggle = toggle_item(
+      lambda: tr("Rainbow Driving Path"),
+      lambda: tr("Animate rainbow colors along the driving path."),
+      initial_state=ui_state.rainbow_path_enabled, callback=self._set_rainbow_path,
+      icon="rainbow_path.png",
+    )
 
     # param, title, desc, icon, needs_restart
     self._toggle_defs = {
@@ -115,6 +121,11 @@ class TogglesLayout(Widget):
       icon="speed_limit.png",
     )
 
+    self._hda_camera = toggle_item(
+      "SCC 단속구간 자동감속",
+      "순정 SCC 단속 신호와 내비 제한속도가 함께 확인되면 목표속도를 제한속도 이하로 낮춥니다. 구간 종료 신호가 오면 설정속도로 복귀합니다. 변경은 다음 롱컨 작동부터 적용됩니다.",
+      initial_state=camera_enabled(self._params), callback=self._set_hda_camera, icon="speed_limit.png",
+    )
     self._lane = read_lane_settings(self._params)
     self._alc = toggle_item(
       "스팅어 자동 차선변경",
@@ -182,10 +193,12 @@ class TogglesLayout(Widget):
         self._toggles["LongitudinalPersonality"] = self._long_personality_setting
         self._toggles["InitialCruiseSpeedKph"] = self._initial_cruise_speed
         self._toggles["StingerWiring"] = self._stinger_wiring
+        self._toggles["StingerHdaCamera"] = self._hda_camera
         self._toggles["StingerAutoLaneChange"] = self._alc
         self._toggles["StingerLaneDelay"] = self._alc_delay
         self._toggles["StingerRoadEdge"] = self._alc_edge
         self._toggles["StingerLeftYellow"] = self._alc_left_yellow
+        self._toggles["RainbowPath"] = self._rainbow_path_toggle
 
     self._scroller = Scroller(list(self._toggles.values()), line_separator=True, spacing=0)
 
@@ -205,6 +218,7 @@ class TogglesLayout(Widget):
 
   def _update_toggles(self):
     ui_state.update_params()
+    self._rainbow_path_toggle.action_item.set_state(ui_state.rainbow_path_enabled)
     self._initial_cruise_speed.action_item.refresh()
 
     if ui_state.CP is not None:
@@ -245,6 +259,20 @@ class TogglesLayout(Widget):
       self._alc_edge.action_item.set_state(self._lane.lane_road_edge)
       self._alc_left_yellow.action_item.set_state(self._lane.lane_left_yellow)
       gui_app.push_widget(ConfirmDialog("차선변경 설정을 저장하지 못했습니다.", tr("OK"), cancel_text=""))
+
+  def _set_hda_camera(self, enabled: bool) -> None:
+    try:
+      save_camera_enabled(self._params, enabled)
+    except OSError:
+      self._hda_camera.action_item.set_state(camera_enabled(self._params))
+      gui_app.push_widget(ConfirmDialog("단속구간 자동감속 설정을 저장하지 못했습니다.", tr("OK"), cancel_text=""))
+
+  def _set_rainbow_path(self, enabled: bool) -> None:
+    try:
+      ui_state.set_rainbow_path_enabled(enabled)
+    except OSError:
+      self._rainbow_path_toggle.action_item.set_state(ui_state.rainbow_path_enabled)
+      gui_app.push_widget(ConfirmDialog(tr("Could not save the rainbow path setting."), tr("OK"), cancel_text=""))
 
   def _set_stinger_wiring(self, button_index: int):
     try:

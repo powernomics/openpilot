@@ -22,6 +22,22 @@ def save_wiring(params, modified: bool) -> None:
     f.write("modified" if modified else "factory")
 
 
+def _camera_path(params) -> Path:
+  return Path(params.get_param_path()).parent / "stinger-dev4-hda-camera"
+
+
+def camera_enabled(params) -> bool:
+  try:
+    return _camera_path(params).read_bytes() == b"1"
+  except OSError:
+    return False
+
+
+def save_camera_enabled(params, enabled: bool) -> None:
+  with atomic_write(str(_camera_path(params)), overwrite=True) as f:
+    f.write("1" if enabled else "0")
+
+
 def apply_stinger_wiring(ci, params) -> None:
   if ci.CP.carFingerprint == CAR.KIA_STINGER and has_modified_wiring(params):
     # Select the same stock SCC bus in CarState and Panda before the first CAN update.

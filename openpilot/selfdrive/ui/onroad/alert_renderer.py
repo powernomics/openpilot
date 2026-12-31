@@ -3,6 +3,7 @@ import raylib_nb as rl
 from dataclasses import dataclass, replace
 from openpilot.cereal import messaging, log
 from opendbc.car.structs import car
+from openpilot.selfdrive.ui.lib.localization import onroad_alert_text
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.common.hardware import COMMA_HARDWARE
 from openpilot.system.ui.lib.application import gui_app, FontWeight, TextAlignment, TextAlignmentVertical
@@ -56,29 +57,6 @@ class Alert:
   alert_type: str = ""
 
 
-# Pre-defined alert instances
-ALERT_STARTUP_PENDING = Alert(
-  text1=tr("openpilot Unavailable"),
-  text2=tr("Waiting to start"),
-  size=AlertSize.mid,
-  status=AlertStatus.normal,
-)
-
-ALERT_CRITICAL_TIMEOUT = Alert(
-  text1=tr("TAKE CONTROL IMMEDIATELY"),
-  text2=tr("System Unresponsive"),
-  size=AlertSize.full,
-  status=AlertStatus.critical,
-)
-
-ALERT_CRITICAL_REBOOT = Alert(
-  text1=tr("System Unresponsive"),
-  text2=tr("Reboot Device"),
-  size=AlertSize.mid,
-  status=AlertStatus.normal,
-)
-
-
 def get_alert(sm: messaging.SubMaster) -> Alert | None:
   """Generate the current alert based on selfdrive state."""
   ss = sm['selfdriveState']
@@ -90,15 +68,15 @@ def get_alert(sm: messaging.SubMaster) -> Alert | None:
     # 1. Never received selfdriveState since going onroad
     waiting_for_startup = not ui_state.received_since_started('selfdriveState')
     if waiting_for_startup and time_since_onroad > 10:
-      return ALERT_STARTUP_PENDING
+      return Alert(tr("openpilot Unavailable"), tr("Waiting to start"), AlertSize.mid, AlertStatus.normal)
 
     # 2. Lost communication with selfdriveState after receiving it
     if COMMA_HARDWARE and not waiting_for_startup:
       ss_missing = time.monotonic() - sm.recv_time['selfdriveState']
       if ss_missing > SELFDRIVE_STATE_TIMEOUT:
         if ss.enabled and (ss_missing - SELFDRIVE_STATE_TIMEOUT) < SELFDRIVE_UNRESPONSIVE_TIMEOUT:
-          return ALERT_CRITICAL_TIMEOUT
-        return ALERT_CRITICAL_REBOOT
+          return Alert(tr("TAKE CONTROL IMMEDIATELY"), tr("System Unresponsive"), AlertSize.full, AlertStatus.critical)
+        return Alert(tr("System Unresponsive"), tr("Reboot Device"), AlertSize.mid, AlertStatus.normal)
 
   # No alert if size is none
   if ss.alertSize == 0:
@@ -109,8 +87,8 @@ def get_alert(sm: messaging.SubMaster) -> Alert | None:
     return None
 
   # Return current alert
-  return Alert(text1=tr(ss.alertText1), text2=tr(ss.alertText2), size=ss.alertSize.raw, status=ss.alertStatus.raw,
-               visual_alert=ss.alertHudVisual, alert_type=ss.alertType)
+  return Alert(text1=onroad_alert_text(ss.alertText1), text2=onroad_alert_text(ss.alertText2),
+               size=ss.alertSize.raw, status=ss.alertStatus.raw, visual_alert=ss.alertHudVisual, alert_type=ss.alertType)
 
 
 def lane_change_alert(sm, alert: Alert | None) -> Alert | None:
@@ -200,6 +178,9 @@ class AlertRenderer(Widget):
 
   def _draw_centered(self, text, rect, font, font_size, center_y=True, color=rl.WHITE) -> None:
     text_size = measure_text_cached(font, text, font_size)
+    if text_size.x > rect.width > 0:
+      font_size = max(1, int(font_size * rect.width / text_size.x))
+      text_size = measure_text_cached(font, text, font_size)
     x = rect.x + (rect.width - text_size.x) / 2
     y = rect.y + ((rect.height - text_size.y) / 2 if center_y else 0)
     rl.draw_text_ex(font, text, rl.Vector2(x, y), font_size, 0, color)

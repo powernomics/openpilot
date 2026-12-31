@@ -2,6 +2,7 @@ import time
 import raylib_nb as rl
 from enum import IntEnum
 from openpilot.common.params import Params
+from openpilot.selfdrive.ui.lib.localization import version_description
 from openpilot.selfdrive.ui.widgets.offroad_alerts import UpdateAlert, OffroadAlert
 from openpilot.selfdrive.ui.widgets.prime import PrimeWidget
 from openpilot.selfdrive.ui.widgets.setup import SetupWidget
@@ -212,5 +213,5 @@ class HomeLayout(Widget):
 
   def _get_version_text(self) -> str:
     brand = "openpilot"
-    description = self.params.get("UpdaterCurrentDescription")
+    description = version_description(self.params.get("UpdaterCurrentDescription"))
     return f"{brand} {description}" if description else brand

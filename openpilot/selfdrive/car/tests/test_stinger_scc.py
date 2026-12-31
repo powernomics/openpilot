@@ -7,7 +7,9 @@ from opendbc.can import CANPacker, CANParser
 from opendbc.car import Bus, gen_empty_fingerprint, structs
 from opendbc.car.hyundai.interface import CarInterface
 from opendbc.car.hyundai.values import CAR, DBC, Buttons, HyundaiFlags, HyundaiSafetyFlags
-from openpilot.selfdrive.car.stinger_scc import apply_stinger_wiring, create_radar_interface, has_modified_wiring, save_wiring, wiring_path
+from openpilot.selfdrive.car.cruise import StingerCruiseTarget
+from openpilot.selfdrive.car.stinger_scc import (apply_stinger_wiring, camera_enabled, create_radar_interface, has_modified_wiring,
+                                                save_camera_enabled, save_wiring, wiring_path)
 
 
 class TestStingerWiring(unittest.TestCase):
@@ -55,6 +57,94 @@ class TestStingerWiring(unittest.TestCase):
           scc = self.packer.make_can_msg("SCC11", bus, {"Navi_SCC_Camera_Act": act})
           cruise = ci.update([(i * 10_000_000, [nav, scc, other])]).cruiseState
           self.assertEqual((cruise.navCameraSpeedKph, cruise.navCamera), (sign, icon))
+
+  def test_camera_warning_and_control_confirmation(self):
+    save_wiring(self.params, modified=True)
+    ci = self.start(alpha=True)
+    nav = self.packer.make_can_msg("Navi_HU", 0, {"SpeedLim_Nav_Cam": 1, "SpeedLim_Nav_Clu": 100})
+    warn = self.packer.make_can_msg("SCC11", 2, {"MainMode_ACC": 1, "Navi_SCC_Camera_Act": 1})
+    act = self.packer.make_can_msg("SCC11", 2, {"MainMode_ACC": 1, "Navi_SCC_Camera_Act": 2})
+    match = self.packer.make_can_msg("LFAHDA_MFC", 2, {"HDA_Active": 1, "HDA_VSetReq": 100})
+    conflict = self.packer.make_can_msg("LFAHDA_MFC", 2, {"HDA_Active": 1, "HDA_VSetReq": 80})
+    end = self.packer.make_can_msg("Navi_HU", 0, {})
+    short = (nav[0], nav[1][:2], nav[2])
+    for i, (frames, sign, icon, limit) in enumerate((
+      ([nav, self.can2], 100, False, 0), ([nav, warn, match], 100, True, 0),
+      ([warn], 100, True, 0), ([nav, warn, match], 100, True, 100),
+      ([nav, act, conflict], 100, True, 0), ([nav, act, match], 100, True, 100),
+      ([short, act], 100, True, 100), ([end, warn], 0, False, -1),
+    ), 1):
+      cruise = ci.update([(i * 20_000_000, frames)]).cruiseState
+      self.assertEqual((cruise.navCameraSpeedKph, cruise.navCamera, cruise.hdaCameraLimitKph), (sign, icon, limit), i)
+    # The previous SCC11 and HDA request cannot confirm a later zone.
+    cruise = ci.update([(600_000_000, [nav])]).cruiseState
+    self.assertEqual((cruise.navCameraSpeedKph, cruise.navCamera, cruise.hdaCameraLimitKph), (100, False, 0))
+
+  def test_camera_scc_age_is_stricter_than_cruise_mode(self):
+    save_wiring(self.params, modified=True)
+    nav = self.packer.make_can_msg("Navi_HU", 0, {"SpeedLim_Nav_Cam": 1, "SpeedLim_Nav_Clu": 100})
+    act = self.packer.make_can_msg("SCC11", 2, {"MainMode_ACC": 1, "Navi_SCC_Camera_Act": 2})
+    for age, expected in ((100_000_000, 100), (100_000_001, 0), (150_000_000, 0), (200_000_000, 0)):
+      ci = self.start(alpha=True)
+      ci.update([(20_000_000, [act])])
+      cruise = ci.update([(20_000_000 + age, [nav, self.can0])]).cruiseState
+      self.assertTrue(cruise.madsAvailable)
+      self.assertEqual(cruise.hdaCameraLimitKph, expected, age)
+
+  def test_new_zone_cannot_reuse_scc_or_hda_from_before_exit(self):
+    save_wiring(self.params, modified=True)
+    ci = self.start(alpha=True)
+
+    def nav(limit):
+      return self.packer.make_can_msg("Navi_HU", 0, {"SpeedLim_Nav_Cam": int(limit > 0), "SpeedLim_Nav_Clu": limit})
+
+    act = self.packer.make_can_msg("SCC11", 2, {"MainMode_ACC": 1, "Navi_SCC_Camera_Act": 2})
+    warn = self.packer.make_can_msg("SCC11", 2, {"MainMode_ACC": 1, "Navi_SCC_Camera_Act": 1})
+    hda = self.packer.make_can_msg("LFAHDA_MFC", 2, {"HDA_Active": 1, "HDA_VSetReq": 100})
+    for i, (frames, sign, icon, cap) in enumerate((
+      ([nav(100), act, hda], 100, True, 100), ([nav(0)], 0, False, -1),
+      ([nav(80)], 80, False, 0), ([nav(100), warn], 100, True, 0),
+      ([nav(100), warn], 100, True, 0), ([nav(100), warn, hda], 100, True, 100),
+    ), 1):
+      cruise = ci.update([(i * 20_000_000, frames)]).cruiseState
+      self.assertEqual((cruise.navCameraSpeedKph, cruise.navCamera, cruise.hdaCameraLimitKph), (sign, icon, cap), i)
+
+  def test_camera_limit_hold_and_release(self):
+    self.assertFalse(camera_enabled(self.params))
+    save_camera_enabled(self.params, True)
+    self.assertTrue(camera_enabled(self.params))
+    self.assertFalse(has_modified_wiring(self.params))
+    target = StingerCruiseTarget(0.05)
+    cs = structs.CarState.new_message(canValid=True, vCruise=120, vCruiseCluster=120, vEgo=25, vEgoCluster=25)
+    for limit, speed, enabled, active, expected, cap in (
+      (100, 120, False, True, 120, 0), (100, 120, True, True, 100, 100),
+      (0, 120, True, True, 100, 100), (0, 90, True, True, 90, 100),
+      (-1, 120, True, True, 120, 0), (80, 120, True, True, 80, 80),
+      (0, 120, True, False, 120, 0), (0, 120, True, True, 120, 0),
+    ):
+      cs.cruiseState.hdaCameraLimitKph = limit
+      cs.vCruise = cs.vCruiseCluster = speed
+      self.assertEqual(target.update(cs, speed, active, enabled), expected)
+      self.assertEqual(target.camera_limit, cap)
+      self.assertEqual((cs.vCruise, cs.vCruiseCluster), (speed, speed))
+
+  def test_camera_cluster_follows_applied_limit(self):
+    save_wiring(self.params, modified=True)
+    ci = self.start(alpha=True)
+    cluster = CANParser(DBC[CAR.KIA_STINGER][Bus.pt], [("SCC11", 50)], 0)
+    control = structs.CarControl.new_message(enabled=True, longActive=True)
+    nav = self.packer.make_can_msg("Navi_HU", 0, {"SpeedLim_Nav_Cam": 1, "SpeedLim_Nav_Clu": 100})
+    for i, (act, cap, expected) in enumerate(((2, 100, 2), (1, 100, 2), (1, 0, 1), (1, 80, 1), (0, 100, 0)), 1):
+      now = i * 20_000_000
+      scc = self.packer.make_can_msg("SCC11", 2, {"MainMode_ACC": 1, "Navi_SCC_Camera_Act": act, "Navi_SCC_Camera_Status": 2})
+      ci.update([(now, [nav, scc])])
+      control.hudControl.stingerCameraLimitKph = cap
+      _, sends = ci.apply(control.as_reader(), now)
+      self.assertIn(0x420, cluster.update([(now, sends)]))
+      msg = cluster.vl["SCC11"]
+      self.assertEqual((msg["Navi_SCC_Camera_Act"], msg["Navi_SCC_Camera_Status"]), (expected, 2))
+      self.assertEqual(ci.CS.stinger_scc_camera, (act, 2))
+      ci.apply(control.as_reader(), now + 10_000_000)
 
   def test_brake_lamp_pedal_and_hold_are_independent(self):
     ci = self.start()

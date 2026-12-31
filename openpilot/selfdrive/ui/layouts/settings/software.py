@@ -2,9 +2,10 @@ import subprocess
 import time
 import datetime
 from openpilot.common.time_helpers import system_time_valid
+from openpilot.selfdrive.ui.lib.localization import version_description
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app
-from openpilot.system.ui.lib.multilang import tr, trn
+from openpilot.system.ui.lib.multilang import tr, trn, tr_noop
 from openpilot.system.ui.widgets import Widget, DialogResult
 from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
 from openpilot.system.ui.widgets.list_view import button_item, text_item, ListItem
@@ -14,12 +15,10 @@ from openpilot.system.ui.widgets.scroller_tici import Scroller
 # TODO: remove this. updater fails to respond on startup if time is not correct
 UPDATED_TIMEOUT = 10  # seconds to wait for updated to respond
 
-# Mapping updater internal states to translated display strings
-STATE_TO_DISPLAY_TEXT = {
-  "checking...": tr("checking..."),
-  "downloading...": tr("downloading..."),
-  "finalizing update...": tr("finalizing update..."),
-}
+# Keep the states emitted by updated.py in the translation catalog.
+tr_noop("checking...")
+tr_noop("downloading...")
+tr_noop("finalizing update...")
 
 
 def time_ago(date: datetime.datetime | None) -> str:
@@ -27,7 +26,7 @@ def time_ago(date: datetime.datetime | None) -> str:
     return tr("never")
 
   if not system_time_valid():
-    return date.strftime("%a %b %d %Y")
+    return date.strftime(tr("%a %b %d %Y"))
 
   now = datetime.datetime.now(datetime.UTC)
   if date.tzinfo is None:
@@ -45,7 +44,7 @@ def time_ago(date: datetime.datetime | None) -> str:
   if diff_seconds < 604800:
     d = diff_seconds // 86400
     return trn("{} day ago", "{} days ago", d).format(d)
-  return date.strftime("%a %b %d %Y")
+  return date.strftime(tr("%a %b %d %Y"))
 
 
 class SoftwareLayout(Widget):
@@ -53,7 +52,7 @@ class SoftwareLayout(Widget):
     super().__init__()
 
     self._onroad_label = ListItem(lambda: tr("Updates are only downloaded while the car is off."), action_item=None)
-    self._version_item = text_item(lambda: tr("Current Version"), ui_state.params.get("UpdaterCurrentDescription") or "")
+    self._version_item = text_item(lambda: tr("Current Version"), version_description(ui_state.params.get("UpdaterCurrentDescription")))
     self._download_btn = button_item(lambda: tr("Download"), lambda: tr("CHECK"), callback=self._on_download_update)
 
     # Install button is initially hidden
@@ -91,7 +90,7 @@ class SoftwareLayout(Widget):
     self._onroad_label.set_visible(ui_state.is_onroad())
 
     # Update current version and release notes
-    current_desc = ui_state.params.get("UpdaterCurrentDescription") or ""
+    current_desc = version_description(ui_state.params.get("UpdaterCurrentDescription"))
     current_release_notes = (ui_state.params.get("UpdaterCurrentReleaseNotes") or b"").decode("utf-8", "replace")
     self._version_item.action_item.set_text(current_desc)
     self._version_item.set_description(current_release_notes)
@@ -108,9 +107,7 @@ class SoftwareLayout(Widget):
       # Updater responded
       self._waiting_for_updater = False
       self._download_btn.action_item.set_enabled(False)
-      # Use the mapping, with a fallback to the original state string
-      display_text = STATE_TO_DISPLAY_TEXT.get(updater_state, updater_state)
-      self._download_btn.action_item.set_value(display_text)
+      self._download_btn.action_item.set_value(tr(updater_state))
     else:
       if failed_count > 0:
         self._download_btn.action_item.set_value(tr("failed to check for update"))
@@ -141,7 +138,7 @@ class SoftwareLayout(Widget):
     # Update install button
     self._install_btn.set_visible(ui_state.is_offroad() and update_available)
     if update_available:
-      new_desc = ui_state.params.get("UpdaterNewDescription") or ""
+      new_desc = version_description(ui_state.params.get("UpdaterNewDescription"))
       new_release_notes = (ui_state.params.get("UpdaterNewReleaseNotes") or b"").decode("utf-8", "replace")
       self._install_btn.action_item.set_text(tr("INSTALL"))
       self._install_btn.action_item.set_value(new_desc)

@@ -10,6 +10,7 @@ from opendbc.car.hyundai.carstate import CarState
 from opendbc.car.hyundai.radar_interface import RadarInterface
 
 ButtonType = structs.CarState.ButtonEvent.Type
+STINGER_NAV_LENGTHS = {0x544: 8, 0x485: 4}  # Navi_HU and LFAHDA_MFC
 Ecu = structs.CarParams.Ecu
 
 # Cancel button can sometimes be ACC pause/resume button, main button can also enable on some cars
@@ -30,13 +31,15 @@ class CarInterface(CarInterfaceBase):
       # CANParser subscribes on first access. Register before it sees the first batch.
       _ = scc.vl["SCC11"]
       addresses = (0x420, 0x421) if scc.bus == 2 else (0x420,)
-      packets = [(t, [m for m in frames if m[2] != scc.bus or m[0] not in addresses or len(m[1]) == 8]) for t, frames in can_packets]
+      # A truncated Navi_HU decodes a missing camera bit as an explicit zone exit.
+      can_packets = [(t, [m for m in frames if (m[2] != scc.bus or m[0] not in addresses or len(m[1]) == 8)
+                          and (m[0] not in STINGER_NAV_LENGTHS or len(m[1]) == STINGER_NAV_LENGTHS[m[0]])])
+                     for t, frames in can_packets]
       if self.CS.scc_can2 is not None:
-        self.CS.scc_can2.update(packets)
-      if self.CS.scc_can2 is None or self.CP.flags & HyundaiFlags.CAMERA_SCC:
-        can_packets = packets
+        self.CS.scc_can2.update(can_packets)
+      previous = self.CS.out.cruiseState
       state = super().update(can_packets)
-      self.CS.update_stinger_mode(self.can_parsers, scc, state)
+      self.CS.update_stinger_mode(self.can_parsers, scc, state, previous)
       return state
     return super().update(can_packets)
 

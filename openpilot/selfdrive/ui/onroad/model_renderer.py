@@ -15,6 +15,8 @@ CLIP_MARGIN = 500
 MIN_DRAW_DISTANCE = 10.0
 MAX_DRAW_DISTANCE = 100.0
 
+RAINBOW_PATH_STOPS = [i / 8 for i in range(9)]
+RAINBOW_CYCLES_PER_SECOND = 50 / 360
 BLIND_SPOT_PULSE_PERIOD = 0.4
 BLIND_SPOT_ORANGE = (255, 160, 55)
 BLIND_SPOT_RED = (255, 59, 45)
@@ -278,15 +280,28 @@ class ModelRenderer(Widget):
       draw_polygon(self._rect, road_edge.projected_points, color)
 
   def _draw_path(self):
-    if not self._path.projected_points.size:
+    points = self._path.projected_points
+    if not points.size:
       return
 
-    if not ui_state.has_longitudinal_control:
-      draw_polygon(self._rect, self._path.projected_points, gradient=STOCK_PATH_GRADIENT)
+    if ui_state.rainbow_path_enabled:
+      top = max(self._rect.y, float(points[:, 1].min()))
+      bottom = min(self._rect.y + self._rect.height, float(points[:, 1].max()))
+      if bottom <= top:
+        return
+      phase = monotonic() * RAINBOW_CYCLES_PER_SECOND % 1.0
+      colors = [self._hsla_to_color((phase + stop) % 1.0, 0.88, 0.61, 0.64 * (1.0 - 0.85 * stop))
+                for stop in RAINBOW_PATH_STOPS]
+      gradient = Gradient((0.0, 1.0), (0.0, 0.0), colors, RAINBOW_PATH_STOPS)
+      # The polygon renderer measures vertical coordinates from the bottom of the display.
+      bounds = rl.Rectangle(self._rect.x, gui_app.height - bottom, self._rect.width, bottom - top)
+      draw_polygon(bounds, points, gradient=gradient)
+    elif not ui_state.has_longitudinal_control:
+      draw_polygon(self._rect, points, gradient=STOCK_PATH_GRADIENT)
     elif len(self._path_gradient.colors) > 1:
-      draw_polygon(self._rect, self._path.projected_points, gradient=self._path_gradient)
+      draw_polygon(self._rect, points, gradient=self._path_gradient)
     else:
-      draw_polygon(self._rect, self._path.projected_points, rl.Color(255, 255, 255, 30))
+      draw_polygon(self._rect, points, rl.Color(255, 255, 255, 30))
 
   def _reset_blind_spots(self):
     for effect in (*self._blind_spot_fades, *self._blind_spot_colors):

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import math
 from numbers import Number
+from time import monotonic
 
 from openpilot.cereal import log
 from opendbc.car.structs import car
@@ -12,10 +13,12 @@ from openpilot.common.swaglog import cloudlog
 
 from opendbc.car.car_helpers import interfaces
 from opendbc.car.hyundai.radar_interface import uses_stinger_scc
+from opendbc.car.hyundai.values import CAR as HYUNDAI
 from opendbc.car.vehicle_model import VehicleModel
 from opendbc.safety import ALTERNATIVE_EXPERIENCE
 from openpilot.selfdrive.controls.lib.stinger_stop_and_go import stinger_long_control_ready, stinger_scc_approach_brake, stinger_scc_control_lead
 from openpilot.selfdrive.controls.lib.drive_helpers import clip_curvature
+from openpilot.selfdrive.controls.lib.stinger_lane_centering import smooth_stinger_lane_curvature
 from openpilot.selfdrive.controls.lib.latcontrol import LatControl
 from openpilot.selfdrive.controls.lib.latcontrol_pid import LatControlPID
 from openpilot.selfdrive.controls.lib.latcontrol_angle import LatControlAngle, STEER_ANGLE_SATURATION_THRESHOLD
@@ -56,6 +59,7 @@ class Controls:
     self.steer_limited_by_safety = False
     self.curvature = 0.0
     self.desired_curvature = 0.0
+    self.use_stinger_curvature_filter = self.CP.carFingerprint == HYUNDAI.KIA_STINGER
 
     self.pose_calibrator = PoseCalibrator()
     self.calibrated_pose: Pose | None = None
@@ -143,6 +147,12 @@ class Controls:
       new_desired_curvature = self.sm['lateralManeuverPlan'].desiredCurvature if CC.latActive else self.curvature
     else:
       new_desired_curvature = model_v2.action.desiredCurvature if CC.latActive else self.curvature
+      # Waiting for a lane change still uses the lane-keeping target.
+      if (self.use_stinger_curvature_filter and CC.latActive and CS.canValid
+          and model_v2.meta.laneChangeState in (LaneChangeState.off, LaneChangeState.preLaneChange)
+          and not (CS.steeringPressed or self.steer_limited_by_safety or model_v2.meta.hardBrakePredicted)
+          and self.sm.all_checks(['modelV2', 'carState'])):
+        new_desired_curvature = smooth_stinger_lane_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature)
     self.desired_curvature, curvature_limited = clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll)
     lat_delay = self.sm["lateralDelay"].lateralDelay + LAT_SMOOTH_SECONDS
 
@@ -186,6 +196,14 @@ class Controls:
     hudControl.speedVisible = CC.enabled
     hudControl.lanesVisible = CC.enabled
     hudControl.leadVisible = self.sm['longitudinalPlan'].hasLead
+    if self.use_stinger_scc_long and CC.longActive and CS.canValid:
+      now = monotonic()
+      fresh = all(self.sm.valid[k] and self.sm.alive[k] and 0 <= now - self.sm.recv_time[k] <= 0.25
+                  for k in ('carState', 'longitudinalPlan'))
+      cap = self.sm['longitudinalPlan'].stingerCameraLimitKph
+      # A lower SET changes the target, not the confirmed camera zone.
+      if fresh and 0 < CS.vCruise < 255 and 0 < cap < 255 and CS.cruiseState.hdaCameraLimitKph != -1:
+        hudControl.stingerCameraLimitKph = cap
     hudControl.leadDistanceBars = self.sm['selfdriveState'].personality.raw + 1
     hudControl.visualAlert = self.sm['selfdriveState'].alertHudVisual
 

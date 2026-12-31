@@ -8,6 +8,7 @@ from opendbc.car.interfaces import ACCEL_MIN, ACCEL_MAX
 from openpilot.cereal import log
 from openpilot.common.constants import CV
 from openpilot.common.filter_simple import FirstOrderFilter
+from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.selfdrive.controls.lib.accel_boost import AccelBoost
@@ -20,7 +21,8 @@ from openpilot.selfdrive.controls.lib.stinger_stop_and_go import (CRAWL_STOP_DEC
                                                                  scc_queue_blend, stinger_radar_is_valid, stinger_rolling_brake, stopping_brake,
                                                                  stinger_long_control_ready)
 from openpilot.selfdrive.controls.radard import STINGER_VISION_STOP_SPEED, get_stinger_camera_leads
-from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
+from openpilot.selfdrive.car.cruise import StingerCruiseTarget, V_CRUISE_MAX, V_CRUISE_UNSET
+from openpilot.selfdrive.car.stinger_scc import camera_enabled
 from openpilot.common.swaglog import cloudlog
 
 J_CRUISE_VALS = [1.6, 1.2, 0.8, 0.6]
@@ -71,6 +73,10 @@ class LongitudinalPlanner:
 
     self.v_desired_filter = FirstOrderFilter(init_v, 2.0, self.dt)
     self.use_stinger_scc = uses_stinger_scc(CP)
+    self.stinger_camera_enabled = False
+    self.stinger_long_active = False
+    self.stinger_target = StingerCruiseTarget(dt) if self.use_stinger_scc else None
+    self.stinger_params = Params() if self.stinger_target is not None else None
     self.stinger_stop_gap: float | None = None
     self.a_cruise = init_a
     self.output_a_target = init_a
@@ -85,6 +91,12 @@ class LongitudinalPlanner:
     v_ego = car_state.vEgo
     personality = sm['selfdriveState'].personality
     v_cruise_kph = min(sm['carState'].vCruise, V_CRUISE_MAX)
+    if self.stinger_target is not None:
+      active = sm['carControl'].longActive
+      if active and not self.stinger_long_active:
+        self.stinger_camera_enabled = camera_enabled(self.stinger_params)
+      self.stinger_long_active = active
+      v_cruise_kph = self.stinger_target.update(car_state, v_cruise_kph, active, self.stinger_camera_enabled)
     v_cruise = v_cruise_kph * CV.KPH_TO_MS
     a_cruise_min = A_CRUISE_MIN
     if sm['controlsState'].forceDecel:
@@ -231,5 +243,8 @@ class LongitudinalPlanner:
     longitudinalPlan.aTarget = float(self.output_a_target)
     longitudinalPlan.shouldStop = bool(self.output_should_stop)
     longitudinalPlan.allowBrake = True
+    # The zone cap remains in effect even when the driver selects a lower cruise speed.
+    if self.stinger_target is not None:
+      longitudinalPlan.stingerCameraLimitKph = self.stinger_target.camera_limit
 
     pm.send('longitudinalPlan', plan_send)

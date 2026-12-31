@@ -11879,6 +11879,8 @@ public:
 
   inline bool getAllowBrake() const;
 
+  inline  ::uint16_t getStingerCameraLimitKph() const;
+
 private:
   ::capnp::_::StructReader _reader;
   template <typename, ::capnp::Kind>
@@ -11963,6 +11965,9 @@ public:
 
   inline bool getAllowBrake();
   inline void setAllowBrake(bool value);
+
+  inline  ::uint16_t getStingerCameraLimitKph();
+  inline void setStingerCameraLimitKph( ::uint16_t value);
 
 private:
   ::capnp::_::StructBuilder _builder;
@@ -37326,6 +37331,20 @@ inline bool LongitudinalPlan::Builder::getAllowBrake() {
 inline void LongitudinalPlan::Builder::setAllowBrake(bool value) {
   _builder.setDataField<bool>(
       ::capnp::bounded<14>() * ::capnp::ELEMENTS, value);
+}
+
+inline  ::uint16_t LongitudinalPlan::Reader::getStingerCameraLimitKph() const {
+  return _reader.getDataField< ::uint16_t>(
+      ::capnp::bounded<41>() * ::capnp::ELEMENTS);
+}
+
+inline  ::uint16_t LongitudinalPlan::Builder::getStingerCameraLimitKph() {
+  return _builder.getDataField< ::uint16_t>(
+      ::capnp::bounded<41>() * ::capnp::ELEMENTS);
+}
+inline void LongitudinalPlan::Builder::setStingerCameraLimitKph( ::uint16_t value) {
+  _builder.setDataField< ::uint16_t>(
+      ::capnp::bounded<41>() * ::capnp::ELEMENTS, value);
 }
 
 inline bool LongitudinalPlan::Deprecated::Reader::getLateralValid() const {

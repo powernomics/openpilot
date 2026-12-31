@@ -92,6 +92,7 @@ class HudRenderer(Widget):
     self.stinger_hud = False
     self.nav_camera = False
     self.camera_speed_kph = 0
+    self.camera_limit_applied = False
     self.brake_active = False
     self.hold_active = False
     self.steering_active = False
@@ -143,6 +144,18 @@ class HudRenderer(Widget):
     cs = ui_state.stinger_car_state
     self.nav_camera = cs is not None and cs.cruiseState.navCamera
     self.camera_speed_kph = cs.cruiseState.navCameraSpeedKph if cs is not None else 0
+    # Display a held limit through a navigation dropout. A live sign or explicit exit takes priority.
+    self.camera_limit_applied = False
+    if cs is not None and ui_state.CP.openpilotLongitudinalControl and cs.cruiseState.hdaCameraLimitKph != -1:
+      now = monotonic()
+      fresh = all(ui_state.received_since_started(service) and sm.valid[service] and sm.alive[service]
+                  and 0 <= now - sm.recv_time[service] <= 0.25 for service in ("carControl", "longitudinalPlan"))
+      if fresh and sm["carControl"].longActive:
+        cap = sm["carControl"].hudControl.stingerCameraLimitKph
+        if cap > 0 and cap == sm["longitudinalPlan"].stingerCameraLimitKph:
+          self.camera_speed_kph = self.camera_speed_kph or cap
+          self.camera_limit_applied = self.camera_speed_kph == cap
+          self.nav_camera = self.nav_camera or self.camera_limit_applied
     self.brake_active = cs is not None and (cs.brakePressed or cs.deprecated.brakeLights)
     self.hold_active = cs is not None and cs.brakeHoldActive
     self.steering_active = (cs is not None and ui_state.received_since_started("carControl")
@@ -174,6 +187,19 @@ class HudRenderer(Widget):
     speed_conversion = CV.MS_TO_KPH if ui_state.is_metric else CV.MS_TO_MPH
     self.speed = max(0.0, v_ego * speed_conversion) if isfinite(v_ego) else 0.0
 
+  def _draw_toast(self, rect: rl.Rectangle, unit_bottom: float, text: str, color: rl.Color, size: int) -> None:
+    max_width = rect.width - 160
+    width = measure_text_cached(self._font_semi_bold, text, size).x
+    if width > max_width:
+      size = max(1, int(size * max_width / width))
+    bounds = measure_text_cached(self._font_semi_bold, text, size)
+    center = rect.x + rect.width / 2
+    top = unit_bottom + 16
+    width = bounds.x + 112
+    box = rl.Rectangle(center - width / 2, top, width, bounds.y + 32)
+    rl.draw_rectangle_rounded(box, 1.0, 24, rl.Color(0, 0, 0, 242))
+    self._draw_centered_label(text, center, top + 16, size, color)
+
   def _render(self, rect: rl.Rectangle) -> None:
     """Render HUD elements to the screen."""
     # Draw the header background
@@ -196,9 +222,11 @@ class HudRenderer(Widget):
     if self.stinger_hud:
       if self.camera_speed_kph:
         self._draw_camera_speed(rect)
-      self._draw_redline_speed(rect)
+      unit_bottom = self._draw_redline_speed(rect)
       self._draw_cpu_temperature(rect)
       self._draw_stinger_status(rect, show_personality)
+      if self.camera_limit_applied:
+        self._draw_toast(rect, unit_bottom, "제한속도 적용 중", COLORS.WHITE, 78)
     else:
       if show_personality:
         self._draw_personality(rl.Rectangle(x, speed_box.y + speed_box.height + 16, width, 116))
@@ -368,7 +396,7 @@ class HudRenderer(Widget):
       rl.draw_texture_pro(self._limit_digits, source, dest, origin, 0.0, color)
       x += advance * scale
 
-  def _draw_redline_speed(self, rect: rl.Rectangle) -> None:
+  def _draw_redline_speed(self, rect: rl.Rectangle) -> float:
     if self._redline_digits is None:
       self._redline_digits = gui_app.texture("images/redline_speed_digits.png")
     speed = str(round(self.speed))
@@ -400,6 +428,8 @@ class HudRenderer(Widget):
     else:
       unit_size = round(REDLINE_UNIT_FONT_SIZE * unit_scale)
       self._draw_centered_label(unit, center, unit_y, unit_size, COLORS.WHITE)
+      unit_height = measure_text_cached(self._font_semi_bold, unit, unit_size).y
+    return unit_y + unit_height
 
   def _draw_turn_signals(self, center: float, y: float) -> None:
     if (monotonic() - self.turn_started) % TURN_SIGNAL_PERIOD >= TURN_SIGNAL_PERIOD / 2:

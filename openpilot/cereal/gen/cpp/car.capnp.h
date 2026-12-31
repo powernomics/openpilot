@@ -421,7 +421,7 @@ struct CarState::CruiseState {
   struct Deprecated;
 
   struct _capnpPrivate {
-    CAPNP_DECLARE_STRUCT_HEADER(e64e81478e6e60af, 4, 0)
+    CAPNP_DECLARE_STRUCT_HEADER(e64e81478e6e60af, 5, 0)
     #if !CAPNP_LITE
     static constexpr ::capnp::_::RawBrandedSchema const* brand() { return &schema->defaultBrand; }
     #endif  // !CAPNP_LITE
@@ -436,7 +436,7 @@ struct CarState::CruiseState::Deprecated {
   class Pipeline;
 
   struct _capnpPrivate {
-    CAPNP_DECLARE_STRUCT_HEADER(92f753b674251d74, 4, 0)
+    CAPNP_DECLARE_STRUCT_HEADER(92f753b674251d74, 5, 0)
     #if !CAPNP_LITE
     static constexpr ::capnp::_::RawBrandedSchema const* brand() { return &schema->defaultBrand; }
     #endif  // !CAPNP_LITE
@@ -1551,6 +1551,12 @@ public:
 
   inline  ::uint8_t getNavCameraSpeedKph() const;
 
+  inline bool getHdaActive() const;
+
+  inline  ::int16_t getHdaCameraLimitKph() const;
+
+  inline bool getHdaIndicated() const;
+
 private:
   ::capnp::_::StructReader _reader;
   template <typename, ::capnp::Kind>
@@ -1626,6 +1632,15 @@ public:
 
   inline  ::uint8_t getNavCameraSpeedKph();
   inline void setNavCameraSpeedKph( ::uint8_t value);
+
+  inline bool getHdaActive();
+  inline void setHdaActive(bool value);
+
+  inline  ::int16_t getHdaCameraLimitKph();
+  inline void setHdaCameraLimitKph( ::int16_t value);
+
+  inline bool getHdaIndicated();
+  inline void setHdaIndicated(bool value);
 
 private:
   ::capnp::_::StructBuilder _builder;
@@ -2909,6 +2924,8 @@ public:
 
   inline  ::int8_t getLeadDistanceBars() const;
 
+  inline  ::uint16_t getStingerCameraLimitKph() const;
+
 private:
   ::capnp::_::StructReader _reader;
   template <typename, ::capnp::Kind>
@@ -2969,6 +2986,9 @@ public:
 
   inline  ::int8_t getLeadDistanceBars();
   inline void setLeadDistanceBars( ::int8_t value);
+
+  inline  ::uint16_t getStingerCameraLimitKph();
+  inline void setStingerCameraLimitKph( ::uint16_t value);
 
 private:
   ::capnp::_::StructBuilder _builder;
@@ -6494,6 +6514,48 @@ inline void CarState::CruiseState::Builder::setNavCameraSpeedKph( ::uint8_t valu
       ::capnp::bounded<3>() * ::capnp::ELEMENTS, value);
 }
 
+inline bool CarState::CruiseState::Reader::getHdaActive() const {
+  return _reader.getDataField<bool>(
+      ::capnp::bounded<7>() * ::capnp::ELEMENTS);
+}
+
+inline bool CarState::CruiseState::Builder::getHdaActive() {
+  return _builder.getDataField<bool>(
+      ::capnp::bounded<7>() * ::capnp::ELEMENTS);
+}
+inline void CarState::CruiseState::Builder::setHdaActive(bool value) {
+  _builder.setDataField<bool>(
+      ::capnp::bounded<7>() * ::capnp::ELEMENTS, value);
+}
+
+inline  ::int16_t CarState::CruiseState::Reader::getHdaCameraLimitKph() const {
+  return _reader.getDataField< ::int16_t>(
+      ::capnp::bounded<16>() * ::capnp::ELEMENTS);
+}
+
+inline  ::int16_t CarState::CruiseState::Builder::getHdaCameraLimitKph() {
+  return _builder.getDataField< ::int16_t>(
+      ::capnp::bounded<16>() * ::capnp::ELEMENTS);
+}
+inline void CarState::CruiseState::Builder::setHdaCameraLimitKph( ::int16_t value) {
+  _builder.setDataField< ::int16_t>(
+      ::capnp::bounded<16>() * ::capnp::ELEMENTS, value);
+}
+
+inline bool CarState::CruiseState::Reader::getHdaIndicated() const {
+  return _reader.getDataField<bool>(
+      ::capnp::bounded<272>() * ::capnp::ELEMENTS);
+}
+
+inline bool CarState::CruiseState::Builder::getHdaIndicated() {
+  return _builder.getDataField<bool>(
+      ::capnp::bounded<272>() * ::capnp::ELEMENTS);
+}
+inline void CarState::CruiseState::Builder::setHdaIndicated(bool value) {
+  _builder.setDataField<bool>(
+      ::capnp::bounded<272>() * ::capnp::ELEMENTS, value);
+}
+
 inline float CarState::CruiseState::Deprecated::Reader::getSpeedOffset() const {
   return _reader.getDataField<float>(
       ::capnp::bounded<2>() * ::capnp::ELEMENTS);
@@ -7756,6 +7818,20 @@ inline  ::int8_t CarControl::HUDControl::Builder::getLeadDistanceBars() {
 inline void CarControl::HUDControl::Builder::setLeadDistanceBars( ::int8_t value) {
   _builder.setDataField< ::int8_t>(
       ::capnp::bounded<1>() * ::capnp::ELEMENTS, value);
+}
+
+inline  ::uint16_t CarControl::HUDControl::Reader::getStingerCameraLimitKph() const {
+  return _reader.getDataField< ::uint16_t>(
+      ::capnp::bounded<5>() * ::capnp::ELEMENTS);
+}
+
+inline  ::uint16_t CarControl::HUDControl::Builder::getStingerCameraLimitKph() {
+  return _builder.getDataField< ::uint16_t>(
+      ::capnp::bounded<5>() * ::capnp::ELEMENTS);
+}
+inline void CarControl::HUDControl::Builder::setStingerCameraLimitKph( ::uint16_t value) {
+  _builder.setDataField< ::uint16_t>(
+      ::capnp::bounded<5>() * ::capnp::ELEMENTS, value);
 }
 
 inline float CarControl::Deprecated::Reader::getGas() const {

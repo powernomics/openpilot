@@ -4,7 +4,6 @@ from unicodedata import normalize
 
 import raylib_nb as rl
 from openpilot.system.ui.lib.application import FONT_SCALE, HANGUL_RUN, font_fallback, gui_app
-from openpilot.system.ui.lib.multilang import multilang
 
 _cache: dict[int, rl.Vector2] = {}
 
@@ -38,11 +37,16 @@ def _layout_korean_text(font: rl.Font, text: str, font_size: float, spacing: flo
 
 
 def layout_korean_text(font: rl.Font, text: str, font_size: float, spacing: float):
-  if multilang.language == 'ko' and HANGUL_RUN.search(text):
-    hangul_font = gui_app.fallback_font()
-    if hangul_font.texture.id != rl.get_font_default().texture.id:
-      return _layout_korean_text(font, text, font_size, spacing)
+  # Both the draw hook and text measurement must select KoPubWorld by script.
+  if HANGUL_RUN.search(text):
+    return _layout_korean_text(font, text, font_size, spacing)
   return None
+
+
+def clear_text_caches() -> None:
+  # Texture IDs can be reused when the UI window is recreated.
+  _layout_korean_text.cache_clear()
+  _cache.clear()
 
 
 def measure_text_cached(font: rl.Font, text: str, font_size: int, spacing: float = 0) -> rl.Vector2:

@@ -1729,3 +1729,475 @@ msgstr "실내 카메라"
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "wideRoadCamera"
 msgstr "전방 광각 카메라"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Let's review the functionality and limitations of openpilot before getting started."
+msgstr "시작하기 전에 openpilot의 기능과 한계를 알아보세요."
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Begin Training"
+msgstr "교육 시작"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Improve Driver Monitoring"
+msgstr "운전자 모니터링 개선"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Help improve driver monitoring by including your driving data in the training data set."
+msgstr "주행 데이터를 학습용으로 공유하면 운전자 모니터링을 개선하는 데 도움이 됩니다."
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Your preference can be changed at any time in Settings. Would you like to share your data?"
+msgstr "설정에서 언제든 변경할 수 있습니다. 데이터를 공유하시겠습니까?"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "No"
+msgstr "아니요"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Yes"
+msgstr "예"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Congratulations! You have completed openpilot training."
+msgstr "축하합니다! openpilot 교육을 마쳤습니다."
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "This guide can be replayed at any time from the device settings."
+msgstr "기기 설정에서 언제든 이 교육을 다시 볼 수 있습니다."
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "To read more about openpilot, visit github.com/commaai/openpilot and join the community at discord.comma.ai."
+msgstr "github.com/commaai/openpilot 에서 자세히 알아보고 discord.comma.ai 에서 커뮤니티에 참여하세요."
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Restart"
+msgstr "다시 시작"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Finish Training"
+msgstr "교육 마치기"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "What is openpilot?"
+msgstr "openpilot이란?"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "openpilot is an advanced driver assistance system."
+msgstr "openpilot은 첨단 운전자 보조 시스템입니다."
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "A driver assistance system is not a self-driving car."
+msgstr "운전 보조 기능이 있어도 차가 스스로 운전하지는 않습니다."
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "This means openpilot is designed to work with you, not without you."
+msgstr "openpilot은 운전자가 직접 운전할 때 도움을 주도록 설계됐습니다."
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Your attention is required at all times to drive with openpilot."
+msgstr "사용 중에는 항상 운전에 집중해야 합니다."
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Before we continue, please confirm the following:"
+msgstr "계속하기 전에 확인해 주세요"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "I will keep my eyes on the road."
+msgstr "항상 전방을 주시하겠습니다."
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "I will be ready to take over at any time."
+msgstr "언제든 직접 운전할 준비를 하겠습니다."
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "I will be ready to take over at any time!"
+msgstr "언제든 직접 운전할 준비를 하겠습니다!"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "The Driving Path"
+msgstr "주행 경로"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "openpilot uses the road-facing camera to plan the best path to drive."
+msgstr "openpilot은 전방 카메라로 최적의 주행 경로를 계획합니다."
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Alongside this path, lane lines are displayed in white and road edges are displayed in red."
+msgstr "경로 양옆에 차선은 흰색으로, 도로 가장자리는 빨간색으로 표시됩니다."
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Tap the driving path to continue"
+msgstr "주행 경로를 눌러 계속하세요"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "The Lead Car Indicator"
+msgstr "앞차 표시"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "The lead car indicator is displayed as a triangle under the lead car."
+msgstr "앞차 아래에 삼각형이 표시됩니다."
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "openpilot can detect 2 cars simultaneously. The second triangle will appear when a cut-in is detected."
+msgstr "openpilot은 차량 두 대를 동시에 감지할 수 있습니다. 끼어들기를 감지하면 두 번째 삼각형이 나타납니다."
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "If no triangle is present, your car may be using its stock ACC system, and some openpilot features may not be available."
+msgstr "삼각형이 없으면 순정 ACC가 작동 중일 수 있으며 openpilot의 일부 기능이 제한될 수 있습니다."
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Tap the lead car indicator"
+msgstr "앞차 표시를 누르세요"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "How to engage and control openpilot"
+msgstr "openpilot 작동 및 조작 방법"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "openpilot is controlled using your car's cruise control inputs."
+msgstr "차량의 크루즈 컨트롤 조작부로 openpilot을 제어합니다."
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "These are usually located on the steering wheel or on a control lever near the steering column."
+msgstr "조작부는 보통 핸들이나 핸들 뒤쪽의 레버에 있습니다."
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Engage openpilot"
+msgstr "openpilot 작동"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "When you are ready to engage openpilot at a comfortable speed, engage the cruise control system and press “SET” to begin."
+msgstr "편안한 속도로 주행하다가 준비가 되면 크루즈 컨트롤을 켜고 ‘SET’을 누르세요."
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "A green border will appear around the screen whenever openpilot is engaged."
+msgstr "openpilot이 작동하면 화면에 녹색 테두리가 나타납니다."
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Tap “SET” in the image to continue"
+msgstr "사진 속 ‘SET’을 눌러 계속하세요"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Driver Monitoring"
+msgstr "운전자 모니터링"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "openpilot monitors your awareness through the device's driver-facing camera."
+msgstr "openpilot은 기기의 실내 카메라로 운전자가 운전에 집중하는지 확인합니다."
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "If openpilot senses that your eyes aren't on the road, the system will go through a series of alerts and actions."
+msgstr "운전자가 전방을 주시하지 않는다고 판단하면 단계별로 경고하고 조치를 취합니다."
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Tap the driver to continue"
+msgstr "운전자를 눌러 계속하세요"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Distracted Driving"
+msgstr "운전 중 주의 분산"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "You must pay attention at all times."
+msgstr "항상 운전에 집중해야 합니다."
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "If you are distracted, openpilot will show alerts of increasing severity, and you will be locked out from engaging."
+msgstr "주의가 분산되면 경고가 점점 강해지며 openpilot 재작동이 차단됩니다."
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "If the problem persists, the system will begin decelerating the vehicle."
+msgstr "이 상태가 계속되면 차량이 감속하기 시작합니다."
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Tap the alert to continue"
+msgstr "경고를 눌러 계속하세요"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Adjust the Max Speed"
+msgstr "최대 속도 조절"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Press + or - on your cruise control inputs to adjust the max speed shown in the upper left corner."
+msgstr "크루즈 컨트롤의 + 또는 - 버튼으로 화면 왼쪽 위의 최대 속도를 조절하세요."
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "This is only a maximum, not a set speed. openpilot may drive slower for curves, the road scene, red lights, and stop signs."
+msgstr "이 값은 주행 속도의 상한입니다. 실제 주행 속도는 커브, 도로 상황, 빨간불, 정지 표지에 따라 더 낮아질 수 있습니다."
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Tap the max speed to continue"
+msgstr "최대 속도를 눌러 계속하세요"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "How to change lanes with openpilot"
+msgstr "openpilot으로 차선 변경하기"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "If you are traveling above 20 mph (32 km/h), openpilot can perform a lane change."
+msgstr "20 mph(32 km/h)를 넘으면 openpilot으로 차선을 변경할 수 있습니다."
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Keep in mind that it is not capable of checking if a lane change is safe. This is your job."
+msgstr "openpilot은 차선 변경이 안전한지 판단할 수 없습니다. 운전자가 직접 확인해야 합니다."
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Once initiated, openpilot will change lanes regardless if another vehicle is present."
+msgstr "일단 시작하면 다른 차량이 있어도 차선을 변경합니다."
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Perform Lane Change"
+msgstr "차선 변경"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "With openpilot engaged, turn on your signal and check your surroundings."
+msgstr "openpilot 작동 중 방향지시등을 켜고 주변을 확인하세요."
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "When it's safe, gently nudge the steering wheel towards your desired lane."
+msgstr "안전할 때 이동할 차로 쪽으로 핸들을 살짝 돌리세요."
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "The sequence of turn signal and wheel nudge will prompt openpilot to change lanes."
+msgstr "이 순서로 방향지시등과 핸들을 조작하면 차선 변경이 시작됩니다."
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Tap the steering wheel to continue"
+msgstr "핸들을 눌러 계속하세요"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "How to disengage openpilot"
+msgstr "openpilot 해제 방법"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "While openpilot is engaged, disengage at any time by pressing the brake pedal or your car's cancel button."
+msgstr "작동 중 언제든 브레이크 페달을 밟거나 차량의 취소 버튼을 누르면 openpilot이 해제됩니다."
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Limited Features"
+msgstr "기능의 한계"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Keep in mind that openpilot will not recognize certain scenarios including construction zones, close cut-ins, or pedestrians."
+msgstr "openpilot은 공사 구간, 바로 앞에 끼어드는 차량이나 보행자 등을 인식하지 못합니다."
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "You must stay alert and be ready to retake control of the vehicle at all times."
+msgstr "항상 주의를 기울이고 언제든 직접 운전할 준비를 하세요."
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Read more at docs.comma.ai/limitations."
+msgstr "자세한 내용은 docs.comma.ai/limitations 에서 확인하세요."
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Disengage openpilot"
+msgstr "openpilot 해제"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "While openpilot is engaged, you can override the accelerator and steering at any time."
+msgstr "작동 중에도 언제든 가속 페달과 핸들을 직접 조작할 수 있습니다."
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Both steering and distance to the lead car will be managed by openpilot until you press the brake pedal or your car's cancel button."
+msgstr "브레이크 페달을 밟거나 차량의 취소 버튼을 누를 때까지 openpilot이 조향과 앞차 간격을 제어합니다."
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Tap the brake pedal to continue"
+msgstr "브레이크 페달을 눌러 계속하세요"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Let's review. openpilot can:"
+msgstr "다시 보는 openpilot의 기능"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Determine a path to drive."
+msgstr "주행 경로 결정"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Maintain a maximum speed."
+msgstr "최대 속도 유지"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Maintain a safe distance from a lead car."
+msgstr "앞차와의 안전거리 유지"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Change lanes with driver assistance."
+msgstr "운전자의 도움을 받아 차선 변경"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "openpilot cannot:"
+msgstr "openpilot이 할 수 없는 일"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Stay engaged while the driver is distracted."
+msgstr "운전자의 주의가 분산된 상태로 작동 유지"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "See other cars during a lane change."
+msgstr "차선 변경 중 다른 차량 인식"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Avoid construction barriers, cones, or pedestrians."
+msgstr "공사장 차단벽, 안전콘, 보행자 회피"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "React to unsafe situations like close vehicle cut-ins or road hazards."
+msgstr "바로 앞에 끼어드는 차량이나 도로 위 위험에 대응"
+
+#: openpilot/selfdrive/ui/layouts/settings/software.py
+msgid "%a %b %d %Y"
+msgstr "%Y년 %m월 %d일"
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/firehose.py
+msgid "For maximum effectiveness, bring your device inside weekly."
+msgstr "원활한 업로드를 위해 매주 기기를 실내로 가져오세요."
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/firehose.py
+msgid "Connect it to a good USB-C adapter and Wi-Fi."
+msgstr "USB-C 고속 충전기와 Wi-Fi에 연결하세요."
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/firehose.py
+msgid "uploaded segments:"
+msgstr "업로드한 구간 수"
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/firehose.py
+msgid "active"
+msgstr "활성"
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/firehose.py
+msgid "connect to an\nunmetered network"
+msgstr "비종량제 네트워크에\n연결하세요"
+
+#: openpilot/system/ui/tici_updater.py
+msgid "Update Required"
+msgstr "업데이트 필요"
+
+#: openpilot/system/ui/tici_updater.py
+msgid "Install"
+msgstr "설치"
+
+#: openpilot/system/ui/tici_updater.py
+msgid "Loading..."
+msgstr "불러오는 중..."
+
+#: openpilot/system/ui/tici_updater.py
+msgid "Downloading..."
+msgstr "다운로드 중..."
+
+#: openpilot/system/ui/tici_updater.py
+msgid "Update failed"
+msgstr "업데이트 실패"
+
+#: openpilot/system/ui/tici_updater.py
+msgid "Installing {partition}"
+msgstr "{partition} 설치 중"
+
+#: openpilot/system/ui/tici_updater.py
+msgid "Connect to Wi-Fi"
+msgstr "Wi-Fi 연결"
+
+#: openpilot/system/ui/tici_updater.py
+msgid "An operating system update is required. Connect your device to Wi-Fi for the fastest update experience. The download size is approximately 1GB."
+msgstr "운영체제 업데이트가 필요합니다. 빠르게 업데이트하려면 Wi-Fi에 연결하세요. 다운로드 용량은 약 1GB입니다."
+
+#: openpilot/system/ui/tici_setup.py
+msgid "WARNING: Low Voltage"
+msgstr "경고 · 전압 부족"
+
+#: openpilot/system/ui/tici_setup.py
+msgid "Power your device in a car with a harness or proceed at your own risk."
+msgstr "차량용 하네스로 전원을 연결하세요. 그대로 진행하면 위험할 수 있습니다."
+
+#: openpilot/system/ui/tici_setup.py
+msgid "Continue"
+msgstr "계속"
+
+#: openpilot/system/ui/tici_setup.py
+msgid "Getting Started"
+msgstr "시작하기"
+
+#: openpilot/system/ui/tici_setup.py
+msgid "Before we get on the road, let's finish installation and cover some details."
+msgstr "주행하기 전에 설치를 마치고 주요 사항을 확인하세요."
+
+#: openpilot/system/ui/tici_setup.py
+msgid "Custom Software"
+msgstr "사용자 지정 소프트웨어"
+
+#: openpilot/system/ui/tici_setup.py
+msgid "Choose Software to Use"
+msgstr "사용할 소프트웨어 선택"
+
+#: openpilot/system/ui/tici_setup.py
+msgid "Reboot device"
+msgstr "기기 재시작"
+
+#: openpilot/system/ui/tici_setup.py
+msgid "Start over"
+msgstr "처음부터 다시 시작"
+
+#: openpilot/system/ui/tici_setup.py
+msgid "Download Failed"
+msgstr "다운로드 실패"
+
+#: openpilot/system/ui/tici_setup.py
+msgid "Waiting for internet"
+msgstr "인터넷 연결 대기 중"
+
+#: openpilot/system/ui/tici_setup.py
+msgid "Scroll to continue"
+msgstr "아래로 내려 계속하세요"
+
+#: openpilot/system/ui/tici_setup.py
+msgid "WARNING: Custom Software"
+msgstr "경고 · 사용자 지정 소프트웨어"
+
+#: openpilot/system/ui/tici_setup.py
+msgid "Use caution when installing third-party software."
+msgstr "외부 소프트웨어를 설치할 때는 주의하세요."
+
+#: openpilot/system/ui/tici_setup.py
+msgid "It has not been tested by comma."
+msgstr "comma에서 시험하지 않은 소프트웨어입니다."
+
+#: openpilot/system/ui/tici_setup.py
+msgid "It may not comply with relevant safety standards."
+msgstr "관련 안전 기준을 충족하지 않을 수 있습니다."
+
+#: openpilot/system/ui/tici_setup.py
+msgid "It may cause damage to your device and/or vehicle."
+msgstr "기기나 차량이 손상될 수 있습니다."
+
+#: openpilot/system/ui/tici_setup.py
+msgid "If you'd like to proceed, use https://flash.comma.ai to restore your device to a factory state later."
+msgstr "계속 진행하면 나중에 https://flash.comma.ai 에서 기기를 공장 출하 상태로 복원할 수 있습니다."
+
+#: openpilot/system/ui/tici_setup.py
+msgid "Continue without Wi-Fi"
+msgstr "Wi-Fi 없이 계속"
+
+#: openpilot/system/ui/tici_setup.py
+msgid "Enter URL"
+msgstr "주소 입력"
+
+#: openpilot/system/ui/tici_setup.py
+msgid "for Custom Software"
+msgstr "사용자 지정 소프트웨어 설치 주소"
+
+#: openpilot/system/ui/tici_setup.py
+msgid "No custom software found at this URL."
+msgstr "이 주소에서 사용자 지정 소프트웨어를 찾을 수 없습니다."
+
+#: openpilot/system/ui/tici_setup.py
+msgid "Ensure the entered URL is valid, and the device's internet connection is good."
+msgstr "입력한 주소와 기기의 인터넷 연결을 확인하세요."
+
+#: openpilot/system/ui/tici_setup.py
+msgid "Server error ({})."
+msgstr "서버 오류({})"
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/firehose.py
+msgid "Firehose Mode maximizes your training data uploads to improve openpilot."
+msgstr "파이어호스 모드는 학습 데이터 업로드를 늘려 openpilot의 개선을 돕습니다."

@@ -72,10 +72,11 @@ FONT_DIR = ASSETS_DIR.joinpath("fonts")
 EXTRA_FONT_CHARS = "–‑✓×°§•X⚙✕◀▶✔⌫⇧␣○●↳çêüñ–‑✓×°§•€£¥"
 HANGUL_RUN = re.compile(r"([\u1100-\u11ff\u3130-\u318f\ua960-\ua97f\uac00-\ud7ff\uffa0-\uffdc]+)")
 HANGUL_GLYPHS_PER_PAGE = 64
+HANGUL_FONT = "KoPubWorldDotumMedium.ttf"
 KOREAN_SYMBOL_FONT = "OpenpilotKoreanUI-Regular.ttf"
 FALLBACK_FONTS = {
   "ja": "NotoSansCJKjp-Regular.otf",
-  "ko": "KoPubWorldDotumMedium.ttf",
+  "ko": HANGUL_FONT,
   "th": "NotoSansThai-Regular.ttf",
   "zh-CHS": "NotoSansCJKsc-Regular.otf",
   "zh-CHT": "NotoSansCJKtc-Regular.otf",
@@ -110,6 +111,8 @@ class TextAlignmentVertical(IntEnum):
 
 def font_fallback(font: rl.Font) -> rl.Font:
   """Use a language-specific fallback for languages not covered by Inter."""
+  if font is gui_app._fonts.get(FontWeight.UNIFONT):
+    return font  # The language picker also needs glyphs for the other languages.
   if multilang.requires_font_fallback():
     if multilang.language == "ko":
       return gui_app.fallback_font(KOREAN_SYMBOL_FONT)
@@ -560,6 +563,8 @@ class GuiApplication:
       rl.unload_texture(texture)
     self._textures = {}
 
+    from openpilot.system.ui.lib.text_measure import clear_text_caches
+    clear_text_caches()
     for font in self._fonts.values():
       rl.unload_font(font)
     self._fonts = {}
@@ -567,6 +572,7 @@ class GuiApplication:
       rl.unload_font(font)
     self._fallback_fonts.clear()
     self._hangul_pages.clear()
+    self._hangul_menu_chars.clear()
 
     if not PC:
       self._mouse.stop()
@@ -677,16 +683,23 @@ class GuiApplication:
     language = multilang.language
     filename = FALLBACK_FONTS[language] if filename is None else filename
     if filename not in self._fallback_fonts:
+      # Stinger also emits Hangul directly, independently of the language setting.
+      if filename in (HANGUL_FONT, KOREAN_SYMBOL_FONT):
+        language = "ko"
       chars = set(map(chr, range(32, 127))) | set(EXTRA_FONT_CHARS)
       chars.update(TRANSLATIONS_DIR.joinpath(f"app_{language}.po").read_text(encoding="utf-8"))
-      if filename == FALLBACK_FONTS["ko"]:
-        chars = {char for char in chars if HANGUL_RUN.fullmatch(char)} | {"?"}
+      if filename == HANGUL_FONT:
+        # Also preload Hangul used directly in the lane-change messages and settings.
+        chars = {char for char in chars if HANGUL_RUN.fullmatch(char)} | set("?측끌켠켰께목춥")
         self._hangul_menu_chars = chars
-      self._fallback_fonts[filename] = self._load_fallback_font(filename, sorted(map(ord, chars)))
+        self._font_chars.update(chars)
+      # The 78 px sidebar needs a larger atlas. Keep on-demand Wi-Fi pages small.
+      size = 96 if filename == HANGUL_FONT and self.big_ui() else 48
+      self._fallback_fonts[filename] = self._load_fallback_font(filename, sorted(map(ord, chars)), size)
     return self._fallback_fonts[filename]
 
   def hangul_font(self, char: str) -> rl.Font:
-    menu_font = self.fallback_font(FALLBACK_FONTS["ko"])
+    menu_font = self.fallback_font(HANGUL_FONT)
     if char in self._hangul_menu_chars:
       return menu_font
 
@@ -695,13 +708,22 @@ class GuiApplication:
     if start not in self._hangul_pages:
       codepoints = [ord("?")]
       codepoints.extend(cp for cp in range(start, start + HANGUL_GLYPHS_PER_PAGE) if HANGUL_RUN.fullmatch(chr(cp)))
-      self._hangul_pages[start] = self._load_fallback_font(FALLBACK_FONTS["ko"], codepoints)
+      self._hangul_pages[start] = self._load_fallback_font(HANGUL_FONT, codepoints)
     return self._hangul_pages[start]
 
   @staticmethod
-  def _load_fallback_font(filename: str, codepoints: list[int]) -> rl.Font:
+  def _load_fallback_font(filename: str, codepoints: list[int], size: int = 48) -> rl.Font:
     with as_file(FONT_DIR) as fspath:
-      font = rl.load_font_ex((fspath / filename).as_posix(), 48, codepoints, len(codepoints))
+      path = (fspath / filename).as_posix()
+      font = rl.load_font_ex(path, size, codepoints, len(codepoints))
+      if filename == HANGUL_FONT:
+        invalid_ids = (0, rl.get_font_default().texture.id)
+        if size > 48 and font.texture.id in invalid_ids:
+          cloudlog.warning("KoPubWorld atlas unavailable, retrying with 48 px glyphs")
+          font = rl.load_font_ex(path, 48, codepoints, len(codepoints))
+        if font.texture.id in invalid_ids:
+          cloudlog.error("KoPubWorld failed to load, using the backup Korean font")
+          font = rl.load_font_ex((fspath / KOREAN_SYMBOL_FONT).as_posix(), 48, codepoints, len(codepoints))
     rl.set_texture_filter(font.texture, rl.TextureFilter.TEXTURE_FILTER_BILINEAR)
     return font
 
@@ -751,8 +773,8 @@ class GuiApplication:
       for run_font, run, x, y in runs:
         run_position = rl.Vector2(position.x + x, position.y + y)
         orig_draw_text_ex(run_font, run, run_position, font_size, spacing, tint)
-        if bold_alert:
-          # Bold rendering for the Korean fallback fonts uses their existing glyph metrics.
+        if bold_alert and run_font is font:
+          # Keep the original Medium strokes on Hangul and emphasize Latin alert text.
           stroke = font_size * 0.018
           for offset in (-stroke, stroke):
             orig_draw_text_ex(run_font, run, rl.Vector2(run_position.x + offset, run_position.y), font_size, spacing, tint)

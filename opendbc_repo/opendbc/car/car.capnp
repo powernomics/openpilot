@@ -253,6 +253,9 @@ struct CarState {
     madsAvailable @13 :Bool;          # Factory CRUISE or LIMIT selected
     navCamera @14 :Bool;              # Factory camera indication, display only
     navCameraSpeedKph @15 :UInt8;     # Navigation sign, zero when absent
+    hdaActive @16 :Bool;  # Fresh factory HDA indication
+    hdaCameraLimitKph @17 :Int16;  # Positive = confirmed target, 0 = unknown, -1 = explicit zone exit
+    hdaIndicated @18 :Bool;  # Factory HDA icon or active signal, display only
 
     deprecated :group {
       speedOffset @3 :Float32;
@@ -417,6 +420,8 @@ struct CarControl {
     rightLaneDepart @8: Bool;
     leftLaneDepart @9: Bool;
     leadDistanceBars @10: Int8;  # 1-3: 1 is closest, 3 is farthest. some ports may utilize 2-4 bars instead
+
+    stingerCameraLimitKph @11 :UInt16;  # Active planner limit for the cluster, zero when inactive
 
     # not used with the dash, TODO: separate structs for dash UI and device UI
     audibleAlert @5: AudibleAlert;
