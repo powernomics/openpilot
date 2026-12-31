@@ -75,11 +75,12 @@ class DeveloperLayout(Widget):
     )
 
     self._alpha_long_toggle = toggle_item(
-      lambda: tr("openpilot Longitudinal Control (Alpha)"),
+      self._alpha_long_title,
       description=lambda: tr(DESCRIPTIONS["alpha_longitudinal"]),
       initial_state=self._params.get_bool("AlphaLongitudinalEnabled"),
       callback=self._on_alpha_long_enabled,
-      enabled=lambda: not ui_state.engaged,
+      icon="road.png",
+      enabled=lambda: not self._alpha_long_reason() and not ui_state.engaged,
     )
 
     self._ui_debug_toggle = toggle_item(
@@ -91,13 +92,13 @@ class DeveloperLayout(Widget):
     self._on_enable_ui_debug(self._params.get_bool("ShowDebugInfo"))
 
     self._scroller = Scroller([
+      self._alpha_long_toggle,
       self._adb_toggle,
       self._ssh_toggle,
       self._ssh_keys,
       self._joystick_toggle,
       self._long_maneuver_toggle,
       self._lat_maneuver_toggle,
-      self._alpha_long_toggle,
       self._ui_debug_toggle,
     ], line_separator=True, spacing=0)
 
@@ -112,22 +113,32 @@ class DeveloperLayout(Widget):
     self._scroller.show_event()
     self._update_toggles()
 
+  def _alpha_long_reason(self) -> str:
+    if self._is_release:
+      return tr_noop("Unavailable on release builds")
+    if ui_state.CP is None:
+      return tr_noop("Waiting for vehicle identification")
+    if not ui_state.CP.alphaLongitudinalAvailable:
+      return tr_noop("Unsupported vehicle")
+    return ""
+
+  def _alpha_long_title(self) -> str:
+    title = tr("openpilot Longitudinal Control (Alpha)")
+    reason = self._alpha_long_reason()
+    return f"{title} · {tr(reason)}" if reason else title
+
   def _update_toggles(self):
     ui_state.update_params()
 
     # Hide non-release toggles on release builds
     # TODO: we can do an onroad cycle, but alpha long toggle requires a deinit function to re-enable radar and not fault
-    for item in (self._joystick_toggle, self._long_maneuver_toggle, self._lat_maneuver_toggle, self._alpha_long_toggle):
+    for item in (self._joystick_toggle, self._long_maneuver_toggle, self._lat_maneuver_toggle):
       item.set_visible(not self._is_release)
 
     # CP gating
     if ui_state.CP is not None:
-      alpha_avail = ui_state.CP.alphaLongitudinalAvailable
-      if not alpha_avail or self._is_release:
-        self._alpha_long_toggle.set_visible(False)
+      if self._alpha_long_reason():
         self._params.remove("AlphaLongitudinalEnabled")
-      else:
-        self._alpha_long_toggle.set_visible(True)
 
       long_man_enabled = ui_state.has_longitudinal_control and ui_state.is_offroad()
       self._long_maneuver_toggle.action_item.set_enabled(long_man_enabled)
@@ -135,7 +146,6 @@ class DeveloperLayout(Widget):
     else:
       self._long_maneuver_toggle.action_item.set_enabled(False)
       self._lat_maneuver_toggle.action_item.set_enabled(False)
-      self._alpha_long_toggle.set_visible(False)
 
     # TODO: make a param control list item so we don't need to manage internal state as much here
     # refresh toggles from params to mirror external changes

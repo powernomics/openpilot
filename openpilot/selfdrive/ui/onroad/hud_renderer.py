@@ -67,8 +67,9 @@ class Colors:
   REDLINE_LEAD_PANEL = rl.Color(10, 18, 31, 229)
   REDLINE_SCC = rl.Color(116, 228, 215, 255)
   REDLINE_VISION = rl.Color(203, 186, 255, 255)
-  PERSONALITY_ACTIVE = rl.Color(130, 239, 203, 255)
-  PERSONALITY_DIM = rl.Color(255, 255, 255, 140)
+  PERSONALITY_BARS = tuple((name, rl.Color(*rgb, 255), rl.Color(*rgb, 110)) for name, rgb in (
+    ("relaxed", (65, 235, 116)), ("standard", (40, 224, 255)), ("aggressive", (255, 70, 70)),
+  ))
   HOLD_GREEN = rl.Color(140, 235, 181, 255)
   TURN_SIGNAL_GREEN = rl.Color(112, 246, 159, 255)
   MONOPILOT_LOGO_TINT = rl.Color(255, 255, 255, round(255 * 0.90))
@@ -480,8 +481,8 @@ class HudRenderer(Widget):
     left, top = x - bounds.x / 2, y - 18 - bounds.y / 2
     rl.draw_text_ex(font, label, rl.Vector2(left, top + 2), size, 0, COLORS.BLACK_TRANSLUCENT)
     rl.draw_text_ex(font, label, rl.Vector2(left, top), size, 0, COLORS.WHITE)
-    for i, name in enumerate(("relaxed", "standard", "aggressive")):
-      color = COLORS.PERSONALITY_ACTIVE if mode == name else COLORS.PERSONALITY_DIM
+    for i, (name, active, dim) in enumerate(COLORS.PERSONALITY_BARS):
+      color = active if mode == name else dim
       rl.draw_rectangle_rounded(rl.Rectangle(x - 71 + 49 * i, y + 29, 44, 7), 1.0, 6, color)
 
   def _draw_stinger_status(self, rect: rl.Rectangle, show_personality: bool) -> None:

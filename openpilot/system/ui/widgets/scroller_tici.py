@@ -50,7 +50,10 @@ class Scroller(Widget):
       for i in range(1, len(visible_items)):
         visible_items.insert(l - i, self._line_separator)
 
-    content_height = sum(item.rect.height for item in visible_items) + self._spacing * (len(visible_items))
+    content_height = self._spacing * len(visible_items)
+    for item in visible_items:
+      item.set_parent_rect(self._rect)
+      content_height += item.rect.height
     if not self._pad_end:
       content_height -= self._spacing
     scroll = self.scroll_panel.update(self._rect, rl.Rectangle(0, 0, self._rect.width, content_height))
@@ -66,15 +69,14 @@ class Scroller(Widget):
       # Nicely lay out items vertically
       x = self._rect.x
       y = self._rect.y + cur_height + self._spacing * (idx != 0)
-      cur_height += item.rect.height + self._spacing * (idx != 0)
 
       # Consider scroll
       y += scroll
 
       # Update item state
       item.set_position(x, y)
-      item.set_parent_rect(self._rect)
       item.render()
+      cur_height += item.rect.height + self._spacing * (idx != 0)
 
     rl.end_scissor_mode()
 

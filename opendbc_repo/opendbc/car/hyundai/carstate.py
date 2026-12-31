@@ -6,7 +6,7 @@ from opendbc.can import CANDefine, CANParser
 from opendbc.car import Bus, create_button_events, structs
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.hyundai.hyundaicanfd import CanBus
-from opendbc.car.hyundai.radar_interface import scc11_valid
+from opendbc.car.hyundai.radar_interface import scc11_valid, uses_stinger_scc
 from opendbc.car.hyundai.values import HyundaiFlags, CAR, DBC, Buttons, CarControllerParams
 from opendbc.car.interfaces import CarStateBase
 
@@ -59,6 +59,7 @@ class CarState(CarStateBase):
 
     self.cruise_info = {}
     self.stinger_cruise_on = False
+    self.stinger_scc_mode: tuple[int, int] | None = None
     self.stinger_limit_selected = False
     self.stinger_mode_button_pressed = True  # Wait for a release before counting a press already held at startup.
     self.scc_can2: CANParser | None = None
@@ -81,16 +82,17 @@ class CarState(CarStateBase):
     # Main button also can trigger an engagement on these cars
     return any(btn in ENABLE_BUTTONS for btn in self.cruise_buttons) or any(self.main_buttons)
 
-  def stinger_mads_mode_available(self, can_parsers, scc, can_timeout: bool) -> bool:
+  def update_stinger_mode(self, can_parsers, scc, state: structs.CarState) -> None:
     # Use stock message validity without polling the shared parsers' can_valid a second time.
     cp = can_parsers[Bus.pt]
     now = max(cp.last_nonempty_nanos, can_parsers[Bus.cam].last_nonempty_nanos)
-    cruise_on = scc11_valid(scc, now, can_timeout) and scc.vl["SCC11"]["MainMode_ACC"] == 1
+    valid = scc11_valid(scc, now, state.canTimeout)
+    cruise_on = valid and scc.vl["SCC11"]["MainMode_ACC"] == 1
     if cruise_on and not self.stinger_cruise_on:
       self.stinger_limit_selected = False
     self.stinger_cruise_on = cruise_on
 
-    if not cp.message_states[CLU11_ADDR].valid(now, can_timeout):
+    if not cp.message_states[CLU11_ADDR].valid(now, state.canTimeout):
       self.stinger_limit_selected = False
       self.stinger_mode_button_pressed = True
     else:
@@ -101,7 +103,16 @@ class CarState(CarStateBase):
           self.stinger_limit_selected = bool(limit and not self.stinger_limit_selected)
         self.stinger_mode_button_pressed = pressed
 
-    return cruise_on or self.stinger_limit_selected
+    state.cruiseState.madsAvailable = cruise_on or self.stinger_limit_selected
+
+    if uses_stinger_scc(self.CP):
+      # Only the isolated factory SCC selects the cluster mode. LIMIT still permits MADS.
+      info = int(scc.vl["SCC11"]["SCCInfoDisplay"]) if valid else 0
+      self.stinger_scc_mode = int(cruise_on), info
+      clu = cp.vl["CLU11"]
+      switching = clu["CF_Clu_CruiseSwMain"] or clu["CF_Clu_SldMainSW"]
+      state.cruiseState.available = state.cruiseState.available and cruise_on and not switching
+      state.cruiseState.nonAdaptive = info == 2
 
   def update(self, can_parsers) -> structs.CarState:
     cp = can_parsers[Bus.pt]

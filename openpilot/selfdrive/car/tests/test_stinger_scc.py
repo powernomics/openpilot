@@ -192,8 +192,33 @@ class TestStingerWiring(unittest.TestCase):
           state = ci.update([(i * 20_000_000, frames)])
           with structs.CarState.from_bytes(state.to_bytes()) as decoded:
             self.assertEqual(decoded.cruiseState.madsAvailable, expected)
-            self.assertEqual(decoded.cruiseState.available, alpha or bool(main))
+            self.assertEqual(decoded.cruiseState.available, bool(main) or (alpha and not modified))
             self.assertFalse(decoded.cruiseState.enabled)
+
+  def test_factory_mode_reaches_cluster_without_changing_personality(self):
+    for modified in (False, True):
+      save_wiring(self.params, modified)
+      ci = self.start(alpha=True)
+      cluster = CANParser(DBC[CAR.KIA_STINGER][Bus.pt], [("SCC11", 50)], 0)
+      control = structs.CarControl.new_message()
+      control.hudControl.leadDistanceBars = 2
+      # CRUISE, press LIMIT before SCC updates, LIMIT, OFF, then non-adaptive cruise.
+      steps = ((1, 0, 0, True), (1, 1, 0, True), (0, 0, 0, True), (0, 1, 0, False), (1, 0, 2, True))
+      for i, (main, button, info, mads) in enumerate(steps, 1):
+        now = i * 20_000_000
+        frames = [self.packer.make_can_msg("SCC11", 2, {"MainMode_ACC": main, "SCCInfoDisplay": info, "TauGapSet": 4}),
+                  self.packer.make_can_msg("SCC11", 0, {"MainMode_ACC": 1 - main}),
+                  self.packer.make_can_msg("CLU11", 0, {"CF_Clu_SldMainSW": button})]
+        cruise = ci.update([(now, frames)]).cruiseState
+        self.assertEqual(cruise.madsAvailable, mads)
+        self.assertEqual(cruise.available, not modified or (bool(main) and not button))
+        self.assertEqual(cruise.nonAdaptive, modified and info == 2)
+        _, sends = ci.apply(control.as_reader(), now)
+        self.assertIn(0x420, cluster.update([(now, sends)]))
+        msg = cluster.vl["SCC11"]
+        self.assertEqual((msg["MainMode_ACC"], msg["SCCInfoDisplay"]), (main, info) if modified else (1, 0))
+        self.assertEqual(msg["TauGapSet"], 2)
+        ci.apply(control.as_reader(), now + 10_000_000)
 
   def test_mads_uses_stock_message_validity(self):
     save_wiring(self.params, modified=True)
