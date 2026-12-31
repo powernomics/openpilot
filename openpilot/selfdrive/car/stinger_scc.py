@@ -1,3 +1,4 @@
+from enum import Enum
 from pathlib import Path
 
 from opendbc.car.hyundai.radar_interface import uses_stinger_scc
@@ -22,20 +23,22 @@ def save_wiring(params, modified: bool) -> None:
     f.write("modified" if modified else "factory")
 
 
-def _camera_path(params) -> Path:
-  return Path(params.get_param_path()).parent / "stinger-dev4-hda-camera"
+class DecelSetting(Enum):
+  CAMERA = "stinger-dev4-hda-camera"
+  SPEED_BUMP = "stinger-dev4-speed-bump-zone8"  # Do not inherit opt-in for the old zone code.
 
+  def path(self, params) -> Path:
+    return Path(params.get_param_path()).parent / self.value
 
-def camera_enabled(params) -> bool:
-  try:
-    return _camera_path(params).read_bytes() == b"1"
-  except OSError:
-    return False
+  def enabled(self, params) -> bool:
+    try:
+      return self.path(params).read_bytes() == b"1"
+    except OSError:
+      return False
 
-
-def save_camera_enabled(params, enabled: bool) -> None:
-  with atomic_write(str(_camera_path(params)), overwrite=True) as f:
-    f.write("1" if enabled else "0")
+  def save(self, params, enabled: bool) -> None:
+    with atomic_write(str(self.path(params)), overwrite=True) as f:
+      f.write("1" if enabled else "0")
 
 
 def apply_stinger_wiring(ci, params) -> None:

@@ -1557,6 +1557,10 @@ public:
 
   inline bool getHdaIndicated() const;
 
+  inline bool getNavSpeedBump() const;
+
+  inline float getNavSpeedBumpTravel() const;
+
 private:
   ::capnp::_::StructReader _reader;
   template <typename, ::capnp::Kind>
@@ -1641,6 +1645,12 @@ public:
 
   inline bool getHdaIndicated();
   inline void setHdaIndicated(bool value);
+
+  inline bool getNavSpeedBump();
+  inline void setNavSpeedBump(bool value);
+
+  inline float getNavSpeedBumpTravel();
+  inline void setNavSpeedBumpTravel(float value);
 
 private:
   ::capnp::_::StructBuilder _builder;
@@ -6554,6 +6564,34 @@ inline bool CarState::CruiseState::Builder::getHdaIndicated() {
 inline void CarState::CruiseState::Builder::setHdaIndicated(bool value) {
   _builder.setDataField<bool>(
       ::capnp::bounded<272>() * ::capnp::ELEMENTS, value);
+}
+
+inline bool CarState::CruiseState::Reader::getNavSpeedBump() const {
+  return _reader.getDataField<bool>(
+      ::capnp::bounded<273>() * ::capnp::ELEMENTS);
+}
+
+inline bool CarState::CruiseState::Builder::getNavSpeedBump() {
+  return _builder.getDataField<bool>(
+      ::capnp::bounded<273>() * ::capnp::ELEMENTS);
+}
+inline void CarState::CruiseState::Builder::setNavSpeedBump(bool value) {
+  _builder.setDataField<bool>(
+      ::capnp::bounded<273>() * ::capnp::ELEMENTS, value);
+}
+
+inline float CarState::CruiseState::Reader::getNavSpeedBumpTravel() const {
+  return _reader.getDataField<float>(
+      ::capnp::bounded<9>() * ::capnp::ELEMENTS);
+}
+
+inline float CarState::CruiseState::Builder::getNavSpeedBumpTravel() {
+  return _builder.getDataField<float>(
+      ::capnp::bounded<9>() * ::capnp::ELEMENTS);
+}
+inline void CarState::CruiseState::Builder::setNavSpeedBumpTravel(float value) {
+  _builder.setDataField<float>(
+      ::capnp::bounded<9>() * ::capnp::ELEMENTS, value);
 }
 
 inline float CarState::CruiseState::Deprecated::Reader::getSpeedOffset() const {

@@ -20,11 +20,47 @@ LCA11_TIMEOUT_NS = 300_000_000
 LCA11_MERGE_WINDOW_NS = 60_000_000  # One 20 Hz message period plus jitter.
 STINGER_CAMERA_SCC_TIMEOUT_NS = 100_000_000
 STINGER_NAV_TIMEOUT_NS = 1_000_000_000
+STINGER_BUMP_TIMEOUT_NS = 500_000_000  # HU_CLU_PE_11/12/13 normally arrive at 5 Hz.
 
 # Cancel button can sometimes be ACC pause/resume button, main button can also enable on some cars
 ENABLE_BUTTONS = (Buttons.RES_ACCEL, Buttons.SET_DECEL, Buttons.CANCEL)
 BUTTONS_DICT = {Buttons.RES_ACCEL: ButtonType.accelCruise, Buttons.SET_DECEL: ButtonType.decelCruise,
                 Buttons.GAP_DIST: ButtonType.gapAdjustCruise, Buttons.CANCEL: ButtonType.cancel}
+
+
+class StingerMedia:
+  """Passively identify a head unit on one RX bus, independent of SCC and camera data."""
+  def __init__(self):
+    self.rx_ns = [0, 0, 0]
+    self.identified = False
+    self.bump = False
+    self.travel = 0.0
+    self.last_ns = 0
+
+  def receive(self, now: int, address: int, data: bytes) -> None:
+    index = address - 0x1E5
+    if len(data) != 8 or now <= 0 or now < self.last_ns or now < self.rx_ns[index]:
+      return
+    if address == 0x1E5:
+      if now - self.rx_ns[0] > STINGER_BUMP_TIMEOUT_NS:
+        self.identified = self.bump = False
+      if not self.bump:
+        self.travel = 0.0
+        self.last_ns = now
+      self.bump = (data[3] & 0x0F) == 8  # HU_CLU_PE_11.Navi_WarningZone (2 is a school zone)
+    self.rx_ns[index] = now
+
+  def update(self, now: int, speed: float) -> bool:
+    if now < self.last_ns or now - self.rx_ns[0] > STINGER_BUMP_TIMEOUT_NS:
+      self.identified = self.bump = False
+      return False
+    # Only HU_CLU_PE_11 carries the zone. Its neighbours identify the source.
+    oldest = min(self.rx_ns)
+    self.identified |= oldest > 0 and now - oldest <= STINGER_BUMP_TIMEOUT_NS
+    if self.bump:
+      self.travel += max(0.0, speed) * (now - self.last_ns) * 1e-9
+    self.last_ns = now
+    return self.identified
 
 
 class CarState(CarStateBase):
@@ -72,8 +108,10 @@ class CarState(CarStateBase):
     self.stinger_limit_selected = False
     self.stinger_mode_button_pressed = True  # Wait for a release before counting a press already held at startup.
     self.scc_can2: CANParser | None = None
-    if CP.carFingerprint == CAR.KIA_STINGER and CP.openpilotLongitudinalControl:
-      self.use_scc_can2()
+    if CP.carFingerprint == CAR.KIA_STINGER:
+      self.stinger_media = [StingerMedia() for _ in range(3)]
+      if CP.openpilotLongitudinalControl:
+        self.use_scc_can2()
 
     # On some cars, CLU15->CF_Clu_VehicleSpeed can oscillate faster than the dash updates. Sample at 5 Hz
     self.cluster_speed = 0

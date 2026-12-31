@@ -22,7 +22,7 @@ from openpilot.selfdrive.controls.lib.stinger_stop_and_go import (CRAWL_STOP_DEC
                                                                  stinger_long_control_ready)
 from openpilot.selfdrive.controls.radard import STINGER_VISION_STOP_SPEED, get_stinger_camera_leads
 from openpilot.selfdrive.car.cruise import StingerCruiseTarget, V_CRUISE_MAX, V_CRUISE_UNSET
-from openpilot.selfdrive.car.stinger_scc import camera_enabled
+from openpilot.selfdrive.car.stinger_scc import DecelSetting
 from openpilot.common.swaglog import cloudlog
 
 J_CRUISE_VALS = [1.6, 1.2, 0.8, 0.6]
@@ -30,6 +30,9 @@ J_CRUISE_BP = [0., 10.0, 25., 40.]
 A_CRUISE_MIN = -0.5
 A_FORCE_DECEL_MIN = -1.2  # unresponsive driver, soft disable
 CONTROL_N_T_IDX = ModelConstants.T_IDXS[:CONTROL_N]
+BUMP_TARGET_KPH = 20.0
+BUMP_TARGET_DISTANCE = 140.0  # m travelled since the first AVN bump warning
+BUMP_MAX_DECEL = 1.2  # m/s², applies only to the AVN request
 
 
 def get_cruise_accel(v_cruise, v_ego, a_cruise_prev, a_target_prev, dt, a_min=A_CRUISE_MIN):
@@ -38,6 +41,14 @@ def get_cruise_accel(v_cruise, v_ego, a_cruise_prev, a_target_prev, dt, a_min=A_
   target_accel = float(np.clip(target_accel, min(a_cruise_prev, a_target_prev) - j_cruise * dt, a_cruise_prev + j_cruise * dt))
 
   return target_accel
+
+
+def stinger_bump_accel(v_ego, target, travel, a_cruise_prev, a_target_prev, dt):
+  # Recompute from measured speed and travel. Near the end the speed error
+  # takes over, so braking eases to zero and the same cap holds through the bump.
+  remaining = max(BUMP_TARGET_DISTANCE - travel, 1.0)
+  decel = min(BUMP_MAX_DECEL, max(v_ego ** 2 - target ** 2, 0.0) / (2.0 * remaining))
+  return get_cruise_accel(target, v_ego, a_cruise_prev, a_target_prev, dt, -decel)
 
 
 def stinger_stopped_lead_accel(cs, lead, a_prev, action_t, stop_distance, dt, previous_gap):
@@ -74,6 +85,7 @@ class LongitudinalPlanner:
     self.v_desired_filter = FirstOrderFilter(init_v, 2.0, self.dt)
     self.use_stinger_scc = uses_stinger_scc(CP)
     self.stinger_camera_enabled = False
+    self.stinger_bump_enabled = False
     self.stinger_long_active = False
     self.stinger_target = StingerCruiseTarget(dt) if self.use_stinger_scc else None
     self.stinger_params = Params() if self.stinger_target is not None else None
@@ -94,7 +106,8 @@ class LongitudinalPlanner:
     if self.stinger_target is not None:
       active = sm['carControl'].longActive
       if active and not self.stinger_long_active:
-        self.stinger_camera_enabled = camera_enabled(self.stinger_params)
+        self.stinger_camera_enabled = DecelSetting.CAMERA.enabled(self.stinger_params)
+        self.stinger_bump_enabled = DecelSetting.SPEED_BUMP.enabled(self.stinger_params)
       self.stinger_long_active = active
       v_cruise_kph = self.stinger_target.update(car_state, v_cruise_kph, active, self.stinger_camera_enabled)
     v_cruise = v_cruise_kph * CV.KPH_TO_MS
@@ -130,6 +143,8 @@ class LongitudinalPlanner:
     queue_blend = 0.0
     vision_stop_distance = None
     action_t = self.CP.longitudinalActuatorDelay + DT_MDL
+    stinger_active = (self.stinger_target is not None and not reset_state and self.stinger_long_active and stinger_long_control_ready(car_state)
+                      and not (car_state.gasPressed or car_state.brakePressed or car_state.regenBraking or sm['controlsState'].forceDecel))
     if self.CP.openpilotLongitudinalControl:
       # SCC provides a measured lead with its own speed and acceleration estimate.
       scc_lead = self.use_stinger_scc and radar_state.leadOne.present and radar_state.leadOne.radar
@@ -146,8 +161,7 @@ class LongitudinalPlanner:
             vision_stop_distance = obstacle["dRel"]
           radar_state = log.RadarState.new_message(leadOne=radar_state.leadOne, leadTwo=obstacle,
                                                    mdMonoTime=radar_state.mdMonoTime, radarErrors=radar_state.radarErrors)
-      approach_active = (lead_valid and not reset_state and sm['carControl'].longActive and stinger_long_control_ready(car_state)
-                         and not (car_state.gasPressed or car_state.brakePressed or car_state.regenBraking or sm['controlsState'].forceDecel))
+      approach_active = lead_valid and stinger_active
       if scc_lead and approach_active and not radar_state.leadTwo.present:
         queue_blend = scc_queue_blend(v_ego, radar_state.leadOne)
         if (queue_blend > 0.0 and sm['controlsState'].longControlState == LongCtrlState.pid
@@ -203,7 +217,12 @@ class LongitudinalPlanner:
     output_a_target_e2e = model_action.desiredAcceleration + curve_offset
     output_should_stop_e2e = model_action.shouldStop
 
-    self.a_cruise = get_cruise_accel(v_cruise, self.v_desired_filter.x, self.a_cruise, self.output_a_target, self.dt, a_cruise_min)
+    cruise_accel = get_cruise_accel(v_cruise, self.v_desired_filter.x, self.a_cruise, a_prev, self.dt, a_cruise_min)
+    if stinger_active and self.stinger_bump_enabled and car_state.cruiseState.navSpeedBump and sm.all_checks(['carState']):
+      target = self.stinger_target.to_actual_kph(BUMP_TARGET_KPH) * CV.KPH_TO_MS
+      bump_accel = stinger_bump_accel(v_ego, target, car_state.cruiseState.navSpeedBumpTravel, self.a_cruise, a_prev, self.dt)
+      cruise_accel = min(cruise_accel, bump_accel)
+    self.a_cruise = cruise_accel
     cruise_should_stop = should_stop(v_ego, self.a_cruise)
 
     output_a_target_e2e = self.accel_boost.update(sm, output_a_target_e2e, curve_offset)

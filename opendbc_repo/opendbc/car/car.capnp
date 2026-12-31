@@ -256,6 +256,8 @@ struct CarState {
     hdaActive @16 :Bool;  # Fresh factory HDA indication
     hdaCameraLimitKph @17 :Int16;  # Positive = confirmed target, 0 = unknown, -1 = explicit zone exit
     hdaIndicated @18 :Bool;  # Factory HDA icon or active signal, display only
+    navSpeedBump @19 :Bool;  # Fresh factory navigation speed bump indication
+    navSpeedBumpTravel @20 :Float32;  # [m] travelled since the first bump indication
 
     deprecated :group {
       speedOffset @3 :Float32;

@@ -8,8 +8,9 @@ from opendbc.car.structs import CarControl, CarState
 from openpilot.cereal import log
 from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_MDL
+from openpilot.selfdrive.car.stinger_scc import DecelSetting
 from openpilot.selfdrive.controls.lib.longcontrol import LongControl
-from openpilot.selfdrive.controls.lib.longitudinal_planner import STOP_DISTANCE, LongitudinalPlanner, stinger_stopped_lead_accel
+from openpilot.selfdrive.controls.lib.longitudinal_planner import STOP_DISTANCE, LongitudinalPlanner, stinger_bump_accel, stinger_stopped_lead_accel
 from openpilot.selfdrive.controls.lib.stinger_stop_and_go import (CRAWL_STOP_DECEL, MIN_GAP, STOP_GAP, scc_queue_blend,
                                                                  stinger_rolling_brake, stinger_scc_approach_brake,
                                                                  stinger_scc_control_lead, stopping_brake)
@@ -18,6 +19,71 @@ from openpilot.selfdrive.controls.lib.stinger_stop_and_go import (CRAWL_STOP_DEC
 def make_lead(distance, relative_speed=0.0, *, radar=True, lead_speed=0.0):
   return log.RadarState.LeadData.new_message(dRel=distance, vRel=relative_speed, vLead=lead_speed,
                                             radar=radar, present=True, radarTrackId=0)
+
+
+class TestStingerSpeedBump(unittest.TestCase):
+  def test_target_at_140_metres(self):
+    # Synthetic 0.5 s actuator delay, flat road and no other braking requests.
+    for kph in (28.3, 40, 50, 60):
+      v, travel, a = kph * CV.KPH_TO_MS, 0.0, 0.0
+      delay = [0.0] * round(0.5 / DT_MDL)
+      for _ in range(round(30 / DT_MDL)):
+        previous = a
+        a = stinger_bump_accel(v, 20 * CV.KPH_TO_MS, travel, previous, previous, DT_MDL)
+        self.assertLessEqual(abs(a - previous), 1.6 * DT_MDL + 1e-6)
+        delay.append(a)
+        next_v = v + delay.pop(0) * DT_MDL
+        travel += (v + next_v) * DT_MDL / 2
+        v = next_v
+        if travel >= 140:
+          break
+        if travel < 115:
+          self.assertGreater(v * CV.MS_TO_KPH, 21)
+      self.assertGreaterEqual(travel, 140)
+      self.assertAlmostEqual(v * CV.MS_TO_KPH, 20, delta=0.5)
+    self.assertEqual(stinger_bump_accel(20, 20 / 3.6, 145, -1.2, -1.2, DT_MDL), -1.2)
+
+  def test_cruise_and_braking_priorities(self):
+    class Messages(dict):
+      logMonoTime = {'carState': 1_000_000_000, 'modelV2': 1_000_000_000}
+
+      def all_checks(self, names):
+        return True
+
+    cp = CarInterface.get_params(CAR.KIA_STINGER, {0: {}, 1: {}, 2: {}}, [], True, False, docs=False)
+    cp.flags |= int(HyundaiFlags.CAMERA_SCC)
+    cs = CarState.new_message(canValid=True, vEgo=12, vEgoCluster=12, vCruise=80, gearShifter='drive')
+    cs.cruiseState.available = cs.cruiseState.navSpeedBump = True
+    model = log.ModelDataV2.new_message()
+    model.init("leadsV3", 2)
+    controls = SimpleNamespace(longControlState=CarControl.Actuators.LongControlState.pid, forceDecel=False)
+    sm = Messages(carState=cs, modelV2=model, radarState=log.RadarState.new_message(), controlsState=controls,
+                  carControl=SimpleNamespace(longActive=True), vehicleParameters=SimpleNamespace(roll=0.0),
+                  selfdriveState=SimpleNamespace(personality=log.LongitudinalPersonality.standard))
+
+    def plan(bump=True, camera=False):
+      planner = LongitudinalPlanner(cp, init_v=cs.vEgo)
+      with patch.object(DecelSetting, 'enabled', lambda setting, params: camera if setting is DecelSetting.CAMERA else bump):
+        planner.update(sm)
+      return planner
+
+    self.assertGreater(plan(False).a_cruise, 0.0)
+    self.assertLess(plan().a_cruise, 0.0)
+    cs.cruiseState.hdaCameraLimitKph = 60
+    planner = plan(camera=True)
+    self.assertLess(planner.a_cruise, 0.0)
+    self.assertEqual((planner.stinger_target.camera_limit, cs.vCruise), (60, 80))
+    model.action.desiredAcceleration = -2.5
+    self.assertLessEqual(plan().output_a_target, -2.5)
+    cs.gasPressed = True
+    self.assertGreater(plan().a_cruise, 0.0)
+    cs.gasPressed = False
+    cs.cruiseState.navSpeedBump = False
+    self.assertGreater(plan().a_cruise, 0.0)
+    cs.cruiseState.navSpeedBump = True
+    cs.vCruise = 10
+    cs.vEgo = cs.vEgoCluster = 4
+    self.assertEqual(plan().a_cruise, plan(False).a_cruise)
 
 
 class TestStingerStoppedLead(unittest.TestCase):

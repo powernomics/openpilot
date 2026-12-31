@@ -26,6 +26,27 @@ class TestStingerBlindSpots(unittest.TestCase):
       self.assertEqual([call.args[1] for call in draw.call_args_list], expected)
 
 
+class TestStingerSpeedBump(unittest.TestCase):
+  def test_sign_tracks_current_sample_independently_of_camera_and_longitudinal_control(self):
+    from opendbc.car.structs import car
+    from openpilot.selfdrive.ui.onroad import hud_renderer
+
+    state = self.enterContext(patch.object(hud_renderer, "ui_state"))
+    state.CP.carFingerprint = hud_renderer.HYUNDAI.KIA_STINGER
+    state.CP.openpilotLongitudinalControl = False
+    state.received_since_started.side_effect = lambda service: service == "carState"
+    state.sm.all_checks.return_value = False
+    with patch.object(hud_renderer.gui_app, "font"):
+      renderer = hud_renderer.HudRenderer()
+    for bump, camera, valid in ((False, True, True), (True, False, True), (False, False, True), (True, True, True), (True, True, False)):
+      cs = car.CarState.new_message(canValid=valid, cruiseState={"navSpeedBump": bump, "navCamera": camera})
+      state.sm.__getitem__.return_value = cs
+      state.stinger_car_state = cs if valid else None
+      renderer._update_state()
+      self.assertEqual(renderer.nav_speed_bump, bump and valid)
+      self.assertEqual(renderer.nav_camera, camera and valid)
+
+
 class TestStingerKoreanUI(unittest.TestCase):
   def setUp(self):
     self.enterContext(patch.dict(vars(multilang)))

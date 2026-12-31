@@ -32,14 +32,28 @@ class CarInterface(CarInterfaceBase):
       _ = scc.vl["SCC11"]
       addresses = (0x420, 0x421) if scc.bus == 2 else (0x420,)
       # A truncated Navi_HU decodes a missing camera bit as an explicit zone exit.
-      can_packets = [(t, [m for m in frames if (m[2] != scc.bus or m[0] not in addresses or len(m[1]) == 8)
-                          and (m[0] not in STINGER_NAV_LENGTHS or len(m[1]) == STINGER_NAV_LENGTHS[m[0]])])
-                     for t, frames in can_packets]
+      filtered = []
+      for t, frames in can_packets:
+        valid = []
+        for frame in frames:
+          address, data, src = frame
+          if address in (0x1E5, 0x1E6, 0x1E7) and src in (0, 1, 2):
+            self.CS.stinger_media[src].receive(t, address, data)
+          if ((src != scc.bus or address not in addresses or len(data) == 8)
+              and (address not in STINGER_NAV_LENGTHS or len(data) == STINGER_NAV_LENGTHS[address])):
+            valid.append(frame)
+        filtered.append((t, valid))
+      can_packets = filtered
       if self.CS.scc_can2 is not None:
         self.CS.scc_can2.update(can_packets)
       previous = self.CS.out.cruiseState
       state = super().update(can_packets)
       self.CS.update_stinger_mode(self.can_parsers, scc, state, previous)
+      if can_packets:
+        sources = [m for m in self.CS.stinger_media if m.update(can_packets[-1][0], state.vEgo)]
+        if len(sources) == 1 and sources[0].bump:
+          state.cruiseState.navSpeedBump = True
+          state.cruiseState.navSpeedBumpTravel = sources[0].travel
       return state
     return super().update(can_packets)
 
