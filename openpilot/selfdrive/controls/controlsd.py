@@ -19,6 +19,7 @@ from opendbc.safety import ALTERNATIVE_EXPERIENCE
 from openpilot.selfdrive.controls.lib.stinger_stop_and_go import stinger_long_control_ready, stinger_scc_approach_brake, stinger_scc_control_lead
 from openpilot.selfdrive.controls.lib.drive_helpers import clip_curvature
 from openpilot.selfdrive.controls.lib.stinger_lane_centering import smooth_stinger_lane_curvature
+from openpilot.selfdrive.controls.lib.stinger_manual_steering import StingerManualSteering
 from openpilot.selfdrive.controls.lib.latcontrol import LatControl
 from openpilot.selfdrive.controls.lib.latcontrol_pid import LatControlPID
 from openpilot.selfdrive.controls.lib.latcontrol_angle import LatControlAngle, STEER_ANGLE_SATURATION_THRESHOLD
@@ -59,7 +60,8 @@ class Controls:
     self.steer_limited_by_safety = False
     self.curvature = 0.0
     self.desired_curvature = 0.0
-    self.use_stinger_curvature_filter = self.CP.carFingerprint == HYUNDAI.KIA_STINGER
+    self.is_stinger = self.CP.carFingerprint == HYUNDAI.KIA_STINGER
+    self.stinger_manual_steering = StingerManualSteering() if self.is_stinger and self.use_mads else None
 
     self.pose_calibrator = PoseCalibrator()
     self.calibrated_pose: Pose | None = None
@@ -111,9 +113,16 @@ class Controls:
 
     # Check which actuators can be enabled
     standstill = abs(CS.vEgo) <= max(self.CP.minSteerSpeed, 0.3) or CS.standstill
-    lat_active = self.sm['selfdriveStateSP'].mads.active if self.use_mads else self.sm['selfdriveState'].active
+    mads = self.sm['selfdriveStateSP'].mads if self.use_mads else None
+    lat_active = mads.active if mads is not None else self.sm['selfdriveState'].active
     CC.latActive = lat_active and not CS.steerFaultTemporary and not CS.steerFaultPermanent and \
                    (not standstill or self.CP.steerAtStandstill)
+    steering_limited = self.steer_limited_by_safety
+    handoff = self.stinger_manual_steering
+    if handoff is not None:
+      CC.latActive = handoff.update(CS, mads.available and mads.enabled, CC.latActive,
+                                    self.sm.all_checks(['carState', 'selfdriveStateSP']), self.sm.updated['carState'])
+      steering_limited |= handoff.limiting
     CC.longActive = CC.enabled and not any(e.overrideLongitudinal for e in self.sm['onroadEvents']) and self.CP.openpilotLongitudinalControl
 
     actuators = CC.actuators
@@ -148,19 +157,18 @@ class Controls:
     else:
       new_desired_curvature = model_v2.action.desiredCurvature if CC.latActive else self.curvature
       # Waiting for a lane change still uses the lane-keeping target.
-      if (self.use_stinger_curvature_filter and CC.latActive and CS.canValid
+      if (self.is_stinger and CC.latActive and CS.canValid
           and model_v2.meta.laneChangeState in (LaneChangeState.off, LaneChangeState.preLaneChange)
-          and not (CS.steeringPressed or self.steer_limited_by_safety or model_v2.meta.hardBrakePredicted)
+          and not (CS.steeringPressed or steering_limited or model_v2.meta.hardBrakePredicted)
           and self.sm.all_checks(['modelV2', 'carState'])):
         new_desired_curvature = smooth_stinger_lane_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature)
     self.desired_curvature, curvature_limited = clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll)
     lat_delay = self.sm["lateralDelay"].lateralDelay + LAT_SMOOTH_SECONDS
 
     actuators.curvature = self.desired_curvature
-    steer, lateral_output, lac_log = self.LaC.update(CC.latActive, CS, self.VM, lp,
-                                                     self.steer_limited_by_safety, self.desired_curvature,
-                                                     curvature_limited, lat_delay)
-    actuators.torque = float(steer)
+    steer, lateral_output, lac_log = self.LaC.update(CC.latActive, CS, self.VM, lp, steering_limited,
+                                                     self.desired_curvature, curvature_limited, lat_delay)
+    actuators.torque = float(handoff.limit_torque(steer) if handoff is not None else steer)
     if self.CP.steerControlType == car.CarParams.SteerControlType.curvature:
       actuators.curvature = float(lateral_output)
     else:

@@ -7,7 +7,7 @@ from opendbc.can import CANPacker, CANParser
 from opendbc.car import Bus, gen_empty_fingerprint, structs
 from opendbc.car.hyundai.interface import CarInterface
 from opendbc.car.hyundai.values import CAR, DBC, Buttons, HyundaiFlags, HyundaiSafetyFlags
-from openpilot.selfdrive.car.cruise import StingerCruiseTarget
+from openpilot.selfdrive.car.cruise import StingerCruiseTarget, VCruiseHelper
 from openpilot.selfdrive.car.stinger_scc import (apply_stinger_wiring, camera_enabled, create_radar_interface, has_modified_wiring,
                                                 save_camera_enabled, save_wiring, wiring_path)
 
@@ -108,6 +108,34 @@ class TestStingerWiring(unittest.TestCase):
     ), 1):
       cruise = ci.update([(i * 20_000_000, frames)]).cruiseState
       self.assertEqual((cruise.navCameraSpeedKph, cruise.navCamera, cruise.hdaCameraLimitKph), (sign, icon, cap), i)
+
+  def test_cluster_speed_on_initial_set_and_gas_override(self):
+    for modified, initial, override in ((False, 95, 105), (True, 100, 110)):
+      save_wiring(self.params, modified)
+      cruise = VCruiseHelper(self.new_interface(alpha=True).CP)
+      cs = structs.CarState.new_message(canValid=True, vEgo=95 / 3.6, vEgoCluster=100 / 3.6)
+      cs.cruiseState.available = True
+      cruise.initialize_v_cruise(cs, 40)
+      self.assertEqual((cruise.v_cruise_kph, cruise.v_cruise_cluster_kph), (initial, initial))
+
+      cs.gasPressed = True
+      cs.vEgo, cs.vEgoCluster = 105 / 3.6, 110 / 3.6
+      for pressed in (True, False):
+        cs.buttonEvents = [{"type": "decelCruise", "pressed": pressed}]
+        cruise.update_v_cruise(cs, enabled=True, is_metric=True)
+      self.assertEqual((cruise.v_cruise_kph, cruise.v_cruise_cluster_kph), (override, override))
+
+  def test_cluster_bias_applied_once_with_and_without_camera(self):
+    target = StingerCruiseTarget(0.05)
+    cs = structs.CarState.new_message(canValid=True, vEgo=95 / 3.6, vEgoCluster=100 / 3.6, vCruise=100)
+    for enabled, limit, expected in ((False, 80, 95), (True, 80, 75), (True, 0, 75), (True, -1, 95), (True, 120, 95)):
+      cs.cruiseState.hdaCameraLimitKph = limit
+      self.assertAlmostEqual(target.update(cs, 100, True, enabled), expected, places=4)
+      self.assertEqual(cs.vCruise, 100)
+    self.assertEqual(target.update(cs, 100, False), 100)
+    for displayed in (90, 140):
+      cs.vEgoCluster = displayed / 3.6
+      self.assertEqual(target.update(cs, 100, True), 100)
 
   def test_camera_limit_hold_and_release(self):
     self.assertFalse(camera_enabled(self.params))

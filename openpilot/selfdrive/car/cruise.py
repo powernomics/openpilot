@@ -1,6 +1,7 @@
 import math
 import numpy as np
 
+from opendbc.car.hyundai.radar_interface import uses_stinger_scc
 from opendbc.car.structs import car
 from openpilot.common.constants import CV
 from openpilot.common.filter_simple import FirstOrderFilter
@@ -65,8 +66,7 @@ class StingerCruiseTarget:
 
     if self.camera_limit:
       set_kph = min(set_kph, self.camera_limit)
-      return min(set_kph, max(V_CRUISE_MIN, set_kph - self.bias.x))
-    return set_kph  # Keep the original dev4 cruise target outside a confirmed zone.
+    return min(set_kph, max(V_CRUISE_MIN, set_kph - self.bias.x))
 
 
 class VCruiseHelper:
@@ -81,6 +81,9 @@ class VCruiseHelper:
   @property
   def v_cruise_initialized(self):
     return self.v_cruise_kph != V_CRUISE_UNSET
+
+  def _current_speed_kph(self, CS):
+    return stinger_display_speed(CS) if uses_stinger_scc(self.CP) else CS.vEgo * CV.MS_TO_KPH
 
   def update_v_cruise(self, CS, enabled, is_metric):
     self.v_cruise_kph_last = self.v_cruise_kph
@@ -146,9 +149,9 @@ class VCruiseHelper:
     else:
       self.v_cruise_kph += v_cruise_delta * CRUISE_INTERVAL_SIGN[button_type]
 
-    # If set is pressed while overriding, clip cruise speed to minimum of vEgo
+    # SET during accelerator override must not select a speed below the current speed.
     if CS.gasPressed and button_type in (ButtonType.decelCruise, ButtonType.setCruise):
-      self.v_cruise_kph = max(self.v_cruise_kph, CS.vEgo * CV.MS_TO_KPH)
+      self.v_cruise_kph = max(self.v_cruise_kph, self._current_speed_kph(CS))
 
     self.v_cruise_kph = np.clip(round(self.v_cruise_kph, 1), V_CRUISE_MIN, V_CRUISE_MAX)
 
@@ -172,6 +175,6 @@ class VCruiseHelper:
     if any(b.type in (ButtonType.accelCruise, ButtonType.resumeCruise) for b in CS.buttonEvents) and self.v_cruise_initialized:
       self.v_cruise_kph = self.v_cruise_kph_last
     else:
-      self.v_cruise_kph = int(round(np.clip(max(CS.vEgo * CV.MS_TO_KPH, initial_speed), V_CRUISE_INITIAL, V_CRUISE_MAX)))
+      self.v_cruise_kph = int(round(np.clip(max(self._current_speed_kph(CS), initial_speed), V_CRUISE_INITIAL, V_CRUISE_MAX)))
 
     self.v_cruise_cluster_kph = self.v_cruise_kph
