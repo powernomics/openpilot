@@ -13,7 +13,7 @@ SIDEBAR_WIDTH = 300
 METRIC_HEIGHT = 126
 METRIC_WIDTH = 240
 METRIC_MARGIN = 30
-FONT_SIZE = 35
+FONT_SIZE = 48
 
 SETTINGS_BTN = rl.Rectangle(50, 35, 200, 117)
 HOME_BTN = rl.Rectangle(60, 860, 180, 180)
@@ -59,6 +59,11 @@ class MetricData:
     self.label = label
     self.value = value
     self.color = color
+
+
+def _fit_font_size(font: rl.Font, max_width: float, *lines: str) -> int:
+  width = max(measure_text_cached(font, line, FONT_SIZE).x for line in lines)
+  return FONT_SIZE if width <= max_width else int(FONT_SIZE * max_width / width)
 
 
 class Sidebar(Widget):
@@ -192,9 +197,11 @@ class Sidebar(Widget):
       rl.draw_circle(x, y, dot_size // 2, color)
 
     # Network type text
-    text_y = rect.y + 247
-    text_pos = rl.Vector2(rect.x + 58, text_y)
-    rl.draw_text_ex(self._font_regular, tr(self._net_type), text_pos, FONT_SIZE, 0, Colors.WHITE)
+    text = tr(self._net_type)
+    right = self._mic_indicator_rect.x - 8 if self._recording_audio else rect.x + rect.width - METRIC_MARGIN
+    font_size = _fit_font_size(self._font_regular, right - x_start, text)
+    text_pos = rl.Vector2(x_start, rect.y + 265 - font_size * FONT_SCALE / 2)
+    rl.draw_text_ex(self._font_regular, text, text_pos, font_size, 0, Colors.WHITE)
 
   def _draw_metrics(self, rect: rl.Rectangle):
     metrics = [(self._temp_status, 338), (self._panda_status, 496), (self._connect_status, 654)]
@@ -214,13 +221,12 @@ class Sidebar(Widget):
     rl.draw_rectangle_rounded_lines_ex(metric_rect, 0.3, 10, 2, Colors.METRIC_BORDER)
 
     # Draw label and value
-    labels = [tr(metric.label), tr(metric.value)]
-    text_y = metric_rect.y + (metric_rect.height / 2 - len(labels) * FONT_SIZE * FONT_SCALE)
+    labels = (tr(metric.label), tr(metric.value))
+    text_width = metric_rect.width - 22
+    font_size = _fit_font_size(self._font_bold, text_width - 16, *labels)
+    text_y = metric_rect.y + metric_rect.height / 2 - font_size * FONT_SCALE
     for text in labels:
-      text_size = measure_text_cached(self._font_bold, text, FONT_SIZE)
+      text_size = measure_text_cached(self._font_bold, text, font_size)
+      text_pos = rl.Vector2(metric_rect.x + 22 + (text_width - text_size.x) / 2, text_y)
+      rl.draw_text_ex(self._font_bold, text, text_pos, font_size, 0, Colors.WHITE)
       text_y += text_size.y
-      text_pos = rl.Vector2(
-        metric_rect.x + 22 + (metric_rect.width - 22 - text_size.x) / 2,
-        text_y
-      )
-      rl.draw_text_ex(self._font_bold, text, text_pos, FONT_SIZE, 0, Colors.WHITE)
