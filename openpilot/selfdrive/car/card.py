@@ -16,11 +16,12 @@ from opendbc.car import DT_CTRL, structs
 from opendbc.car.can_definitions import CanData, CanRecvCallable, CanSendCallable
 from opendbc.car.carlog import carlog
 from opendbc.car.fw_versions import ObdCallback
-from opendbc.car.car_helpers import get_car, interfaces
+from opendbc.car.car_helpers import get_car
 from opendbc.car.interfaces import CarInterfaceBase, RadarInterfaceBase
 from openpilot.selfdrive.pandad import can_capnp_to_list, can_list_to_can_capnp
 from openpilot.selfdrive.car.cruise import VCruiseHelper
-from openpilot.selfdrive.car.stinger_scc import apply_stinger_wiring
+from openpilot.selfdrive.car.stinger_scc import apply_stinger_wiring, create_radar_interface
+from openpilot.sunnypilot.mads.helpers import apply_stinger_mads
 
 REPLAY = "REPLAY" in os.environ
 
@@ -101,7 +102,7 @@ class Car:
 
       self.CI = get_car(*self.can_callbacks, obd_callback(self.params), alpha_long_allowed, is_release, cached_params)
       apply_stinger_wiring(self.CI, self.params)
-      self.RI = interfaces[self.CI.CP.carFingerprint].RadarInterface(self.CI.CP)
+      self.RI = create_radar_interface(self.CI)
       self.CP = self.CI.CP
 
       # continue onto next fingerprinting step in pandad
@@ -119,6 +120,8 @@ class Car:
       safety_config = structs.CarParams.SafetyConfig()
       safety_config.safetyModel = structs.CarParams.SafetyModel.noOutput
       self.CP.safetyConfigs = [safety_config]
+    else:
+      apply_stinger_mads(self.CP, self.params)
 
     if self.CP.secOcRequired:
       # Copy user key if available

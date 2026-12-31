@@ -585,6 +585,10 @@ msgid "Standard"
 msgstr "표준"
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Stinger steering assist in CRUISE or LIMIT. Requires matching Panda firmware. Changes apply next drive."
+msgstr "스팅어의 CRUISE 또는 LIMIT 모드에서 조향을 보조합니다. 호환되는 Panda 펌웨어가 필요하며 변경 사항은 다음 주행부터 적용됩니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
 msgid "Stinger SCC wiring"
 msgstr "스팅어 SCC 배선"
 

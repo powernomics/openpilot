@@ -35,6 +35,9 @@ class CarInterface(CarInterfaceBase):
         self.CS.scc_can2.update(packets)
       if self.CS.scc_can2 is None or self.CP.flags & HyundaiFlags.CAMERA_SCC:
         can_packets = packets
+      state = super().update(can_packets)
+      state.cruiseState.madsAvailable = self.CS.stinger_mads_mode_available(self.can_parsers, scc, state.canTimeout)
+      return state
     return super().update(can_packets)
 
   @staticmethod

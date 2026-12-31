@@ -250,6 +250,7 @@ struct CarState {
     sccObjValid @10 :Bool;            # ObjValid from the last SCC11
     sccObjStatus @11 :UInt8;          # Raw ACC_ObjStatus (0-3)
     scc11MonoTime @12 :UInt64;        # Last SCC11 reception [ns], zero before first reception
+    madsAvailable @13 :Bool;          # Factory CRUISE or LIMIT selected
 
     deprecated :group {
       speedOffset @3 :Float32;

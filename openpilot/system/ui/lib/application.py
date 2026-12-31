@@ -2,6 +2,7 @@ import atexit
 import math
 import os
 import queue
+import re
 import time
 import signal
 import sys
@@ -69,9 +70,12 @@ FONT_SCALE = 1.242 if BIG_UI else 1.16
 ASSETS_DIR = files("openpilot.selfdrive").joinpath("assets")
 FONT_DIR = ASSETS_DIR.joinpath("fonts")
 EXTRA_FONT_CHARS = "–‑✓×°§•X⚙✕◀▶✔⌫⇧␣○●↳çêüñ–‑✓×°§•€£¥"
-NOTO_FONTS = {
+HANGUL_RUN = re.compile(r"([\u1100-\u11ff\u3130-\u318f\ua960-\ua97f\uac00-\ud7ff\uffa0-\uffdc]+)")
+HANGUL_GLYPHS_PER_PAGE = 64
+KOREAN_SYMBOL_FONT = "OpenpilotKoreanUI-Regular.ttf"
+FALLBACK_FONTS = {
   "ja": "NotoSansCJKjp-Regular.otf",
-  "ko": "NotoSansCJKkr-Regular.otf",
+  "ko": "KoPubWorldDotumMedium.ttf",
   "th": "NotoSansThai-Regular.ttf",
   "zh-CHS": "NotoSansCJKsc-Regular.otf",
   "zh-CHT": "NotoSansCJKtc-Regular.otf",
@@ -82,6 +86,7 @@ class FontWeight(StrEnum):
   NORMAL = "Inter-Regular.ttf" if BIG_UI else "Inter-Medium.ttf"
   MEDIUM = "Inter-Medium.ttf"
   BOLD = "Inter-Bold.ttf"
+  ALERT = "Inter-ExtraBold.ttf"
   SEMI_BOLD = "Inter-SemiBold.ttf"
   UNIFONT = "unifont.otf"
 
@@ -104,8 +109,10 @@ class TextAlignmentVertical(IntEnum):
 
 
 def font_fallback(font: rl.Font) -> rl.Font:
-  """Use a Noto fallback for languages not covered by Inter."""
+  """Use a language-specific fallback for languages not covered by Inter."""
   if multilang.requires_font_fallback():
+    if multilang.language == "ko":
+      return gui_app.fallback_font(KOREAN_SYMBOL_FONT)
     return gui_app.fallback_font()
   return font
 
@@ -195,6 +202,8 @@ class GuiApplication:
 
     self._fonts: dict[FontWeight, rl.Font] = {}
     self._fallback_fonts: dict[str, rl.Font] = {}
+    self._hangul_menu_chars: set[str] = set()
+    self._hangul_pages: dict[int, rl.Font] = {}
     self._font_chars: set[str] = set()
     self._width = width if width is not None else GuiApplication._default_width()
     self._height = height if height is not None else GuiApplication._default_height()
@@ -554,9 +563,10 @@ class GuiApplication:
     for font in self._fonts.values():
       rl.unload_font(font)
     self._fonts = {}
-    for font in self._fallback_fonts.values():
+    for font in (*self._fallback_fonts.values(), *self._hangul_pages.values()):
       rl.unload_font(font)
-    self._fallback_fonts = {}
+    self._fallback_fonts.clear()
+    self._hangul_pages.clear()
 
     if not PC:
       self._mouse.stop()
@@ -663,18 +673,37 @@ class GuiApplication:
   def font_chars(self) -> set[str]:
     return self._font_chars
 
-  def fallback_font(self) -> rl.Font:
+  def fallback_font(self, filename: str | None = None) -> rl.Font:
     language = multilang.language
-    if language not in self._fallback_fonts:
+    filename = FALLBACK_FONTS[language] if filename is None else filename
+    if filename not in self._fallback_fonts:
       chars = set(map(chr, range(32, 127))) | set(EXTRA_FONT_CHARS)
       chars.update(TRANSLATIONS_DIR.joinpath(f"app_{language}.po").read_text(encoding="utf-8"))
-      codepoints = sorted(map(ord, chars))
-      with as_file(FONT_DIR) as fspath:
-        font = rl.load_font_ex((fspath / NOTO_FONTS[language]).as_posix(), 48,
-                               codepoints, len(codepoints))
-      rl.set_texture_filter(font.texture, rl.TextureFilter.TEXTURE_FILTER_BILINEAR)
-      self._fallback_fonts[language] = font
-    return self._fallback_fonts[language]
+      if filename == FALLBACK_FONTS["ko"]:
+        chars = {char for char in chars if HANGUL_RUN.fullmatch(char)} | {"?"}
+        self._hangul_menu_chars = chars
+      self._fallback_fonts[filename] = self._load_fallback_font(filename, sorted(map(ord, chars)))
+    return self._fallback_fonts[filename]
+
+  def hangul_font(self, char: str) -> rl.Font:
+    menu_font = self.fallback_font(FALLBACK_FONTS["ko"])
+    if char in self._hangul_menu_chars:
+      return menu_font
+
+    # Wi-Fi names can use Hangul outside the menu translations. Load those glyphs in small pages on demand.
+    start = ord(char) // HANGUL_GLYPHS_PER_PAGE * HANGUL_GLYPHS_PER_PAGE
+    if start not in self._hangul_pages:
+      codepoints = [ord("?")]
+      codepoints.extend(cp for cp in range(start, start + HANGUL_GLYPHS_PER_PAGE) if HANGUL_RUN.fullmatch(chr(cp)))
+      self._hangul_pages[start] = self._load_fallback_font(FALLBACK_FONTS["ko"], codepoints)
+    return self._hangul_pages[start]
+
+  @staticmethod
+  def _load_fallback_font(filename: str, codepoints: list[int]) -> rl.Font:
+    with as_file(FONT_DIR) as fspath:
+      font = rl.load_font_ex((fspath / filename).as_posix(), 48, codepoints, len(codepoints))
+    rl.set_texture_filter(font.texture, rl.TextureFilter.TEXTURE_FILTER_BILINEAR)
+    return font
 
   @property
   def width(self):
@@ -707,11 +736,26 @@ class GuiApplication:
 
   def _patch_text_functions(self):
     # Wrap raylib text APIs to apply a global text size scale so our px sizes match Qt
+    from openpilot.system.ui.lib.text_measure import layout_korean_text
+
     orig_draw_text_ex = vars(rl).setdefault("_orig_draw_text_ex", rl.draw_text_ex)
 
     def _draw_text_ex_scaled(font, text, position, font_size, spacing, tint):
+      bold_alert = multilang.language == "ko" and font is self._fonts.get(FontWeight.ALERT)
       font = font_fallback(font)
-      return orig_draw_text_ex(font, text, position, font_size * FONT_SCALE, spacing, tint)
+      font_size *= FONT_SCALE
+      layout = layout_korean_text(font, text, font_size, spacing)
+      if layout is None and not bold_alert:
+        return orig_draw_text_ex(font, text, position, font_size, spacing, tint)
+      runs = layout[0] if layout is not None else ((font, text, 0.0, 0.0),)
+      for run_font, run, x, y in runs:
+        run_position = rl.Vector2(position.x + x, position.y + y)
+        orig_draw_text_ex(run_font, run, run_position, font_size, spacing, tint)
+        if bold_alert:
+          # Bold rendering for the Korean fallback fonts uses their existing glyph metrics.
+          stroke = font_size * 0.018
+          for offset in (-stroke, stroke):
+            orig_draw_text_ex(run_font, run, rl.Vector2(run_position.x + offset, run_position.y), font_size, spacing, tint)
 
     vars(rl).update(draw_text_ex=_draw_text_ex_scaled)
 

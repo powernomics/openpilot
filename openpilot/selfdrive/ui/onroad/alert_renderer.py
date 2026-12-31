@@ -1,6 +1,6 @@
 import time
 import raylib_nb as rl
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from openpilot.cereal import messaging, log
 from opendbc.car.structs import car
 from openpilot.selfdrive.ui.ui_state import ui_state
@@ -30,6 +30,13 @@ ALERT_HEIGHTS = {
 
 SELFDRIVE_STATE_TIMEOUT = 5  # Seconds
 SELFDRIVE_UNRESPONSIVE_TIMEOUT = 10  # Seconds
+
+HIDDEN_LANE_MESSAGES = {
+  "차선변경 · 30km/h 이상에서 가능",
+  "차선변경 불가 · 조향보조 꺼짐",
+  "차선변경 · 방향지시등 다시 켜세요",
+  "추가 변경 시 방향지시등 다시 켜세요",
+}
 
 # Constants
 ALERT_COLORS = {
@@ -106,20 +113,36 @@ def get_alert(sm: messaging.SubMaster) -> Alert | None:
                visual_alert=ss.alertHudVisual, alert_type=ss.alertType)
 
 
+def lane_change_alert(sm, alert: Alert | None) -> Alert | None:
+  if not (sm.valid["modelV2"] and sm.alive["modelV2"] and ui_state.received_since_started("modelV2")):
+    return alert
+  text = sm["modelV2"].meta.stingerLaneStatus
+  if not text or text in HIDDEN_LANE_MESSAGES:
+    return alert
+  if not (sm.valid["carState"] and sm.alive["carState"] and sm["carState"].canValid):
+    return alert
+  if alert is None:
+    return Alert(text1=text, size=AlertSize.small, status=AlertStatus.normal)
+  if alert.size == AlertSize.small and alert.status != AlertStatus.critical:
+    if ((alert.alert_type == "laneChangeBlocked/warning" and text.endswith("후측방 차량 감지")) or
+        (alert.alert_type == "laneChange/warning" and text.endswith("차선변경 중"))):
+      return replace(alert, text1=text)
+  return alert
+
+
 class AlertRenderer(Widget):
   def __init__(self):
     super().__init__()
-    self.font_regular: rl.Font = gui_app.font(FontWeight.NORMAL)
-    self.font_bold: rl.Font = gui_app.font(FontWeight.BOLD)
+    self.font_bold: rl.Font = gui_app.font(FontWeight.ALERT)
 
     # font size is set dynamically
-    self._full_text1_label = Label("", font_size=0, font_weight=FontWeight.BOLD, text_alignment=TextAlignment.CENTER,
+    self._full_text1_label = Label("", font_size=0, font_weight=FontWeight.ALERT, text_alignment=TextAlignment.CENTER,
                                    text_alignment_vertical=TextAlignmentVertical.TOP)
-    self._full_text2_label = Label("", font_size=ALERT_FONT_BIG, text_alignment=TextAlignment.CENTER,
+    self._full_text2_label = Label("", font_size=ALERT_FONT_BIG, font_weight=FontWeight.ALERT, text_alignment=TextAlignment.CENTER,
                                    text_alignment_vertical=TextAlignmentVertical.TOP)
 
   def _render(self, rect: rl.Rectangle):
-    alert = get_alert(ui_state.sm)
+    alert = lane_change_alert(ui_state.sm, get_alert(ui_state.sm))
     if not alert:
       return
 
@@ -158,7 +181,7 @@ class AlertRenderer(Widget):
     elif alert.size == AlertSize.mid:
       self._draw_centered(alert.text1, rect, self.font_bold, ALERT_FONT_BIG, center_y=False)
       rect.y += ALERT_FONT_BIG + ALERT_LINE_SPACING
-      self._draw_centered(alert.text2, rect, self.font_regular, ALERT_FONT_SMALL, center_y=False)
+      self._draw_centered(alert.text2, rect, self.font_bold, ALERT_FONT_SMALL, center_y=False)
 
     else:
       is_long = len(alert.text1) > 15

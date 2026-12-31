@@ -11,7 +11,10 @@ from openpilot.common.realtime import config_realtime_process, DT_CTRL, Priority
 from openpilot.common.swaglog import cloudlog
 
 from opendbc.car.car_helpers import interfaces
+from opendbc.car.hyundai.radar_interface import uses_stinger_scc
 from opendbc.car.vehicle_model import VehicleModel
+from opendbc.safety import ALTERNATIVE_EXPERIENCE
+from openpilot.selfdrive.controls.lib.stinger_stop_and_go import stinger_long_control_ready, stinger_scc_approach_brake, stinger_scc_control_lead
 from openpilot.selfdrive.controls.lib.drive_helpers import clip_curvature
 from openpilot.selfdrive.controls.lib.latcontrol import LatControl
 from openpilot.selfdrive.controls.lib.latcontrol_pid import LatControlPID
@@ -38,9 +41,16 @@ class Controls:
 
     self.CI = interfaces[self.CP.carFingerprint](self.CP)
 
-    self.sm = messaging.SubMaster(['lateralDelay', 'vehicleParameters', 'lateralTorqueParameters', 'modelV2', 'selfdriveState',
-                                   'extrinsicsCalibration', 'deviceMotion', 'longitudinalPlan', 'lateralManeuverPlan', 'carState', 'carOutput',
-                                   'driverMonitoringState', 'onroadEvents', 'driverAssistance'], poll='selfdriveState')
+    services = ['lateralDelay', 'vehicleParameters', 'lateralTorqueParameters', 'modelV2', 'selfdriveState',
+                'extrinsicsCalibration', 'deviceMotion', 'longitudinalPlan', 'lateralManeuverPlan', 'carState', 'carOutput',
+                'driverMonitoringState', 'onroadEvents', 'driverAssistance']
+    self.use_stinger_scc_long = uses_stinger_scc(self.CP)
+    if self.use_stinger_scc_long:
+      services.append('radarTracks')
+    self.use_mads = bool(self.CP.alternativeExperience & ALTERNATIVE_EXPERIENCE.ENABLE_MADS)
+    if self.use_mads:
+      services.append('selfdriveStateSP')
+    self.sm = messaging.SubMaster(services, poll='selfdriveState')
     self.pm = messaging.PubMaster(['carControl', 'controlsState'])
 
     self.steer_limited_by_safety = False
@@ -97,7 +107,8 @@ class Controls:
 
     # Check which actuators can be enabled
     standstill = abs(CS.vEgo) <= max(self.CP.minSteerSpeed, 0.3) or CS.standstill
-    CC.latActive = self.sm['selfdriveState'].active and not CS.steerFaultTemporary and not CS.steerFaultPermanent and \
+    lat_active = self.sm['selfdriveStateSP'].mads.active if self.use_mads else self.sm['selfdriveState'].active
+    CC.latActive = lat_active and not CS.steerFaultTemporary and not CS.steerFaultPermanent and \
                    (not standstill or self.CP.steerAtStandstill)
     CC.longActive = CC.enabled and not any(e.overrideLongitudinal for e in self.sm['onroadEvents']) and self.CP.openpilotLongitudinalControl
 
@@ -116,7 +127,15 @@ class Controls:
 
     # accel PID loop
     pid_accel_limits = self.CI.get_pid_accel_limits(self.CP, CS.vEgo, CS.vCruise * CV.KPH_TO_MS)
-    actuators.accel = float(self.LoC.update(CC.longActive, CS, long_plan.aTarget, long_plan.shouldStop, pid_accel_limits))
+    a_target, should_stop = long_plan.aTarget, long_plan.shouldStop
+    brake_request = None
+    if self.use_stinger_scc_long and CC.longActive and stinger_long_control_ready(CS):
+      now_ns = max(self.sm.logMonoTime[service] for service in ('carState', 'modelV2', 'radarTracks'))
+      lead, lead_time_ns = stinger_scc_control_lead(self.sm, CS.vEgo)
+      brake_request = stinger_scc_approach_brake(CS, self.CP, lead, now_ns - lead_time_ns)
+      if brake_request is not None:
+        a_target = min(a_target, brake_request) if math.isfinite(a_target) else brake_request
+    actuators.accel = float(self.LoC.update(CC.longActive, CS, a_target, should_stop, pid_accel_limits, brake_request=brake_request))
 
     # Steering PID loop and lateral MPC
     # Reset desired curvature to current to avoid violating the limits on engage

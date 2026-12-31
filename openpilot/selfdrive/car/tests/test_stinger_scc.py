@@ -3,11 +3,11 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
-from opendbc.can import CANPacker
+from opendbc.can import CANPacker, CANParser
 from opendbc.car import Bus, gen_empty_fingerprint, structs
 from opendbc.car.hyundai.interface import CarInterface
 from opendbc.car.hyundai.values import CAR, DBC, Buttons, HyundaiFlags, HyundaiSafetyFlags
-from openpilot.selfdrive.car.stinger_scc import apply_stinger_wiring, has_modified_wiring, save_wiring, wiring_path
+from openpilot.selfdrive.car.stinger_scc import apply_stinger_wiring, create_radar_interface, has_modified_wiring, save_wiring, wiring_path
 
 
 class TestStingerWiring(unittest.TestCase):
@@ -24,6 +24,8 @@ class TestStingerWiring(unittest.TestCase):
     ci = CarInterface(cp)
     expected = cp.to_dict()
     if car == CAR.KIA_STINGER and has_modified_wiring(self.params):
+      if cp.openpilotLongitudinalControl:
+        expected["radarUnavailable"] = False
       expected["flags"] |= HyundaiFlags.CAMERA_SCC.value
       expected["safetyConfigs"][0]["safetyParam"] |= HyundaiSafetyFlags.CAMERA_SCC.value
     apply_stinger_wiring(ci, self.params)
@@ -37,6 +39,52 @@ class TestStingerWiring(unittest.TestCase):
     background = [packer.make_can_msg(addr, p.bus, {}) for p in ci.can_parsers.values() for addr in p.addresses]
     self.assertTrue(ci.update([(1_000_000, background)]).canValid)
     return ci
+
+  def test_brake_lamp_pedal_and_hold_are_independent(self):
+    ci = self.start()
+    for i, (lamp, pedal, hold) in enumerate(((1, 0, 0), (0, 1, 0), (0, 0, 2), (0, 0, 3)), start=1):
+      frames = [self.packer.make_can_msg("TCS13", 0, {"BrakeLight": lamp, "DriverOverride": 2 * pedal}),
+                self.packer.make_can_msg("TCS15", 0, {"AVH_LAMP": hold})]
+      cs = ci.update([(i * 10_000_000, frames)])
+      self.assertEqual((cs.deprecated.brakeLights, cs.brakePressed, cs.brakeHoldActive), (bool(lamp), bool(pedal), hold == 2))
+
+  def test_blind_spot_after_fingerprinting(self):
+    for modified in (False, True):
+      save_wiring(self.params, modified)
+      for alpha in (False, True):
+        ci = self.new_interface(alpha=alpha)
+        self.assertFalse(ci.CP.flags & HyundaiFlags.HAS_BSM)
+        for i, (bus, left, right) in enumerate(((0, 1, 0), (1, 0, 2), (2, 1, 1)), start=1):
+          frame = self.packer.make_can_msg("LCA11", bus, {"CF_Lca_IndLeft": left, "CF_Lca_IndRight": right})
+          cs = ci.update([(i * 100_000_000, [frame])])
+          self.assertEqual((cs.leftBlindspot, cs.rightBlindspot), (bool(left), bool(right)))
+          cs = ci.update([(i * 100_000_000 + 1, [self.packer.make_can_msg("LCA11", bus, {})])])
+          self.assertFalse(cs.leftBlindspot or cs.rightBlindspot)
+        self.assertTrue(ci.can_parsers[Bus.alt].can_valid)
+        self.assertFalse(ci.can_parsers[Bus.alt].bus_timeout)
+
+  def test_blind_spot_uses_each_bus_last_value(self):
+    ci = self.new_interface()
+    left = self.packer.make_can_msg("LCA11", 1, {"CF_Lca_IndLeft": 1})
+    right = self.packer.make_can_msg("LCA11", 2, {"CF_Lca_IndRight": 1})
+    cs = ci.update([(1_000_000_000, [left]), (1_100_000_000, [right])])
+    self.assertTrue(cs.leftBlindspot and cs.rightBlindspot)
+    cs = ci.update([(2_000_000_000, [self.can0])])
+    self.assertTrue(cs.leftBlindspot and cs.rightBlindspot)
+    cs = ci.update([(2_010_000_000, [self.packer.make_can_msg("LCA11", 1, {})])])
+    self.assertFalse(cs.leftBlindspot)
+    self.assertTrue(cs.rightBlindspot)
+    cs = ci.update([(2_020_000_000, [self.packer.make_can_msg("LCA11", 2, {})])])
+    self.assertFalse(cs.leftBlindspot or cs.rightBlindspot)
+
+  def test_blind_spot_stock_can0_check(self):
+    fingerprint = gen_empty_fingerprint()
+    fingerprint[0][0x58B] = 8
+    ci = CarInterface(CarInterface.get_params(CAR.KIA_STINGER, fingerprint, [], False, False, False))
+    self.assertFalse(ci.can_parsers[Bus.pt].message_states[0x58B].ignore_alive)
+    for bus in (Bus.alt, Bus.cam):
+      self.assertTrue(ci.can_parsers[bus].message_states[0x58B].ignore_alive)
+    self.assertNotIn(Bus.alt, self.new_interface(CAR.KIA_STINGER_2022).can_parsers)
 
   def test_first_scc11_and_malformed_frames(self):
     for modified in (False, True):
@@ -114,6 +162,52 @@ class TestStingerWiring(unittest.TestCase):
       self.assertEqual(ci.update([(10_000_000, [self.can0])]).cruiseState.leadDistanceBars, 0)
       self.assertEqual(ci.update([(20_000_000, [self.can2, self.can0])]).cruiseState.leadDistanceBars, 4)
 
+  def test_mads_cruise_limit_off(self):
+    # CRUISE, then LIMIT with SCC main off, hold, release and press again to turn off.
+    steps = ((0, 0, False), (1, 0, True), (0, 1, True), (0, 1, True), (0, 0, True), (0, 1, False), (0, 0, False))
+    for modified, alpha, bus in ((False, False, 0), (True, False, 2), (False, True, 2), (True, True, 2)):
+      save_wiring(self.params, modified)
+      ci = self.start(alpha=alpha)
+      for i, (main, limit, expected) in enumerate(steps, 1):
+        with self.subTest(modified=modified, alpha=alpha, step=i):
+          frames = [self.packer.make_can_msg("SCC11", bus, {"MainMode_ACC": main}),
+                    self.packer.make_can_msg("SCC11", 2 - bus, {"MainMode_ACC": 1 - main}),
+                    self.packer.make_can_msg("CLU11", 0, {"CF_Clu_SldMainSW": limit})]
+          state = ci.update([(i * 20_000_000, frames)])
+          with structs.CarState.from_bytes(state.to_bytes()) as decoded:
+            self.assertEqual(decoded.cruiseState.madsAvailable, expected)
+            self.assertEqual(decoded.cruiseState.available, alpha or bool(main))
+            self.assertFalse(decoded.cruiseState.enabled)
+
+  def test_mads_uses_stock_message_validity(self):
+    save_wiring(self.params, modified=True)
+    ci = self.start(alpha=True)
+    on = self.packer.make_can_msg("SCC11", 2, {"MainMode_ACC": 1})
+    released = self.packer.make_can_msg("CLU11", 0, {})
+    limit = self.packer.make_can_msg("CLU11", 0, {"CF_Clu_SldMainSW": 1})
+    # CLU11 learns the actual rate. Use a different rate from the 50 Hz SCC11.
+    for ms in range(10, 1210, 10):
+      frames = [released, on] if ms % 20 == 0 else [released]
+      ci.update([(ms * 1_000_000, frames)])
+    scc = ci.CS.scc_can2.message_states[on[0]]
+    clu = ci.can_parsers[Bus.pt].message_states[released[0]]
+    self.assertGreater(scc.timeout_threshold, clu.timeout_threshold)
+
+    def mode(time_ns, frames):
+      return ci.update([(time_ns, frames)]).cruiseState.madsAvailable
+
+    last = scc.timestamps[-1]
+    for interval in (101_000_000, int(scc.timeout_threshold), int(scc.timeout_threshold) + 1):
+      now = last + interval
+      self.assertEqual(mode(now, [released, self.can0]), scc.valid(now, False))
+    # A new LIMIT press does not need a CRUISE sample within a separate 100 ms window.
+    self.assertTrue(mode(now + 10_000_000, [self.can2, limit]))
+    last = now + 20_000_000
+    self.assertTrue(mode(last, [self.can2, released]))
+    for interval in (int(clu.timeout_threshold), int(clu.timeout_threshold) + 1):
+      self.assertEqual(mode(last + interval, [self.can2]), clu.valid(last + interval, False))
+    self.assertTrue(mode(last + 300_000_000, [on, released]))
+
   def test_gap_button_and_scc_setting_are_independent(self):
     save_wiring(self.params, modified=True)
     ci = self.start(alpha=True)
@@ -160,6 +254,65 @@ class TestStingerWiring(unittest.TestCase):
     restored = ci.update([(520_000_000, [self.can2])]).cruiseState
     self.assertEqual(restored.scc11MonoTime, 520_000_000)
     self.assertFalse(restored.sccObjValid)
+
+  def test_modified_longitudinal_radar_uses_only_factory_scc(self):
+    save_wiring(self.params, modified=True)
+    ci = self.new_interface(alpha=True)
+    radar = create_radar_interface(ci)
+    self.assertIs(radar.rcp, ci.CS.scc_can2)
+    self.assertTrue(radar.use_scc)
+    self.assertFalse(ci.CP.radarUnavailable)
+    self.assertEqual(radar.rcp.bus, 2)
+
+    def sample(tick, distance, valid=True):
+      values = {"ObjValid": valid, "ACC_ObjStatus": 1, "ACC_ObjDist": distance, "ACC_ObjRelSpd": -1.5, "ACC_ObjLatPos": 0.2}
+      packets = [(tick * 10_000_000, [self.packer.make_can_msg("SCC11", 0, dict(values, ACC_ObjDist=85.)),
+                                      self.packer.make_can_msg("SCC11", 2, values)])]
+      state = ci.update(packets)
+      result = radar.update(packets)
+      self.assertEqual(state.cruiseState.sccLeadDistance, distance)
+      self.assertEqual(len(radar.rcp.message_states[0x420].timestamps), tick)
+      return result
+
+    for tick in range(1, 5):
+      self.assertIsNone(sample(tick, 8.0))
+    lead, = sample(5, 8.0).points
+    self.assertEqual((lead.dRel, lead.vRel), (8.0, -1.5))
+    self.assertAlmostEqual(lead.yRel, -0.2)
+    for tick in range(6, 11):
+      lost = sample(tick, 8.0, False)
+    self.assertFalse(lost.points)
+    for tick in range(11, 16):
+      recovered = sample(tick, 3.0)
+    self.assertEqual(recovered.points[0].dRel, 3.0)
+    self.assertNotEqual(recovered.points[0].trackId, lead.trackId)
+
+  def test_scc_lead_follows_stock_message_validity_on_signal_loss(self):
+    save_wiring(self.params, modified=True)
+    ci = self.new_interface(alpha=True)
+    radar = ci.RadarInterface(ci.CP)
+    stock = CANParser(DBC[CAR.KIA_STINGER][Bus.pt], [("SCC11", 50)], 2)
+    lead = self.packer.make_can_msg("SCC11", 2, {"ObjValid": 1, "ACC_ObjStatus": 1, "ACC_ObjDist": 8.0})
+    seen = {}
+    for tick in range(1, 61):
+      frames = [lead, self.can0] if tick == 5 or tick == 60 else [self.can0]
+      packets = [(tick * 10_000_000, frames)]
+      stock.update(packets)
+      data = radar.update(packets)
+      if data is not None:
+        seen[tick] = bool(data.points)
+        self.assertEqual(seen[tick], stock.message_states[lead[0]].valid(packets[0][0], stock.bus_timeout))
+    self.assertTrue(seen[20])  # 150 ms after last CAN2 SCC11
+    self.assertTrue(seen[25])  # ten 50 Hz periods
+    self.assertFalse(seen[30])
+    self.assertTrue(seen[60])
+
+  def test_other_profiles_keep_stock_radar(self):
+    for modified, alpha, car in ((False, True, CAR.KIA_STINGER), (True, False, CAR.KIA_STINGER), (True, True, CAR.KIA_STINGER_2022),
+                                 (True, True, CAR.HYUNDAI_SONATA)):
+      save_wiring(self.params, modified)
+      ci = self.new_interface(car, alpha)
+      self.assertFalse(create_radar_interface(ci).use_scc)
 
   def test_radar_and_command_routes(self):
     for modified in (False, True):

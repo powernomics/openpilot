@@ -4,6 +4,8 @@ import unittest
 
 from opendbc.car.hyundai.values import HyundaiSafetyFlags
 from opendbc.car.structs import CarParams
+from opendbc.safety import ALTERNATIVE_EXPERIENCE
+from opendbc.safety.tests.libsafety import libsafety_py
 import opendbc.safety.tests.common as common
 import opendbc.safety.tests.hyundai_common as hyundai_common
 
@@ -205,6 +207,32 @@ class TestHyundaiLongitudinalSafetyCameraSCC(hyundai_common.HyundaiLongitudinalB
 
 class TestHyundaiSafetyFCEVLong(TestHyundaiLongitudinalSafety, TestHyundaiSafetyFCEV):
   SAFETY_PARAM = HyundaiSafetyFlags.FCEV_GAS | HyundaiSafetyFlags.LONG
+
+
+class TestStingerMads(unittest.TestCase):
+  def test_factory_modes_are_lateral_only(self):
+    safety = libsafety_py.libsafety
+    self.addCleanup(safety.init_tests)
+    pack = common.CANPackerSafety("hyundai_can_generated").make_can_msg_safety
+    flags = HyundaiSafetyFlags
+    for wiring, bus in ((0, 0), (flags.CAMERA_SCC, 2), (flags.LONG, 2), (flags.LONG | flags.CAMERA_SCC, 2)):
+      with self.subTest(wiring=wiring):
+        safety.init_tests()
+        safety.set_alternative_experience(ALTERNATIVE_EXPERIENCE.ENABLE_MADS)
+        self.assertEqual(safety.set_safety_hooks(CarParams.SafetyModel.hyundai, flags.STINGER_FACTORY_MODES | wiring), 0)
+        self.assertTrue(safety.safety_rx_hook(pack("SCC11", bus, {"MainMode_ACC": 1})))
+        self.assertTrue(safety.get_acc_main_on())
+        self.assertTrue(safety.safety_tx_hook(pack("LKAS11", 0, {"CR_Lkas_StrToqReq": 1, "CF_Lkas_ActToi": 1})))
+        self.assertFalse(safety.get_controls_allowed())
+        self.assertTrue(safety.safety_rx_hook(pack("SCC11", bus, {"MainMode_ACC": 0})))
+        self.assertFalse(safety.safety_tx_hook(pack("LKAS11", 0, {"CR_Lkas_StrToqReq": 1, "CF_Lkas_ActToi": 1})))
+
+        # LIMIT selection is independent of the previous CRUISE time.
+        safety.set_timer(151000)
+        for pressed, expected in ((0, False), (1, True), (1, True), (0, True), (1, False)):
+          self.assertTrue(safety.safety_rx_hook(pack("CLU11", 0, {"CF_Clu_SldMainSW": pressed})))
+          self.assertEqual(safety.get_acc_main_on(), expected)
+          self.assertFalse(safety.get_controls_allowed())
 
 
 if __name__ == "__main__":

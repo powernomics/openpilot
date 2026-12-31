@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from opendbc.car.hyundai.radar_interface import uses_stinger_scc
 from opendbc.car.hyundai.values import CAR, HyundaiFlags, HyundaiSafetyFlags
 from openpilot.common.utils import atomic_write
 
@@ -26,3 +27,12 @@ def apply_stinger_wiring(ci, params) -> None:
     # Select the same stock SCC bus in CarState and Panda before the first CAN update.
     ci.CP.flags |= HyundaiFlags.CAMERA_SCC.value
     ci.CP.safetyConfigs[0].safetyParam |= HyundaiSafetyFlags.CAMERA_SCC.value
+    if ci.CP.openpilotLongitudinalControl:
+      ci.CP.radarUnavailable = False  # RadarInterface publishes the measured CAN2 SCC lead.
+
+
+def create_radar_interface(ci):
+  if uses_stinger_scc(ci.CP):
+    # card updates the vehicle interface before the radar on the same CAN batch.
+    return ci.RadarInterface(ci.CP, scc_can2=ci.CS.scc_can2)
+  return ci.RadarInterface(ci.CP)

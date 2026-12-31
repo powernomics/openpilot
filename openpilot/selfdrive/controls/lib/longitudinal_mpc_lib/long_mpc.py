@@ -330,10 +330,13 @@ class LongitudinalMpc:
 
     return radar_xv
 
-  def update(self, modelV2, radarstate, personality=log.LongitudinalPersonality.standard):
+  def update(self, modelV2, radarstate, personality=log.LongitudinalPersonality.standard, *,
+             lead0_stop_distance: float = STOP_DISTANCE, lead0_danger_factor: float = LEAD_DANGER_FACTOR, scc_model_lead=None):
     t_follow = get_T_FOLLOW(personality)
 
-    lead_xv_0 = self.process_lead(modelV2.leadsV3[0] if modelV2 is not None else None, radarstate.leadOne)
+    # An independent camera obstacle in leadTwo is not necessarily model slot 1.
+    model_lead = modelV2.leadsV3[0] if modelV2 is not None else scc_model_lead
+    lead_xv_0 = self.process_lead(model_lead, radarstate.leadOne)
     lead_xv_1 = self.process_lead(modelV2.leadsV3[1] if modelV2 is not None else None, radarstate.leadTwo)
 
     # To estimate a safe distance from a moving lead, we calculate how much stopping
@@ -341,6 +344,8 @@ class LongitudinalMpc:
     # and then treat that as a stopped car/obstacle at this new distance.
     lead_0_obstacle = lead_xv_0[:,0] + get_stopped_equivalence_factor(lead_xv_0[:,1])
     lead_1_obstacle = lead_xv_1[:,0] + get_stopped_equivalence_factor(lead_xv_1[:,1])
+    # Offset only the optimizer's lead reference. Do not apply the gap offset to FCW.
+    lead_0_obstacle += STOP_DISTANCE - lead0_stop_distance
 
     x_obstacles = np.column_stack([lead_0_obstacle, lead_1_obstacle])
     self.source = MPC_SOURCES[np.argmin(x_obstacles[0])]
@@ -355,7 +360,7 @@ class LongitudinalMpc:
     self.params[:,2] = np.min(x_obstacles, axis=1)
     self.params[:,3] = np.copy(self.a_prev)
     self.params[:,4] = t_follow
-    self.params[:,5] = LEAD_DANGER_FACTOR
+    self.params[:,5] = np.where(lead_0_obstacle <= lead_1_obstacle, lead0_danger_factor, LEAD_DANGER_FACTOR)
 
     self.run()
     if (np.any(lead_xv_0[FCW_IDXS,0] - self.x_sol[FCW_IDXS,0] < CRASH_DISTANCE) and

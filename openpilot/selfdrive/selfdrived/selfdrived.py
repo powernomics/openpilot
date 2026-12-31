@@ -7,6 +7,7 @@ import openpilot.cereal.messaging as messaging
 
 from openpilot.cereal import log
 from opendbc.car.structs import car
+from opendbc.safety import ALTERNATIVE_EXPERIENCE
 from openpilot.cereal.visionipc import VisionStreamType
 from msgq.visionipc import VisionIpcClient
 
@@ -72,7 +73,11 @@ class SelfdriveD:
     self.big_model_ready_t = 0.
 
     # Setup sockets
-    self.pm = messaging.PubMaster(['selfdriveState', 'onroadEvents'])
+    mads_enabled = self.CP.alternativeExperience & ALTERNATIVE_EXPERIENCE.ENABLE_MADS
+    services = ['selfdriveState', 'onroadEvents']
+    if mads_enabled:
+      services.extend(['selfdriveStateSP', 'onroadEventsSP'])
+    self.pm = messaging.PubMaster(services)
 
     self.gps_location_service = get_gps_location_service(self.params)
     self.gps_packets = [self.gps_location_service]
@@ -132,6 +137,14 @@ class SelfdriveD:
     self.dm_lockout_set = False
     self.dm_uncertain_alerted = False
     self.state_machine = StateMachine()
+    self.mads = None
+    if mads_enabled:
+      from openpilot.sunnypilot.mads.events import EventsSP
+      from openpilot.sunnypilot.mads.mads import ModularAssistiveDrivingSystem
+
+      self.events_sp = EventsSP()
+      self.events_sp_prev = []
+      self.mads = ModularAssistiveDrivingSystem(self)
     self.rk = Ratekeeper(100, print_delay_threshold=None)
 
     # Determine startup event
@@ -326,7 +339,7 @@ class SelfdriveD:
       if (CS.leftBlindspot and direction == LaneChangeDirection.left) or \
          (CS.rightBlindspot and direction == LaneChangeDirection.right):
         self.events.add(EventName.laneChangeBlocked)
-      else:
+      elif not self.sm['modelV2'].meta.stingerLaneStatus:
         if direction == LaneChangeDirection.left:
           self.events.add(EventName.preLaneChangeLeft)
         else:
@@ -529,8 +542,10 @@ class SelfdriveD:
       clear_event_types.add(ET.NO_ENTRY)
 
     pers = LONGITUDINAL_PERSONALITY_MAP[self.personality]
-    alerts = self.events.create_alerts(self.state_machine.current_alert_types, [self.CP, CS, self.sm, self.is_metric,
-                                                                                self.state_machine.soft_disable_timer, pers])
+    callback_args = [self.CP, CS, self.sm, self.is_metric, self.state_machine.soft_disable_timer, pers]
+    alerts = self.events.create_alerts(self.state_machine.current_alert_types, callback_args)
+    if self.mads is not None:
+      alerts.extend(self.events_sp.create_alerts(self.state_machine.current_alert_types, callback_args))
     self.AM.add_many(self.sm.frame, alerts)
     self.AM.process_alerts(self.sm.frame, clear_event_types)
 
@@ -563,11 +578,31 @@ class SelfdriveD:
       self.pm.send('onroadEvents', ce_send)
     self.events_prev = self.events.names.copy()
 
+    if self.mads is not None:
+      ss_sp_msg = messaging.new_message('selfdriveStateSP')
+      ss_sp_msg.valid = True
+      mads = ss_sp_msg.selfdriveStateSP.mads
+      mads.state = self.mads.state_machine.state
+      mads.enabled = self.mads.enabled
+      mads.active = self.mads.active
+      mads.available = self.mads.enabled_toggle
+      self.pm.send('selfdriveStateSP', ss_sp_msg)
+
+      if self.sm.frame % int(1. / DT_CTRL) == 0 or self.events_sp.names != self.events_sp_prev:
+        ce_send_sp = messaging.new_message('onroadEventsSP')
+        ce_send_sp.valid = True
+        ce_send_sp.onroadEventsSP.events = self.events_sp.to_msg()
+        self.pm.send('onroadEventsSP', ce_send_sp)
+        self.events_sp_prev = self.events_sp.names.copy()
+
   def step(self):
     CS = self.data_sample()
     self.update_events(CS)
     if not self.CP.passive and self.initialized:
       self.enabled, self.active = self.state_machine.update(self.events)
+    if self.mads is not None:
+      self.events_sp.clear()
+      self.mads.update(CS)
     self.update_alerts(CS)
 
     self.publish_selfdriveState(CS)
@@ -585,6 +620,8 @@ class SelfdriveD:
       personality = self.params.get("LongitudinalPersonality", return_default=True)
       if personality != self._personality_param:
         self.personality = self._personality_param = personality
+      if self.mads is not None:
+        self.mads.read_params()
       time.sleep(0.1)
 
   def run(self):

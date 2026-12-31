@@ -66,6 +66,8 @@ class HyundaiSafetyFlags(IntFlag):
   CANFD_LKA_STEER_MSG_ALT = 128
   FCEV_GAS = 256
   ALT_LIMITS_2 = 512
+  STINGER_FACTORY_MODES = 2 << 10
+  HAS_LDA_BUTTON = 4 << 10
 
 
 # Hyundai/Kia/Genesis SCC (Smart Cruise Control) and steering architecture:

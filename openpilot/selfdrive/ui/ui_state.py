@@ -5,6 +5,7 @@ from collections.abc import Callable
 from enum import Enum
 from openpilot.cereal import messaging, log
 from opendbc.car.structs import car
+from opendbc.car.hyundai.values import CAR as HYUNDAI
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.params import Params
 from openpilot.common.realtime import drop_realtime
@@ -67,6 +68,7 @@ class UIState:
         "wideRoadCameraState",
         "managerState",
         "selfdriveState",
+        "selfdriveStateSP",
         "longitudinalPlan",
         "gpsLocationExternal",
         "gpsLocation",
@@ -115,6 +117,7 @@ class UIState:
     self.personality_param: int = log.LongitudinalPersonality.standard
     self.is_body: bool | None = False
     self.CP: car.CarParams | None = None
+    self.stinger_car_state: car.CarState | None = None
     self.light_sensor: float = -1.0
 
     self._params_thread: threading.Thread | None = None
@@ -223,6 +226,12 @@ class UIState:
         callback()
 
       self._started_prev = self.started
+
+    # Share the current vehicle sample between the speedometer arrows and blind spot overlay.
+    self.stinger_car_state = None
+    if self.started and self.CP is not None and self.CP.carFingerprint == HYUNDAI.KIA_STINGER:
+      if self.received_since_started("carState") and self.sm.alive["carState"] and self.sm.valid["carState"] and self.sm["carState"].canValid:
+        self.stinger_car_state = self.sm["carState"]
 
   def _update_chestnut_state(self) -> None:
     detected = self.sm["deviceState"].chestnutPresent

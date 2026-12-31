@@ -37,10 +37,14 @@ from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.realtime import config_realtime_process, DT_MDL
 from openpilot.common.transformations.camera import DEVICE_CAMERAS
 from openpilot.system.camerad.cameras.nv12_info import get_nv12_info
-from openpilot.common.transformations.model import get_warp_matrix
+from openpilot.common.transformations.model import get_warp_matrix, medmodel_frame_from_calib_frame
 from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper
+from openpilot.selfdrive.controls.lib.stinger_lane_change import StingerLaneChange
+from openpilot.selfdrive.car.stinger_lane_settings import read_lane_settings
+from opendbc.car.hyundai.values import CAR as HYUNDAI
 from openpilot.selfdrive.controls.lib.drive_helpers import get_accel_from_plan, should_stop, smooth_value, get_curvature_from_plan
 from openpilot.selfdrive.modeld.parse_model_outputs import Parser
+from openpilot.selfdrive.modeld.stinger_yellow import YellowLineFilter
 from openpilot.selfdrive.modeld.fill_model_msg import fill_model_msg, fill_driving_model_data, fill_pose_msg, PublishState
 from openpilot.selfdrive.modeld.constants import ModelConstants, Plan
 from openpilot.selfdrive.modeld.helpers import MODELS_DIR, chestnut_present, chestnut_compiled, modeld_pkl_path, load_oob, wait_for_chestnut
@@ -349,7 +353,16 @@ def main(demo=False):
   long_delay = CP.longitudinalActuatorDelay + LONG_SMOOTH_SECONDS
   prev_action = log.ModelDataV2.Action()
 
-  DH = DesireHelper()
+  yellow = None
+  lane_settings = None
+  if not demo and CP.carFingerprint == HYUNDAI.KIA_STINGER and not CP.dashcamOnly:
+    lane_settings = read_lane_settings(params)
+  if lane_settings is not None and lane_settings.auto_lane_change:
+    DH = StingerLaneChange(lane_settings.lane_delay_ms, lane_settings.lane_road_edge)
+    if lane_settings.lane_left_yellow:
+      yellow = YellowLineFilter()
+  else:
+    DH = DesireHelper()
 
   while True:
     # Keep receiving frames until we are at least 1 frame ahead of previous extra frame
@@ -385,6 +398,7 @@ def main(demo=False):
       meta_extra = meta_main
 
     sm.update(0)
+    read_yellow = yellow is not None and yellow.requested(sm["carState"])
     desire = DH.desire
     is_rhd = sm["driverMonitoringState"].isRHD
     frame_id = sm["narrowRoadCameraState"].frameId
@@ -462,12 +476,19 @@ def main(demo=False):
                      publish_state, meta_main.frame_id, meta_extra.frame_id, frame_id,
                      frame_drop_ratio, meta_main.timestamp_eof, model_execution_time, extrinsics_calibration_seen)
       modelv2_send.modelV2.big = model.chestnut
+      if read_yellow and extrinsics_calibration_seen:
+        camera_from_calib = model_transform_main @ medmodel_frame_from_calib_frame[:, :3]
+        modelv2_send.modelV2.meta.stingerYellowDetected = YellowLineFilter.detect(
+          model.frames[0], buf_main, camera_from_calib, modelv2_send.modelV2.laneLines[1])
 
       desire_state = modelv2_send.modelV2.meta.desireState
       l_lane_change_prob = desire_state[log.Desire.laneChangeLeft]
       r_lane_change_prob = desire_state[log.Desire.laneChangeRight]
       lane_change_prob = l_lane_change_prob + r_lane_change_prob
-      DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob)
+      if isinstance(DH, StingerLaneChange):
+        DH.update_model(sm['carState'], sm['carControl'].latActive, lane_change_prob, modelv2_send.modelV2)
+      else:
+        DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob)
       modelv2_send.modelV2.meta.laneChangeState = DH.lane_change_state
       modelv2_send.modelV2.meta.laneChangeDirection = DH.lane_change_direction
 

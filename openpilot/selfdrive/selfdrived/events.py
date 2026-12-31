@@ -50,10 +50,13 @@ EVENT_NAME = {v: k for k, v in EventName.schema.enumerants.items()}
 
 
 class Events:
-  def __init__(self):
+  def __init__(self, *, mapping=None, names=EVENT_NAME, message=log.OnroadEvent):
+    self.mapping = EVENTS if mapping is None else mapping
+    self.event_names = names
+    self.message = message
     self.events: list[int] = []
     self.static_events: list[int] = []
-    self.event_counters = dict.fromkeys(EVENTS.keys(), 0)
+    self.event_counters = dict.fromkeys(self.mapping, 0)
 
   @property
   def names(self) -> list[int]:
@@ -71,8 +74,22 @@ class Events:
     self.event_counters = {k: (v + 1 if k in self.events else 0) for k, v in self.event_counters.items()}
     self.events = self.static_events.copy()
 
+  def has(self, event_name: int) -> bool:
+    return event_name in self.events
+
+  def contains_in_list(self, events_list: list[int]) -> bool:
+    return any(event_name in self.events for event_name in events_list)
+
+  def remove(self, event_name: int, static: bool = False) -> None:
+    if static and event_name in self.static_events:
+      self.static_events.remove(event_name)
+
+    if event_name in self.events:
+      self.event_counters[event_name] = self.event_counters[event_name] + 1
+      self.events.remove(event_name)
+
   def contains(self, event_type: str) -> bool:
-    return any(event_type in EVENTS.get(e, {}) for e in self.events)
+    return any(event_type in self.mapping.get(e, {}) for e in self.events)
 
   def create_alerts(self, event_types: list[str], callback_args=None):
     if callback_args is None:
@@ -80,15 +97,15 @@ class Events:
 
     ret = []
     for e in self.events:
-      types = EVENTS[e].keys()
+      types = self.mapping[e].keys()
       for et in event_types:
         if et in types:
-          alert = EVENTS[e][et]
+          alert = self.mapping[e][et]
           if not isinstance(alert, Alert):
             alert = alert(*callback_args)
 
           if DT_CTRL * (self.event_counters[e] + 1) >= alert.creation_delay:
-            alert.alert_type = f"{EVENT_NAME[e]}/{et}"
+            alert.alert_type = f"{self.event_names[e]}/{et}"
             alert.event_type = et
             ret.append(alert)
     return ret
@@ -100,9 +117,9 @@ class Events:
   def to_msg(self):
     ret = []
     for event_name in self.events:
-      event = log.OnroadEvent.new_message()
+      event = self.message.new_message()
       event.name = event_name
-      for event_type in EVENTS.get(event_name, {}):
+      for event_type in self.mapping.get(event_name, {}):
         setattr(event, event_type, True)
       ret.append(event)
     return ret

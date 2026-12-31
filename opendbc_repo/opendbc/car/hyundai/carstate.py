@@ -6,6 +6,7 @@ from opendbc.can import CANDefine, CANParser
 from opendbc.car import Bus, create_button_events, structs
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.hyundai.hyundaicanfd import CanBus
+from opendbc.car.hyundai.radar_interface import scc11_valid
 from opendbc.car.hyundai.values import HyundaiFlags, CAR, DBC, Buttons, CarControllerParams
 from opendbc.car.interfaces import CarStateBase
 
@@ -14,6 +15,7 @@ ButtonType = structs.CarState.ButtonEvent.Type
 PREV_BUTTON_SAMPLES = 8
 CLUSTER_SAMPLE_RATE = 20  # frames
 STANDSTILL_THRESHOLD = 12 * 0.03125
+CLU11_ADDR = 0x4F1
 
 # Cancel button can sometimes be ACC pause/resume button, main button can also enable on some cars
 ENABLE_BUTTONS = (Buttons.RES_ACCEL, Buttons.SET_DECEL, Buttons.CANCEL)
@@ -56,6 +58,9 @@ class CarState(CarStateBase):
     self.buttons_counter = 0
 
     self.cruise_info = {}
+    self.stinger_cruise_on = False
+    self.stinger_limit_selected = False
+    self.stinger_mode_button_pressed = True  # Wait for a release before counting a press already held at startup.
     self.scc_can2: CANParser | None = None
     if CP.carFingerprint == CAR.KIA_STINGER and CP.openpilotLongitudinalControl:
       self.use_scc_can2()
@@ -75,6 +80,28 @@ class CarState(CarStateBase):
     # To avoid re-engaging when openpilot cancels, check user engagement intention via buttons
     # Main button also can trigger an engagement on these cars
     return any(btn in ENABLE_BUTTONS for btn in self.cruise_buttons) or any(self.main_buttons)
+
+  def stinger_mads_mode_available(self, can_parsers, scc, can_timeout: bool) -> bool:
+    # Use stock message validity without polling the shared parsers' can_valid a second time.
+    cp = can_parsers[Bus.pt]
+    now = max(cp.last_nonempty_nanos, can_parsers[Bus.cam].last_nonempty_nanos)
+    cruise_on = scc11_valid(scc, now, can_timeout) and scc.vl["SCC11"]["MainMode_ACC"] == 1
+    if cruise_on and not self.stinger_cruise_on:
+      self.stinger_limit_selected = False
+    self.stinger_cruise_on = cruise_on
+
+    if not cp.message_states[CLU11_ADDR].valid(now, can_timeout):
+      self.stinger_limit_selected = False
+      self.stinger_mode_button_pressed = True
+    else:
+      buttons = cp.vl_all["CLU11"]
+      for main, limit in zip(buttons["CF_Clu_CruiseSwMain"], buttons["CF_Clu_SldMainSW"], strict=True):
+        pressed = bool(main or limit)
+        if pressed and not self.stinger_mode_button_pressed:
+          self.stinger_limit_selected = bool(limit and not self.stinger_limit_selected)
+        self.stinger_mode_button_pressed = pressed
+
+    return cruise_on or self.stinger_limit_selected
 
   def update(self, can_parsers) -> structs.CarState:
     cp = can_parsers[Bus.pt]
@@ -147,6 +174,7 @@ class CarState(CarStateBase):
       ret.cruiseState.sccObjValid = bool(scc11["ObjValid"])
       ret.cruiseState.sccObjStatus = int(scc11["ACC_ObjStatus"])
       ret.cruiseState.scc11MonoTime = scc.ts_nanos["SCC11"]["ACC_ObjDist"]
+      ret.deprecated.brakeLights = bool(cp.vl["TCS13"]["BrakeLight"])
 
     ret.brakePressed = cp.vl["TCS13"]["DriverOverride"] == 2  # 2 includes regen braking by user on HEV/EV
     ret.brakeHoldActive = cp.vl["TCS15"]["AVH_LAMP"] == 2  # 0 OFF, 1 ERROR, 2 ACTIVE, 3 READY
@@ -189,7 +217,12 @@ class CarState(CarStateBase):
       ret.stockFcw = (aeb_warning or scc_warning) and not aeb_braking
       ret.stockAeb = aeb_warning and aeb_braking
 
-    if self.CP.flags & HyundaiFlags.HAS_BSM:
+    if self.CP.carFingerprint == CAR.KIA_STINGER:
+      for parser in can_parsers.values():
+        lca = parser.vl["LCA11"]
+        ret.leftBlindspot |= lca["CF_Lca_IndLeft"] != 0
+        ret.rightBlindspot |= lca["CF_Lca_IndRight"] != 0
+    elif self.CP.flags & HyundaiFlags.HAS_BSM:
       ret.leftBlindspot = cp.vl["LCA11"]["CF_Lca_IndLeft"] != 0
       ret.rightBlindspot = cp.vl["LCA11"]["CF_Lca_IndRight"] != 0
 
@@ -328,7 +361,12 @@ class CarState(CarStateBase):
     if CP.flags & HyundaiFlags.CANFD:
       return self.get_can_parsers_canfd(CP)
 
-    return {
-      Bus.pt: CANParser(DBC[CP.carFingerprint][Bus.pt], [], 0),
-      Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], [], 2),
-    }
+    dbc = DBC[CP.carFingerprint][Bus.pt]
+    stinger = CP.carFingerprint == CAR.KIA_STINGER
+    optional = [("LCA11", math.nan)] if stinger else []
+    # Preserve the stock CAN0 presence check when LCA11 was fingerprinted.
+    pt = [("LCA11", 0)] if stinger and CP.flags & HyundaiFlags.HAS_BSM else optional
+    parsers = {Bus.pt: CANParser(dbc, pt, 0), Bus.cam: CANParser(dbc, optional, 2)}
+    if stinger:
+      parsers[Bus.alt] = CANParser(dbc, optional, 1)
+    return parsers

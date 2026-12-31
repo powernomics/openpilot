@@ -6,12 +6,14 @@ from typing import Any
 
 import capnp
 from openpilot.cereal import messaging, log
+from opendbc.car.hyundai.radar_interface import uses_stinger_scc
 from opendbc.car.structs import car
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL, Priority, config_realtime_process
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.simple_kalman import KF1D
+from openpilot.selfdrive.modeld.constants import ModelConstants
 
 
 # Default lead acceleration decay set to 50% at 1s
@@ -24,6 +26,7 @@ SPEED, ACCEL = 0, 1     # Kalman filter states enum
 V_EGO_STATIONARY = 4.   # no stationary object flag below this speed
 
 RADAR_TO_CAMERA = 1.52  # RADAR is ~ 1.5m ahead from center of mesh frame
+STINGER_VISION_STOP_SPEED = 0.3  # m/s
 
 
 class KalmanParams:
@@ -110,27 +113,24 @@ def laplacian_pdf(x: float, mu: float, b: float):
   return math.exp(-abs(x-mu)/b)
 
 
-def match_vision_to_track(v_ego: float, lead: capnp._DynamicStructReader, tracks: dict[int, Track]):
+def vision_track_probability(v_ego, lead, track):
+  prob_d = laplacian_pdf(track.dRel, lead.x[0] - RADAR_TO_CAMERA, lead.xStd[0])
+  prob_y = laplacian_pdf(track.yRel, -lead.y[0], lead.yStd[0])
+  prob_v = laplacian_pdf(track.vRel + v_ego, lead.v[0], lead.vStd[0])
+  return prob_d * prob_y * prob_v
+
+
+def vision_track_matches(v_ego, lead, track) -> bool:
   offset_vision_dist = lead.x[0] - RADAR_TO_CAMERA
-
-  def prob(c):
-    prob_d = laplacian_pdf(c.dRel, offset_vision_dist, lead.xStd[0])
-    prob_y = laplacian_pdf(c.yRel, -lead.y[0], lead.yStd[0])
-    prob_v = laplacian_pdf(c.vRel + v_ego, lead.v[0], lead.vStd[0])
-
-    # This isn't exactly right, but it's a good heuristic
-    return prob_d * prob_y * prob_v
-
-  track = max(tracks.values(), key=prob)
-
-  # if no 'sane' match is found return -1
   # stationary radar points can be false positives
-  dist_sane = abs(track.dRel - offset_vision_dist) < max([(offset_vision_dist)*.25, 5.0])
+  dist_sane = abs(track.dRel - offset_vision_dist) < max(offset_vision_dist * .25, 5.0)
   vel_sane = (abs(track.vRel + v_ego - lead.v[0]) < 10) or (v_ego + track.vRel > 3)
-  if dist_sane and vel_sane:
-    return track
-  else:
-    return None
+  return dist_sane and vel_sane
+
+
+def match_vision_to_track(v_ego: float, lead: capnp._DynamicStructReader, tracks: dict[int, Track]):
+  track = max(tracks.values(), key=lambda c: vision_track_probability(v_ego, lead, c))
+  return track if vision_track_matches(v_ego, lead, track) else None
 
 
 def get_RadarState_from_vision(lead_msg: capnp._DynamicStructReader, v_ego: float, model_v_ego: float, lead_prob: float):
@@ -148,6 +148,51 @@ def get_RadarState_from_vision(lead_msg: capnp._DynamicStructReader, v_ego: floa
     "radar": False,
     "radarTrackId": -1,
   }
+
+
+def get_stinger_camera_leads(v_ego, model, scc_lead):
+  """Associate the two stock camera predictions without changing the measured HUD lead."""
+  if not len(model.velocity.x):
+    return None, None
+
+  matched, obstacle = None, None
+  best_score = 0.0
+  for i in range(min(2, len(model.leadsV3))):
+    lead = model.leadsV3[i]
+    if lead.prob <= 0.5 or not (len(lead.x) and len(lead.y) and len(lead.v) and len(lead.a)):
+      continue
+    candidate = get_RadarState_from_vision(lead, v_ego, model.velocity.x[0], lead.prob)
+    distance, speed = candidate["dRel"], candidate["vLead"]
+    lateral, accel = candidate["yRel"], candidate["aLeadK"]
+    if not all(math.isfinite(value) for value in (lead.prob, distance, speed, lateral, accel, scc_lead.dRel, scc_lead.vLead)):
+      continue
+    if distance <= 0.0 or abs(lateral) > 1.5:
+      continue
+
+    separation = scc_lead.dRel - distance
+    # Keep a distinct closer hazard separate from the SCC vehicle's forecast.
+    closing = speed <= STINGER_VISION_STOP_SPEED or v_ego - speed >= 1.0
+    distinct = separation >= max(5.0, 0.25 * distance) or scc_lead.vLead - speed >= 2.0
+    if separation >= 0.5 and closing and distinct:
+      candidate["aLeadK"] = min(accel, 0.0)
+      if obstacle is None or distance < obstacle["dRel"]:
+        obstacle = candidate
+      continue
+
+    if not (len(lead.xStd) and len(lead.yStd) and len(lead.vStd)):
+      continue
+    if len(lead.a) != len(ModelConstants.LEAD_T_IDXS) or not all(math.isfinite(a) for a in lead.a):
+      continue
+    if not vision_track_matches(v_ego, lead, scc_lead):
+      continue
+    # Compare both slots using the same likelihood as stock radar association.
+    score = vision_track_probability(v_ego, lead, scc_lead)
+    if score > best_score:
+      best_score, matched = score, lead
+    elif score == best_score:
+      matched = None  # No unique camera match. Keep the measured trajectory.
+
+  return matched, obstacle
 
 
 def get_lead(v_ego: float, ready: bool, tracks: dict[int, Track], lead_msg: capnp._DynamicStructReader,
@@ -177,7 +222,8 @@ def get_lead(v_ego: float, ready: bool, tracks: dict[int, Track], lead_msg: capn
 
 
 class RadarD:
-  def __init__(self, delay: float = 0.0):
+  def __init__(self, delay: float = 0.0, use_scc: bool = False):
+    self.use_scc = use_scc
     self.tracks: dict[int, Track] = {}
     self.kalman_params = KalmanParams(DT_MDL)
     self.lead_prob_filters = [FirstOrderFilter(0.0, 0.2, DT_MDL) for _ in range(2)]
@@ -199,7 +245,8 @@ class RadarD:
       self.v_ego_hist.append(self.v_ego)
       self.last_v_ego_frame = sm.recv_frame['carState']
 
-    ar_pts = {pt.trackId: [pt.dRel, pt.yRel, pt.vRel] for pt in rr.points}
+    radar_points = () if self.use_scc and not sm.all_checks(["radarTracks"]) else rr.points
+    ar_pts = {pt.trackId: [pt.dRel, pt.yRel, pt.vRel] for pt in radar_points}
 
     # *** remove missing points from meta data ***
     for ids in list(self.tracks.keys()):
@@ -238,8 +285,16 @@ class RadarD:
         else:
           self.lead_prob_filters[i].update(lead_prob)
 
-      self.radar_state.leadOne = get_lead(self.v_ego, self.ready, self.tracks, leads_v3[0], model_v_ego, self.lead_prob_filters[0].x, low_speed_override=True)
-      self.radar_state.leadTwo = get_lead(self.v_ego, self.ready, self.tracks, leads_v3[1], model_v_ego, self.lead_prob_filters[1].x, low_speed_override=False)
+    if self.use_scc and self.tracks:
+      # The factory SCC supplies a single measured lead. Use its motion for following and departure.
+      stock_track = next(iter(self.tracks.values()))
+      lead_prob = self.lead_prob_filters[0].x
+      vision_matches = self.ready and len(leads_v3) > 0 and lead_prob > 0.5 and vision_track_matches(self.v_ego, leads_v3[0], stock_track)
+      self.radar_state.leadOne = stock_track.get_RadarState(lead_prob if vision_matches else 0.0)
+    elif len(leads_v3) > 1:
+      self.radar_state.leadOne = get_lead(self.v_ego, self.ready, self.tracks, leads_v3[0], model_v_ego, self.lead_prob_filters[0].x)
+      self.radar_state.leadTwo = get_lead(self.v_ego, self.ready, self.tracks, leads_v3[1],
+                                        model_v_ego, self.lead_prob_filters[1].x, low_speed_override=False)
 
   def publish(self, pm: messaging.PubMaster):
     assert self.radar_state is not None
@@ -263,7 +318,7 @@ def main() -> None:
   sm = messaging.SubMaster(['modelV2', 'carState', 'radarTracks'], poll='modelV2')
   pm = messaging.PubMaster(['radarState'])
 
-  RD = RadarD(CP.radarDelay)
+  RD = RadarD(CP.radarDelay, use_scc=uses_stinger_scc(CP))
 
   while 1:
     sm.update()
