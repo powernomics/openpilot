@@ -20,7 +20,7 @@ LCA11_TIMEOUT_NS = 300_000_000
 LCA11_MERGE_WINDOW_NS = 60_000_000  # One 20 Hz message period plus jitter.
 STINGER_CAMERA_SCC_TIMEOUT_NS = 100_000_000
 STINGER_NAV_TIMEOUT_NS = 1_000_000_000
-STINGER_BUMP_TIMEOUT_NS = 500_000_000  # HU_CLU_PE_11/12/13 normally arrive at 5 Hz.
+STINGER_MEDIA_TIMEOUT_NS = 500_000_000  # HU_CLU_PE_11/12/13 normally arrive at 5 Hz.
 
 # Cancel button can sometimes be ACC pause/resume button, main button can also enable on some cars
 ENABLE_BUTTONS = (Buttons.RES_ACCEL, Buttons.SET_DECEL, Buttons.CANCEL)
@@ -33,33 +33,47 @@ class StingerMedia:
   def __init__(self):
     self.rx_ns = [0, 0, 0]
     self.identified = False
-    self.bump = False
+    self.zone = 0
     self.travel = 0.0
     self.last_ns = 0
+    self.last_speed: float | None = None
+    self.entry_speed: float | None = None
+    self.pedal_override = False
 
   def receive(self, now: int, address: int, data: bytes) -> None:
     index = address - 0x1E5
     if len(data) != 8 or now <= 0 or now < self.last_ns or now < self.rx_ns[index]:
       return
     if address == 0x1E5:
-      if now - self.rx_ns[0] > STINGER_BUMP_TIMEOUT_NS:
-        self.identified = self.bump = False
-      if not self.bump:
+      zone = data[3] & 0x0F  # HU_CLU_PE_11.Navi_WarningZone
+      expired = now - self.rx_ns[0] > STINGER_MEDIA_TIMEOUT_NS
+      if expired:
+        self.identified = False
+      if expired or zone != self.zone:
+        self.zone = zone
         self.travel = 0.0
         self.last_ns = now
-      self.bump = (data[3] & 0x0F) == 8  # HU_CLU_PE_11.Navi_WarningZone (2 is a school zone)
+        self.last_speed = self.entry_speed = None
+        self.pedal_override = False
     self.rx_ns[index] = now
 
-  def update(self, now: int, speed: float) -> bool:
-    if now < self.last_ns or now - self.rx_ns[0] > STINGER_BUMP_TIMEOUT_NS:
-      self.identified = self.bump = False
+  def update(self, now: int, speed: float | None, pedal_pressed: bool) -> bool:
+    if now < self.last_ns or now - self.rx_ns[0] > STINGER_MEDIA_TIMEOUT_NS:
+      self.identified = False
+      self.zone = 0
       return False
+    # Track the entire warning at wheel sampling rate, even with cruise disengaged.
+    if self.zone in (2, 8):
+      self.pedal_override |= pedal_pressed
+      if self.entry_speed is None:
+        self.entry_speed = speed
+      if speed is not None and self.last_speed is not None:
+        self.travel += (self.last_speed + speed) * 0.5 * (now - self.last_ns) * 1e-9
+    self.last_ns = now
+    self.last_speed = speed
     # Only HU_CLU_PE_11 carries the zone. Its neighbours identify the source.
     oldest = min(self.rx_ns)
-    self.identified |= oldest > 0 and now - oldest <= STINGER_BUMP_TIMEOUT_NS
-    if self.bump:
-      self.travel += max(0.0, speed) * (now - self.last_ns) * 1e-9
-    self.last_ns = now
+    self.identified |= oldest > 0 and now - oldest <= STINGER_MEDIA_TIMEOUT_NS
     return self.identified
 
 

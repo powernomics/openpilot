@@ -421,7 +421,7 @@ struct CarState::CruiseState {
   struct Deprecated;
 
   struct _capnpPrivate {
-    CAPNP_DECLARE_STRUCT_HEADER(e64e81478e6e60af, 5, 0)
+    CAPNP_DECLARE_STRUCT_HEADER(e64e81478e6e60af, 6, 0)
     #if !CAPNP_LITE
     static constexpr ::capnp::_::RawBrandedSchema const* brand() { return &schema->defaultBrand; }
     #endif  // !CAPNP_LITE
@@ -436,7 +436,7 @@ struct CarState::CruiseState::Deprecated {
   class Pipeline;
 
   struct _capnpPrivate {
-    CAPNP_DECLARE_STRUCT_HEADER(92f753b674251d74, 5, 0)
+    CAPNP_DECLARE_STRUCT_HEADER(92f753b674251d74, 6, 0)
     #if !CAPNP_LITE
     static constexpr ::capnp::_::RawBrandedSchema const* brand() { return &schema->defaultBrand; }
     #endif  // !CAPNP_LITE
@@ -1561,6 +1561,14 @@ public:
 
   inline float getNavSpeedBumpTravel() const;
 
+  inline bool getNavSchoolZone() const;
+
+  inline float getNavSchoolZoneTravel() const;
+
+  inline float getNavWarningEntrySpeed() const;
+
+  inline bool getNavWarningPedalOverride() const;
+
 private:
   ::capnp::_::StructReader _reader;
   template <typename, ::capnp::Kind>
@@ -1651,6 +1659,18 @@ public:
 
   inline float getNavSpeedBumpTravel();
   inline void setNavSpeedBumpTravel(float value);
+
+  inline bool getNavSchoolZone();
+  inline void setNavSchoolZone(bool value);
+
+  inline float getNavSchoolZoneTravel();
+  inline void setNavSchoolZoneTravel(float value);
+
+  inline float getNavWarningEntrySpeed();
+  inline void setNavWarningEntrySpeed(float value);
+
+  inline bool getNavWarningPedalOverride();
+  inline void setNavWarningPedalOverride(bool value);
 
 private:
   ::capnp::_::StructBuilder _builder;
@@ -6592,6 +6612,62 @@ inline float CarState::CruiseState::Builder::getNavSpeedBumpTravel() {
 inline void CarState::CruiseState::Builder::setNavSpeedBumpTravel(float value) {
   _builder.setDataField<float>(
       ::capnp::bounded<9>() * ::capnp::ELEMENTS, value);
+}
+
+inline bool CarState::CruiseState::Reader::getNavSchoolZone() const {
+  return _reader.getDataField<bool>(
+      ::capnp::bounded<274>() * ::capnp::ELEMENTS);
+}
+
+inline bool CarState::CruiseState::Builder::getNavSchoolZone() {
+  return _builder.getDataField<bool>(
+      ::capnp::bounded<274>() * ::capnp::ELEMENTS);
+}
+inline void CarState::CruiseState::Builder::setNavSchoolZone(bool value) {
+  _builder.setDataField<bool>(
+      ::capnp::bounded<274>() * ::capnp::ELEMENTS, value);
+}
+
+inline float CarState::CruiseState::Reader::getNavSchoolZoneTravel() const {
+  return _reader.getDataField<float>(
+      ::capnp::bounded<10>() * ::capnp::ELEMENTS);
+}
+
+inline float CarState::CruiseState::Builder::getNavSchoolZoneTravel() {
+  return _builder.getDataField<float>(
+      ::capnp::bounded<10>() * ::capnp::ELEMENTS);
+}
+inline void CarState::CruiseState::Builder::setNavSchoolZoneTravel(float value) {
+  _builder.setDataField<float>(
+      ::capnp::bounded<10>() * ::capnp::ELEMENTS, value);
+}
+
+inline float CarState::CruiseState::Reader::getNavWarningEntrySpeed() const {
+  return _reader.getDataField<float>(
+      ::capnp::bounded<11>() * ::capnp::ELEMENTS);
+}
+
+inline float CarState::CruiseState::Builder::getNavWarningEntrySpeed() {
+  return _builder.getDataField<float>(
+      ::capnp::bounded<11>() * ::capnp::ELEMENTS);
+}
+inline void CarState::CruiseState::Builder::setNavWarningEntrySpeed(float value) {
+  _builder.setDataField<float>(
+      ::capnp::bounded<11>() * ::capnp::ELEMENTS, value);
+}
+
+inline bool CarState::CruiseState::Reader::getNavWarningPedalOverride() const {
+  return _reader.getDataField<bool>(
+      ::capnp::bounded<275>() * ::capnp::ELEMENTS);
+}
+
+inline bool CarState::CruiseState::Builder::getNavWarningPedalOverride() {
+  return _builder.getDataField<bool>(
+      ::capnp::bounded<275>() * ::capnp::ELEMENTS);
+}
+inline void CarState::CruiseState::Builder::setNavWarningPedalOverride(bool value) {
+  _builder.setDataField<bool>(
+      ::capnp::bounded<275>() * ::capnp::ELEMENTS, value);
 }
 
 inline float CarState::CruiseState::Deprecated::Reader::getSpeedOffset() const {

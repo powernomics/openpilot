@@ -35,6 +35,10 @@ AudibleAlert = log.SelfdriveState.AudibleAlert
 # internal sound keys, not AudibleAlerts
 CRITICAL_MAX = -1
 DM_CRITICAL_MAX = -2
+SPEED_BUMP = -3
+SCHOOL_ZONE = -4
+DecelNotice = log.LongitudinalPlan.StingerDecelNotice
+decel_sounds = {DecelNotice.speedBump: SPEED_BUMP, DecelNotice.schoolZone: SCHOOL_ZONE}
 
 
 sound_list: dict[int, tuple[str, int | None, float]] = {
@@ -54,6 +58,8 @@ sound_list: dict[int, tuple[str, int | None, float]] = {
   AudibleAlert.warningImmediateUser: ("dm_critical.wav", None, MAX_VOLUME),
   CRITICAL_MAX: ("critical_max.wav", None, MAX_VOLUME),
   DM_CRITICAL_MAX: ("dm_critical_max.wav", None, MAX_VOLUME),
+  SPEED_BUMP: ("stinger_speed_bump.wav", 1, MAX_VOLUME),
+  SCHOOL_ZONE: ("stinger_school_zone.wav", 1, MAX_VOLUME),
 }
 
 # critical alerts ramp up in volume, then switch to their max sound
@@ -77,6 +83,7 @@ class Soundd:
   def __init__(self):
     self.load_sounds()
 
+    self.last_decel_notice = DecelNotice.none
     self.current_alert = AudibleAlert.none
     self.current_sound = AudibleAlert.none
     self.current_volume = MIN_VOLUME
@@ -93,17 +100,20 @@ class Soundd:
   def load_sounds(self):
     self.loaded_sounds: dict[int, np.ndarray] = {}
 
-    # Load all sounds
-    for sound in sound_list:
-      filename, _, _ = sound_list[sound]
-
-      with wave.open(BASEDIR + "/openpilot/selfdrive/assets/sounds/" + filename, 'r') as wavefile:
-        assert wavefile.getnchannels() == 1
-        assert wavefile.getsampwidth() == 2
-        assert wavefile.getframerate() == SAMPLE_RATE
-
-        length = wavefile.getnframes()
-        self.loaded_sounds[sound] = np.frombuffer(wavefile.readframes(length), dtype=np.int16).astype(np.float32) / (2**16/2)
+    for sound, (filename, _, _) in sound_list.items():
+      try:
+        with wave.open(BASEDIR + "/openpilot/selfdrive/assets/sounds/" + filename, 'r') as wavefile:
+          if wavefile.getparams()[:3] != (1, 2, SAMPLE_RATE) or not wavefile.getnframes():
+            raise ValueError(f"Invalid sound format: {filename}")
+          data = wavefile.readframes(wavefile.getnframes())
+          if len(data) != 2 * wavefile.getnframes():
+            raise ValueError(f"Incomplete sound: {filename}")
+          self.loaded_sounds[sound] = np.frombuffer(data, dtype=np.int16).astype(np.float32) / 32768
+      except (OSError, EOFError, wave.Error, ValueError):
+        # A missing optional voice file must not disable the system alerts.
+        if sound not in decel_sounds.values():
+          raise
+        cloudlog.exception(f"Cannot load {filename}")
 
   def get_sound_data(self, frames): # get "frames" worth of data from the current alert sound, looping when required
 
@@ -167,6 +177,20 @@ class Soundd:
       self.update_alert(AudibleAlert.none)
       self.selfdrive_timeout_alert = False
 
+    if sm.updated['longitudinalPlan'] and sm.valid['longitudinalPlan']:
+      self.update_decel_notice(sm['longitudinalPlan'].stingerDecelNotice.raw)
+
+  def update_decel_notice(self, notice: int):
+    if notice == self.last_decel_notice:
+      return
+    self.last_decel_notice = notice
+    # Never interrupt a system alert or queue speech for after it has passed.
+    if self.current_alert in decel_sounds.values():
+      self.current_alert = AudibleAlert.none
+    sound = decel_sounds.get(notice)
+    if self.current_alert == AudibleAlert.none and sound is not None and sound in self.loaded_sounds:
+      self.update_alert(sound)
+
   def calculate_volume(self, weighted_db):
     volume = ((weighted_db - AMBIENT_DB) / DB_SCALE) * (MAX_VOLUME - MIN_VOLUME) + MIN_VOLUME
     return math.pow(VOLUME_BASE, (np.clip(volume, MIN_VOLUME, MAX_VOLUME) - 1))
@@ -183,7 +207,7 @@ class Soundd:
     import sounddevice as sd
     micd.patch_sounddevice(sd)
 
-    sm = messaging.SubMaster(['selfdriveState', 'soundPressure'])
+    sm = messaging.SubMaster(['selfdriveState', 'soundPressure', 'longitudinalPlan'])
 
     with self.get_stream(sd) as stream:
       rk = Ratekeeper(20)

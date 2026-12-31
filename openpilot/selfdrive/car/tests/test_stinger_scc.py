@@ -137,16 +137,14 @@ class TestStingerWiring(unittest.TestCase):
       cs.vEgoCluster = displayed / 3.6
       self.assertEqual(target.update(cs, 100, True), 100)
 
-  def test_speed_bump_setting_is_independent(self):
+  def test_decel_settings_are_independent(self):
     (Path(self.params.get_param_path()).parent / "stinger-dev4-speed-bump").write_bytes(b"1")
-    self.assertFalse(DecelSetting.SPEED_BUMP.enabled(self.params))
-    DecelSetting.SPEED_BUMP.save(self.params, True)
-    self.assertFalse(DecelSetting.CAMERA.enabled(self.params))
-    self.assertTrue(DecelSetting.SPEED_BUMP.enabled(self.params))
-    DecelSetting.CAMERA.save(self.params, True)
-    DecelSetting.SPEED_BUMP.save(self.params, False)
-    self.assertTrue(DecelSetting.CAMERA.enabled(self.params))
-    self.assertFalse(DecelSetting.SPEED_BUMP.enabled(self.params))
+    self.assertFalse(any(setting.enabled(self.params) for setting in DecelSetting))
+    for option in DecelSetting:
+      option.save(self.params, True)
+      self.assertEqual([setting for setting in DecelSetting if setting.enabled(self.params)], [option])
+      option.save(self.params, False)
+      self.assertFalse(option.enabled(self.params))
 
   def test_camera_limit_hold_and_release(self):
     self.assertFalse(DecelSetting.CAMERA.enabled(self.params))

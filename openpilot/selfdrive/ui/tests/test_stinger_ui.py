@@ -26,7 +26,20 @@ class TestStingerBlindSpots(unittest.TestCase):
       self.assertEqual([call.args[1] for call in draw.call_args_list], expected)
 
 
-class TestStingerSpeedBump(unittest.TestCase):
+class TestStingerRoadWarnings(unittest.TestCase):
+  def test_korean_label_below_each_sign(self):
+    from openpilot.selfdrive.ui.onroad import hud_renderer
+
+    with patch.object(hud_renderer.gui_app, "font"):
+      renderer = hud_renderer.HudRenderer()
+    frame = hud_renderer.rl.Rectangle(330, 30, 1800, 1020)
+    for school, label in ((False, "과속방지턱"), (True, "어린이 보호구역")):
+      renderer.nav_school_zone, renderer.nav_speed_bump = school, not school
+      with patch.object(hud_renderer, "rl") as draw, patch.object(renderer, "_draw_toast") as toast:
+        renderer._draw_road_warning(frame, 540)
+      edge = draw.draw_triangle_fan.call_args_list[0].args[0]
+      toast.assert_called_once_with(frame, max(y for _, y in edge), label, hud_renderer.COLORS.WHITE, 60)
+
   def test_sign_tracks_current_sample_independently_of_camera_and_longitudinal_control(self):
     from opendbc.car.structs import car
     from openpilot.selfdrive.ui.onroad import hud_renderer
@@ -38,12 +51,14 @@ class TestStingerSpeedBump(unittest.TestCase):
     state.sm.all_checks.return_value = False
     with patch.object(hud_renderer.gui_app, "font"):
       renderer = hud_renderer.HudRenderer()
-    for bump, camera, valid in ((False, True, True), (True, False, True), (False, False, True), (True, True, True), (True, True, False)):
-      cs = car.CarState.new_message(canValid=valid, cruiseState={"navSpeedBump": bump, "navCamera": camera})
+    for zone, camera, valid in ((0, True, True), (8, False, True), (2, False, True), (0, False, True),
+                                (8, True, True), (2, True, True), (2, True, False), (8, True, False)):
+      cs = car.CarState.new_message(canValid=valid, cruiseState={"navSpeedBump": zone == 8, "navSchoolZone": zone == 2, "navCamera": camera})
       state.sm.__getitem__.return_value = cs
       state.stinger_car_state = cs if valid else None
       renderer._update_state()
-      self.assertEqual(renderer.nav_speed_bump, bump and valid)
+      self.assertEqual(renderer.nav_speed_bump, zone == 8 and valid)
+      self.assertEqual(renderer.nav_school_zone, zone == 2 and valid)
       self.assertEqual(renderer.nav_camera, camera and valid)
 
 

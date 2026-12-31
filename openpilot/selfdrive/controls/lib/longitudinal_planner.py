@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import math
+from typing import NamedTuple
 import numpy as np
 
 import openpilot.cereal.messaging as messaging
@@ -30,25 +31,52 @@ J_CRUISE_BP = [0., 10.0, 25., 40.]
 A_CRUISE_MIN = -0.5
 A_FORCE_DECEL_MIN = -1.2  # unresponsive driver, soft disable
 CONTROL_N_T_IDX = ModelConstants.T_IDXS[:CONTROL_N]
-BUMP_TARGET_KPH = 25.0
-BUMP_TARGET_DISTANCE = 90.0  # m travelled since the first AVN bump warning
-BUMP_MAX_DECEL = 1.2  # m/s², applies only to the AVN request
 
 
-def get_cruise_accel(v_cruise, v_ego, a_cruise_prev, a_target_prev, dt, a_min=A_CRUISE_MIN):
+DecelNotice = log.LongitudinalPlan.StingerDecelNotice
+
+
+def cruise_jerk(v_ego):
+  return float(np.interp(v_ego, J_CRUISE_BP, J_CRUISE_VALS))
+
+
+class StingerWarning(NamedTuple):
+  notice: int
+  target_kph: float
+  initial_distance: float  # assumed metres at first indication
+  margin: float
+  base_decel: float
+  max_decel: float
+  max_jerk: float
+
+  def limits(self, entry_speed, delay, v_ego, target, travel):
+    # Freeze the slope at the first warning. Only the tuning speed is capped.
+    entry = min(entry_speed, 70.0 * CV.KPH_TO_MS)
+    weight = min(1.0, max(0.0, (entry * CV.MS_TO_KPH - 50.0) / 20.0))
+    cap = self.base_decel + weight * (self.max_decel - self.base_decel)
+    distance = self.initial_distance - self.margin
+    initial = min(cap, max(0.0, entry**2 - (self.target_kph * CV.KPH_TO_MS)**2) / (2.0 * distance))
+    # Account for actuator delay and half the time spent building brake force.
+    distance -= entry * (delay + 0.5 * initial / cruise_jerk(entry))
+    required = max(0.0, v_ego**2 - target**2) / (2.0 * max(1.0, distance - travel))
+
+    # Ease off early enough for the simulated 0.8 s delay and normal cruise release rate.
+    jerk = cruise_jerk(v_ego)
+    release = math.sqrt((0.8 * jerk)**2 + 2.0 * jerk * max(0.0, v_ego - target)) - 0.8 * jerk
+    return min(cap, required, release), jerk + weight * max(0.0, self.max_jerk - jerk)
+
+
+SPEED_BUMP = StingerWarning(DecelNotice.speedBump, target_kph=25.0, initial_distance=100.0, margin=12.0,
+                            base_decel=1.20, max_decel=2.20, max_jerk=1.6)
+SCHOOL_ZONE = StingerWarning(DecelNotice.schoolZone, target_kph=30.0, initial_distance=150.0, margin=15.0,
+                             base_decel=0.55, max_decel=1.30, max_jerk=1.4)
+
+
+def get_cruise_accel(v_cruise, v_ego, a_cruise_prev, a_target_prev, dt, a_min=A_CRUISE_MIN, *, brake_jerk=None):
   target_accel = np.clip(v_cruise - v_ego, a_min, ACCEL_MAX)
-  j_cruise = np.interp(v_ego, J_CRUISE_BP, J_CRUISE_VALS)
-  target_accel = float(np.clip(target_accel, min(a_cruise_prev, a_target_prev) - j_cruise * dt, a_cruise_prev + j_cruise * dt))
-
-  return target_accel
-
-
-def stinger_bump_accel(v_ego, target, travel, a_cruise_prev, a_target_prev, dt):
-  # Recompute from measured speed and travel. Near the end the speed error
-  # takes over, so braking eases to zero and the same cap holds through the bump.
-  remaining = max(BUMP_TARGET_DISTANCE - travel, 1.0)
-  decel = min(BUMP_MAX_DECEL, max(v_ego ** 2 - target ** 2, 0.0) / (2.0 * remaining))
-  return get_cruise_accel(target, v_ego, a_cruise_prev, a_target_prev, dt, -decel)
+  j_cruise = cruise_jerk(v_ego)
+  j_brake = j_cruise if brake_jerk is None else brake_jerk
+  return float(np.clip(target_accel, min(a_cruise_prev, a_target_prev) - j_brake * dt, a_cruise_prev + j_cruise * dt))
 
 
 def stinger_stopped_lead_accel(cs, lead, a_prev, action_t, stop_distance, dt, previous_gap):
@@ -67,7 +95,7 @@ def stinger_stopped_lead_accel(cs, lead, a_prev, action_t, stop_distance, dt, pr
   required, _ = stopping_brake(cs.vEgo, cs.aEgo, action_t, lead.dRel, stop_distance)
   # Drop a positive target immediately. Smooth only this additional request
   # with the existing cruise jerk schedule. Stronger braking still wins.
-  step = float(np.interp(cs.vEgo, J_CRUISE_BP, J_CRUISE_VALS)) * dt
+  step = cruise_jerk(cs.vEgo) * dt
   # Never carry excess braking from a closer vehicle to a more distant one.
   target = min(-required, a_prev + step) if previous_gap is not None and lead.dRel <= previous_gap else -required
   return max(min(a_prev, 0.0) - step, target)
@@ -84,8 +112,8 @@ class LongitudinalPlanner:
 
     self.v_desired_filter = FirstOrderFilter(init_v, 2.0, self.dt)
     self.use_stinger_scc = uses_stinger_scc(CP)
-    self.stinger_camera_enabled = False
-    self.stinger_bump_enabled = False
+    self.stinger_decel_notice = DecelNotice.none
+    self.stinger_decel: set[DecelSetting] = set()
     self.stinger_long_active = False
     self.stinger_target = StingerCruiseTarget(dt) if self.use_stinger_scc else None
     self.stinger_params = Params() if self.stinger_target is not None else None
@@ -106,10 +134,9 @@ class LongitudinalPlanner:
     if self.stinger_target is not None:
       active = sm['carControl'].longActive
       if active and not self.stinger_long_active:
-        self.stinger_camera_enabled = DecelSetting.CAMERA.enabled(self.stinger_params)
-        self.stinger_bump_enabled = DecelSetting.SPEED_BUMP.enabled(self.stinger_params)
+        self.stinger_decel = {setting for setting in DecelSetting if setting.enabled(self.stinger_params)}
       self.stinger_long_active = active
-      v_cruise_kph = self.stinger_target.update(car_state, v_cruise_kph, active, self.stinger_camera_enabled)
+      v_cruise_kph = self.stinger_target.update(car_state, v_cruise_kph, active, DecelSetting.CAMERA in self.stinger_decel)
     v_cruise = v_cruise_kph * CV.KPH_TO_MS
     a_cruise_min = A_CRUISE_MIN
     if sm['controlsState'].forceDecel:
@@ -217,11 +244,32 @@ class LongitudinalPlanner:
     output_a_target_e2e = model_action.desiredAcceleration + curve_offset
     output_should_stop_e2e = model_action.shouldStop
 
-    cruise_accel = get_cruise_accel(v_cruise, self.v_desired_filter.x, self.a_cruise, a_prev, self.dt, a_cruise_min)
-    if stinger_active and self.stinger_bump_enabled and car_state.cruiseState.navSpeedBump and sm.all_checks(['carState']):
-      target = self.stinger_target.to_actual_kph(BUMP_TARGET_KPH) * CV.KPH_TO_MS
-      bump_accel = stinger_bump_accel(v_ego, target, car_state.cruiseState.navSpeedBumpTravel, self.a_cruise, a_prev, self.dt)
-      cruise_accel = min(cruise_accel, bump_accel)
+    nav = car_state.cruiseState
+    # Even a pedal tap between plan updates cancels the AVN braking history.
+    # Recalculate ordinary cruise independently. Never clear lead or camera requests.
+    takeover = nav.navWarningPedalOverride and self.stinger_decel_notice != DecelNotice.none and not reset_state
+    cruise_prev = 0.0 if takeover else self.a_cruise
+    cruise_accel = get_cruise_accel(v_cruise, self.v_desired_filter.x, cruise_prev, a_prev, self.dt, a_cruise_min)
+    if takeover:
+      cruise_accel = min(0.0, cruise_accel)
+
+    zone = None
+    if self.stinger_target is not None and not nav.navWarningPedalOverride:
+      if nav.navSchoolZone and DecelSetting.SCHOOL_ZONE in self.stinger_decel:
+        zone, travel = SCHOOL_ZONE, nav.navSchoolZoneTravel
+      elif nav.navSpeedBump and DecelSetting.SPEED_BUMP in self.stinger_decel:
+        zone, travel = SPEED_BUMP, nav.navSpeedBumpTravel
+
+    # Keep the notice latched through speed corrections until the AVN warning changes.
+    if zone is None or self.stinger_decel_notice != zone.notice:
+      self.stinger_decel_notice = DecelNotice.none
+    zone_braking = False
+    if zone is not None and stinger_active and sm.all_checks(['carState']):
+      target = self.stinger_target.to_actual_kph(zone.target_kph) * CV.KPH_TO_MS
+      decel, brake_jerk = zone.limits(nav.navWarningEntrySpeed, self.CP.longitudinalActuatorDelay, v_ego, target, travel)
+      zone_accel = get_cruise_accel(target, v_ego, self.a_cruise, a_prev, self.dt, -decel, brake_jerk=brake_jerk)
+      zone_braking = decel > 0 and zone_accel < min(0.0, cruise_accel)
+      cruise_accel = min(cruise_accel, zone_accel)
     self.a_cruise = cruise_accel
     cruise_should_stop = should_stop(v_ego, self.a_cruise)
 
@@ -236,6 +284,8 @@ class LongitudinalPlanner:
       candidates.append((stopped_lead_accel, LongitudinalPlanSource.lead0, False))
 
     output_a_target, self.mpc.source, _ = min(candidates, key=lambda c: c[0])
+    if zone is not None and zone_braking and output_a_target == cruise_accel:
+      self.stinger_decel_notice = zone.notice
     self.output_should_stop = any(should_stop for _, _, should_stop in candidates)
     self.output_a_target = np.clip(output_a_target, ACCEL_MIN, ACCEL_MAX)
 
@@ -265,5 +315,6 @@ class LongitudinalPlanner:
     # The zone cap remains in effect even when the driver selects a lower cruise speed.
     if self.stinger_target is not None:
       longitudinalPlan.stingerCameraLimitKph = self.stinger_target.camera_limit
+      longitudinalPlan.stingerDecelNotice = self.stinger_decel_notice
 
     pm.send('longitudinalPlan', plan_send)

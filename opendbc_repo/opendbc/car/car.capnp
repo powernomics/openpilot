@@ -258,6 +258,10 @@ struct CarState {
     hdaIndicated @18 :Bool;  # Factory HDA icon or active signal, display only
     navSpeedBump @19 :Bool;  # Fresh factory navigation speed bump indication
     navSpeedBumpTravel @20 :Float32;  # [m] travelled since the first bump indication
+    navSchoolZone @21 :Bool;  # Fresh factory navigation school zone indication
+    navSchoolZoneTravel @22 :Float32;  # [m] travelled since the first school zone indication
+    navWarningEntrySpeed @23 :Float32;  # [m/s] first valid wheel speed for this navigation warning
+    navWarningPedalOverride @24 :Bool;  # Driver pressed either pedal during this warning
 
     deprecated :group {
       speedOffset @3 :Float32;

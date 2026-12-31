@@ -50,10 +50,19 @@ class CarInterface(CarInterfaceBase):
       state = super().update(can_packets)
       self.CS.update_stinger_mode(self.can_parsers, scc, state, previous)
       if can_packets:
-        sources = [m for m in self.CS.stinger_media if m.update(can_packets[-1][0], state.vEgo)]
-        if len(sources) == 1 and sources[0].bump:
-          state.cruiseState.navSpeedBump = True
-          state.cruiseState.navSpeedBumpTravel = sources[0].travel
+        speed = 0.0 if state.standstill else state.vEgoRaw
+        pedal_pressed = state.brakePressed or state.gasPressed
+        sources = [m for m in self.CS.stinger_media if m.update(can_packets[-1][0], speed if state.canValid else None, pedal_pressed)]
+        if len(sources) == 1 and sources[0].zone in (2, 8):
+          source = sources[0]
+          state.cruiseState.navWarningEntrySpeed = source.entry_speed or 0.0
+          state.cruiseState.navWarningPedalOverride = source.pedal_override
+          if source.zone == 8:
+            state.cruiseState.navSpeedBump = True
+            state.cruiseState.navSpeedBumpTravel = source.travel
+          else:
+            state.cruiseState.navSchoolZone = True
+            state.cruiseState.navSchoolZoneTravel = source.travel
       return state
     return super().update(can_packets)
 

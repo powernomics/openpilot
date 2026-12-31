@@ -613,6 +613,46 @@ msgid "Tethering Password"
 msgstr "테더링 비밀번호"
 
 #: openpilot/selfdrive/ui/layouts/settings/settings.py
+msgid "HKG Only"
+msgstr "현대/기아"
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Hyundai/Kia"
+msgstr "HKG 전용"
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Applies on next engagement"
+msgstr "다음 롱컨 작동부터 적용"
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Speed Bump Slowdown"
+msgstr "과속 방지턱 감속"
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Experimental. Assuming 100 m from AVN code 8, modified longitudinal control gradually slows toward 25 km/h. Either pedal cancels slowdown for this warning. Code and distance are unverified. Late warnings may leave too little distance."
+msgstr "개조 롱컨에서 AVN 신호 8이 들어오면 남은 거리를 100m로 가정하고 25km/h를 목표로 부드럽게 감속합니다. 방지턱 신호와 거리는 검증 중입니다. 브레이크나 가속페달을 밟으면 이번 안내의 감속은 해제됩니다. 안내가 늦으면 목표속도에 도달하지 못할 수 있습니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "School Zone Slowdown"
+msgstr "어린이 보호구역 감속"
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Experimental. Assuming 150 m from AVN code 2, modified longitudinal control slows toward 30 km/h. Either pedal cancels slowdown for this warning. Code and distance are unverified. Late warnings may leave too little distance."
+msgstr "개조 롱컨에서 AVN 신호 2가 들어오면 남은 거리를 150m로 가정하고 30km/h를 목표로 방지턱보다 완만하게 감속합니다. 보호구역 신호와 거리는 검증 중입니다. 브레이크나 가속페달을 밟으면 이번 안내의 감속은 해제됩니다. 안내가 늦으면 목표속도에 도달하지 못할 수 있습니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Highway Safety"
+msgstr "고속도로 안전운행"
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "When both the stock SCC camera warning and navigation speed limit are available, cap the target speed at the limit. Resume the set speed when the warning ends."
+msgstr "순정 SCC 단속 신호와 내비 제한속도가 함께 확인되면 목표속도를 제한속도 이하로 낮춥니다. 구간 종료 신호가 오면 설정속도로 복귀합니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Could not save {setting}."
+msgstr "{setting} 설정을 저장하지 못했습니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/settings.py
 msgid "Toggles"
 msgstr "토글"
 

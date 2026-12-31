@@ -6,7 +6,7 @@ from openpilot.selfdrive.ui.layouts.settings.developer import DeveloperLayout
 from openpilot.selfdrive.ui.layouts.settings.device import DeviceLayout
 from openpilot.selfdrive.ui.layouts.settings.firehose import FirehoseLayout
 from openpilot.selfdrive.ui.layouts.settings.software import SoftwareLayout
-from openpilot.selfdrive.ui.layouts.settings.toggles import TogglesLayout
+from openpilot.selfdrive.ui.layouts.settings.toggles import HkgLayout, TogglesLayout
 from openpilot.system.ui.lib.application import gui_app, FontWeight, MousePos
 from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.system.ui.lib.text_measure import measure_text_cached
@@ -38,6 +38,7 @@ class PanelType(IntEnum):
   SOFTWARE = 3
   FIREHOSE = 4
   DEVELOPER = 5
+  HKG = 6
 
 
 @dataclass
@@ -60,6 +61,7 @@ class SettingsLayout(Widget):
       PanelType.DEVICE: PanelInfo(tr_noop("Device"), DeviceLayout()),
       PanelType.NETWORK: PanelInfo(tr_noop("Network"), NetworkUI(wifi_manager)),
       PanelType.TOGGLES: PanelInfo(tr_noop("Toggles"), TogglesLayout()),
+      PanelType.HKG: PanelInfo(tr_noop("HKG Only"), HkgLayout()),
       PanelType.SOFTWARE: PanelInfo(tr_noop("Software"), SoftwareLayout()),
       PanelType.FIREHOSE: PanelInfo(tr_noop("Firehose"), FirehoseLayout()),
       PanelType.DEVELOPER: PanelInfo(tr_noop("Developer"), DeveloperLayout()),
@@ -117,15 +119,16 @@ class SettingsLayout(Widget):
 
     # Navigation buttons
     y = rect.y + 300
+    button_height = min(NAV_BTN_HEIGHT, (rect.y + rect.height - y - 25) / len(self._panels))
     for panel_type, panel_info in self._panels.items():
-      button_rect = rl.Rectangle(rect.x + 25, y, rect.width - 85, NAV_BTN_HEIGHT)
+      button_rect = rl.Rectangle(rect.x + 25, y, rect.width - 85, button_height)
 
       # Button styling
       is_selected = panel_type == self._current_panel
       text_color = TEXT_SELECTED if is_selected else TEXT_NORMAL
       # Draw button text (right-aligned)
       panel_name = tr(panel_info.name)
-      font_size = NAV_BTN_FONT_SIZE
+      font_size = min(NAV_BTN_FONT_SIZE, int(button_height))
       text_size = measure_text_cached(self._font_medium, panel_name, font_size)
       if text_size.x > button_rect.width:
         font_size = int(font_size * button_rect.width / text_size.x)
@@ -138,7 +141,7 @@ class SettingsLayout(Widget):
       # Store button rect for click detection
       panel_info.button_rect = button_rect
 
-      y += NAV_BTN_HEIGHT
+      y += button_height
 
   def _draw_current_panel(self, rect: rl.Rectangle):
     rl.draw_rectangle_rounded(

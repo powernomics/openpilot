@@ -10,8 +10,8 @@ from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.car.stinger_scc import DecelSetting
 from openpilot.selfdrive.controls.lib.longcontrol import LongControl
-from openpilot.selfdrive.controls.lib.longitudinal_planner import (BUMP_TARGET_KPH, STOP_DISTANCE, LongitudinalPlanner,
-                                                                  stinger_bump_accel, stinger_stopped_lead_accel)
+from openpilot.selfdrive.controls.lib.longitudinal_planner import (SCHOOL_ZONE, SPEED_BUMP, STOP_DISTANCE, LongitudinalPlanner,
+                                                                  get_cruise_accel, stinger_stopped_lead_accel)
 from openpilot.selfdrive.controls.lib.stinger_stop_and_go import (CRAWL_STOP_DECEL, MIN_GAP, STOP_GAP, scc_queue_blend,
                                                                  stinger_rolling_brake, stinger_scc_approach_brake,
                                                                  stinger_scc_control_lead, stopping_brake)
@@ -22,31 +22,53 @@ def make_lead(distance, relative_speed=0.0, *, radar=True, lead_speed=0.0):
                                             radar=radar, present=True, radarTrackId=0)
 
 
-class TestStingerSpeedBump(unittest.TestCase):
-  def test_target_at_90_metres(self):
-    # Synthetic 0.5 s actuator delay, flat road and no other braking requests.
-    target = BUMP_TARGET_KPH * CV.KPH_TO_MS
-    # At high entry speeds the deceleration limit takes priority over reaching 25 km/h.
-    for kph, expected_at_90m in ((28.3, 25), (30, 25), (40, 25), (50, 25), (55, 26.8), (60, 36.7)):
-      v, travel, a = kph * CV.KPH_TO_MS, 0.0, 0.0
-      delay = [0.0] * round(0.5 / DT_MDL)
-      for _ in range(round(30 / DT_MDL)):
-        previous = a
-        a = stinger_bump_accel(v, target, travel, previous, previous, DT_MDL)
-        self.assertGreaterEqual(a, -1.2)
-        self.assertLessEqual(abs(a - previous), 1.6 * DT_MDL + 1e-6)
-        delay.append(a)
-        next_v = v + delay.pop(0) * DT_MDL
-        travel += (v + next_v) * DT_MDL / 2
-        v = next_v
-        if travel >= 90:
-          break
-        if travel < 60:
-          self.assertGreater(v * CV.MS_TO_KPH, 26)
-      self.assertGreaterEqual(travel, 90)
-      self.assertAlmostEqual(v * CV.MS_TO_KPH, expected_at_90m, delta=0.5, msg=f"entry {kph} km/h")
-    self.assertEqual(stinger_bump_accel(target, target, 95, 0, 0, DT_MDL), 0)
-    self.assertEqual(stinger_bump_accel(20, target, 95, -1.2, -1.2, DT_MDL), -1.2)
+class TestStingerRoadWarnings(unittest.TestCase):
+  def test_smooth_approach_by_estimated_distance(self):
+    # Flat road, synthetic 0.5 s actuator delay. The warning alone cannot demand
+    # stronger braking when there is too little distance to reach the target.
+    for zone, expected in ((SCHOOL_ZONE, (30, 30, 30, 30, 45.3)), (SPEED_BUMP, (25, 25, 25, 26, 46.5))):
+      target = zone.target_kph * CV.KPH_TO_MS
+      for entry, speed_at_distance in zip((40, 50, 60, 70, 80), expected, strict=True):
+        v, travel, a = entry * CV.KPH_TO_MS, 0.0, 0.0
+        delay = [0.0] * round(0.5 / DT_MDL)
+        for _ in range(round(30 / DT_MDL)):
+          previous = a
+          decel, jerk = zone.limits(entry * CV.KPH_TO_MS, 0.5, v, target, travel)
+          a = get_cruise_accel(target, v, previous, previous, DT_MDL, -decel, brake_jerk=jerk)
+          self.assertGreaterEqual(a, -zone.max_decel)
+          self.assertLessEqual(abs(a - previous), 1.6 * DT_MDL + 1e-6)
+          delay.append(a)
+          next_v = v + delay.pop(0) * DT_MDL
+          next_travel = travel + (v + next_v) * DT_MDL / 2
+          if travel < zone.initial_distance <= next_travel:
+            self.assertAlmostEqual(next_v * CV.MS_TO_KPH, speed_at_distance, delta=0.5)
+          travel, v = next_travel, next_v
+        self.assertGreater(travel, zone.initial_distance)
+        self.assertAlmostEqual(v * CV.MS_TO_KPH, zone.target_kph, delta=0.1)
+
+  def test_warning_uses_remaining_distance_and_holds_target(self):
+    for zone in (SPEED_BUMP, SCHOOL_ZONE):
+      target = zone.target_kph * CV.KPH_TO_MS
+      v = 40 * CV.KPH_TO_MS
+      def decel(speed, travel):
+        return zone.limits(v, 0.5, speed, target, travel)[0]
+
+      self.assertLess(decel(v, 0), decel(v, 50))
+      self.assertEqual(decel(v, 200), zone.base_decel)
+      self.assertEqual(decel(target, 200), 0.0)
+      self.assertEqual(decel(target - 1, 200), 0.0)
+
+  def test_entry_speed_ramp_and_ceiling(self):
+    for zone in (SPEED_BUMP, SCHOOL_ZONE):
+      def limits(kph):
+        return zone.limits(kph * CV.KPH_TO_MS, 0.5, 25.0, zone.target_kph * CV.KPH_TO_MS, 200)
+
+      self.assertEqual(limits(35), limits(50))
+      self.assertAlmostEqual(limits(50)[0], zone.base_decel)
+      self.assertAlmostEqual(limits(60)[0], (zone.base_decel + zone.max_decel) / 2)
+      self.assertAlmostEqual(limits(70)[0], zone.max_decel)
+      self.assertAlmostEqual(limits(70)[1], zone.max_jerk)
+      self.assertEqual(limits(70), limits(150))
 
   def test_cruise_and_braking_priorities(self):
     class Messages(dict):
@@ -66,26 +88,68 @@ class TestStingerSpeedBump(unittest.TestCase):
                   carControl=SimpleNamespace(longActive=True), vehicleParameters=SimpleNamespace(roll=0.0),
                   selfdriveState=SimpleNamespace(personality=log.LongitudinalPersonality.standard))
 
-    def plan(bump=True, camera=False):
+    def plan(bump=True, camera=False, school=False):
       planner = LongitudinalPlanner(cp, init_v=cs.vEgo)
-      with patch.object(DecelSetting, 'enabled', lambda setting, params: camera if setting is DecelSetting.CAMERA else bump):
+      settings = {DecelSetting.CAMERA: camera, DecelSetting.SPEED_BUMP: bump, DecelSetting.SCHOOL_ZONE: school}
+      with patch.object(DecelSetting, 'enabled', lambda setting, params: settings[setting]):
         planner.update(sm)
       return planner
 
+    notice = log.LongitudinalPlan.StingerDecelNotice
     self.assertGreater(plan(False).a_cruise, 0.0)
+    self.assertEqual(plan(False).stinger_decel_notice, notice.none)
     self.assertLess(plan().a_cruise, 0.0)
+    self.assertEqual(plan().stinger_decel_notice, notice.speedBump)
+    planner = plan()
+    for _ in range(30):
+      planner.update(sm)
+    self.assertLess(planner.a_cruise, -0.5)
+    cs.cruiseState.navWarningPedalOverride = True
+    planner.update(sm)
+    self.assertEqual(planner.stinger_decel_notice, notice.none)
+    self.assertEqual(planner.a_cruise, 0.0)
+    self.assertEqual(plan().a_cruise, plan(False).a_cruise)
+    cs.cruiseState.hdaCameraLimitKph = 30
+    self.assertLess(plan(camera=True).a_cruise, 0.0)
+    model.action.desiredAcceleration = -2.5
+    self.assertLessEqual(plan().output_a_target, -2.5)
+    model.action.desiredAcceleration = 0.0
+    cs.cruiseState.navWarningPedalOverride = False
     cs.cruiseState.hdaCameraLimitKph = 60
     planner = plan(camera=True)
     self.assertLess(planner.a_cruise, 0.0)
     self.assertEqual((planner.stinger_target.camera_limit, cs.vCruise), (60, 80))
     model.action.desiredAcceleration = -2.5
     self.assertLessEqual(plan().output_a_target, -2.5)
+    self.assertEqual(plan().stinger_decel_notice, notice.none)
     cs.gasPressed = True
     self.assertGreater(plan().a_cruise, 0.0)
+    self.assertEqual(plan().stinger_decel_notice, notice.none)
     cs.gasPressed = False
     cs.cruiseState.navSpeedBump = False
     self.assertGreater(plan().a_cruise, 0.0)
+    cs.cruiseState.navSchoolZone = True
+    self.assertGreater(plan().a_cruise, 0.0)
+    planner = plan(bump=False, school=True)
+    self.assertLess(planner.a_cruise, 0.0)
+    self.assertLessEqual(planner.output_a_target, -2.5)
+    self.assertEqual(planner.stinger_decel_notice, notice.none)
+    model.action.desiredAcceleration = 1.0
+    planner = plan(school=True)
+    self.assertEqual(planner.stinger_decel_notice, notice.schoolZone)
+    cs.vEgo = cs.vEgoCluster = 30 * CV.KPH_TO_MS
+    planner.update(sm)
+    self.assertEqual(planner.stinger_decel_notice, notice.schoolZone)
+    self.assertEqual(plan(school=True).stinger_decel_notice, notice.none)
+    cs.cruiseState.navWarningPedalOverride = True
+    planner.update(sm)
+    self.assertEqual(planner.stinger_decel_notice, notice.none)
+    cs.cruiseState.navWarningPedalOverride = False
+    self.assertAlmostEqual(plan(school=True).a_cruise, 0.0, places=5)
+    cs.cruiseState.navSchoolZone = False
     cs.cruiseState.navSpeedBump = True
+    self.assertGreater(plan(bump=False, school=True).a_cruise, 0.0)
+    self.assertLess(plan().a_cruise, 0.0)
     cs.vCruise = 10
     cs.vEgo = cs.vEgoCluster = 4
     self.assertEqual(plan().a_cruise, plan(False).a_cruise)

@@ -26,6 +26,7 @@ def save_wiring(params, modified: bool) -> None:
 class DecelSetting(Enum):
   CAMERA = "stinger-dev4-hda-camera"
   SPEED_BUMP = "stinger-dev4-speed-bump-zone8"  # Do not inherit opt-in for the old zone code.
+  SCHOOL_ZONE = "stinger-dev4-school-zone2"
 
   def path(self, params) -> Path:
     return Path(params.get_param_path()).parent / self.value
