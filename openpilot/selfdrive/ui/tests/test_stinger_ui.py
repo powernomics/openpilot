@@ -9,6 +9,23 @@ from openpilot.selfdrive.ui.lib.localization import offroad_alert_text, onroad_a
 from openpilot.system.ui.lib.multilang import multilang
 
 
+class TestStingerBlindSpots(unittest.TestCase):
+  def test_lane_recovery_does_not_replay_hidden_warning(self):
+    from openpilot.selfdrive.ui.onroad import model_renderer
+
+    with patch.object(model_renderer.ui_state, "add_offroad_transition_callback"):
+      renderer = model_renderer.ModelRenderer()
+    draw = self.enterContext(patch.object(renderer, "_draw_blind_spot_ribbon"))
+    cs = SimpleNamespace(leftBlinker=False, rightBlinker=False, leftBlindspot=False, rightBlindspot=True)
+    renderer._lane_line_probs[2] = 0.9
+    for confidence, detected, expected in ((0.1, True, [1]), (0.9, False, [1]), (0.9, True, [-1, 1])):
+      renderer._lane_line_probs[1] = confidence
+      cs.leftBlindspot = detected
+      draw.reset_mock()
+      renderer._draw_blind_spots(cs)
+      self.assertEqual([call.args[1] for call in draw.call_args_list], expected)
+
+
 class TestStingerKoreanUI(unittest.TestCase):
   def setUp(self):
     self.enterContext(patch.dict(vars(multilang)))

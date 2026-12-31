@@ -169,19 +169,29 @@ class TestStingerWiring(unittest.TestCase):
         self.assertTrue(ci.can_parsers[Bus.alt].can_valid)
         self.assertFalse(ci.can_parsers[Bus.alt].bus_timeout)
 
-  def test_blind_spot_uses_each_bus_last_value(self):
+  def test_blind_spot_first_sample_ignores_old_bus_and_tx_echo(self):
     ci = self.new_interface()
-    left = self.packer.make_can_msg("LCA11", 1, {"CF_Lca_IndLeft": 1})
-    right = self.packer.make_can_msg("LCA11", 2, {"CF_Lca_IndRight": 1})
-    cs = ci.update([(1_000_000_000, [left]), (1_100_000_000, [right])])
-    self.assertTrue(cs.leftBlindspot and cs.rightBlindspot)
-    cs = ci.update([(2_000_000_000, [self.can0])])
-    self.assertTrue(cs.leftBlindspot and cs.rightBlindspot)
-    cs = ci.update([(2_010_000_000, [self.packer.make_can_msg("LCA11", 1, {})])])
-    self.assertFalse(cs.leftBlindspot)
-    self.assertTrue(cs.rightBlindspot)
-    cs = ci.update([(2_020_000_000, [self.packer.make_can_msg("LCA11", 2, {})])])
+    idle = (0x58B, bytes.fromhex("1200040000000000"), 0)
+    both = self.packer.make_can_msg("LCA11", 1, {"CF_Lca_IndLeft": 1, "CF_Lca_IndRight": 1})
+    echo = (both[0], both[1], 0x81)
+    cs = ci.update([(1_000_000_000, [both]), (1_100_000_000, [idle, echo])])
     self.assertFalse(cs.leftBlindspot or cs.rightBlindspot)
+
+  def test_blind_spot_merge_window_and_timeout(self):
+    ci = self.new_interface()
+    left = (0x58B, bytes.fromhex("1201040000000000"), 0)
+    idle = (0x58B, bytes.fromhex("1200040000000000"), 2)
+    right = self.packer.make_can_msg("LCA11", 1, {"CF_Lca_IndRight": 2})
+    for t, frame, expected in (
+      (1_000_000_000, left, (True, False)),
+      (1_020_000_000, idle, (True, False)),
+      (1_060_000_000, right, (True, True)),
+      (1_060_000_001, idle, (False, True)),
+      (1_360_000_000, self.can0, (False, True)),
+      (1_360_000_001, self.can0, (False, False)),
+    ):
+      cs = ci.update([(t, [frame])])
+      self.assertEqual((cs.leftBlindspot, cs.rightBlindspot), expected, t)
 
   def test_blind_spot_stock_can0_check(self):
     fingerprint = gen_empty_fingerprint()

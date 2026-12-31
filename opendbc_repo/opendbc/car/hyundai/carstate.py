@@ -16,6 +16,8 @@ PREV_BUTTON_SAMPLES = 8
 CLUSTER_SAMPLE_RATE = 20  # frames
 STANDSTILL_THRESHOLD = 12 * 0.03125
 CLU11_ADDR = 0x4F1
+LCA11_TIMEOUT_NS = 300_000_000
+LCA11_MERGE_WINDOW_NS = 60_000_000  # One 20 Hz message period plus jitter.
 STINGER_CAMERA_SCC_TIMEOUT_NS = 100_000_000
 STINGER_NAV_TIMEOUT_NS = 1_000_000_000
 
@@ -295,10 +297,15 @@ class CarState(CarStateBase):
       ret.stockAeb = aeb_warning and aeb_braking
 
     if self.CP.carFingerprint == CAR.KIA_STINGER:
-      for parser in can_parsers.values():
-        lca = parser.vl["LCA11"]
-        ret.leftBlindspot |= lca["CF_Lca_IndLeft"] != 0
-        ret.rightBlindspot |= lca["CF_Lca_IndRight"] != 0
+      # Merge only contemporaneous copies of the factory warning across buses.
+      samples = [(p, p.ts_nanos["LCA11"]["CF_Lca_IndLeft"]) for p in can_parsers.values()]
+      newest = max(t for _, t in samples)
+      now = max(p.last_nonempty_nanos for p, _ in samples)
+      for parser, t in samples:
+        if t > 0 and 0 <= now - t <= LCA11_TIMEOUT_NS and newest - t <= LCA11_MERGE_WINDOW_NS:
+          lca = parser.vl["LCA11"]
+          ret.leftBlindspot |= lca["CF_Lca_IndLeft"] != 0
+          ret.rightBlindspot |= lca["CF_Lca_IndRight"] != 0
     elif self.CP.flags & HyundaiFlags.HAS_BSM:
       ret.leftBlindspot = cp.vl["LCA11"]["CF_Lca_IndLeft"] != 0
       ret.rightBlindspot = cp.vl["LCA11"]["CF_Lca_IndRight"] != 0

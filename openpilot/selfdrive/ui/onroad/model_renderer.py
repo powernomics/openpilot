@@ -303,10 +303,10 @@ class ModelRenderer(Widget):
     else:
       draw_polygon(self._rect, points, rl.Color(255, 255, 255, 30))
 
-  def _reset_blind_spots(self):
-    for effect in (*self._blind_spot_fades, *self._blind_spot_colors):
-      effect.x = 0.0
-    self._blind_spot_turn_started = [None, None]
+  def _reset_blind_spots(self, sides=(0, 1)):
+    for i in sides:
+      self._blind_spot_fades[i].x = self._blind_spot_colors[i].x = 0.0
+      self._blind_spot_turn_started[i] = None
 
   def _draw_blind_spots(self, car_state):
     left_turn, right_turn = car_state.leftBlinker, car_state.rightBlinker
@@ -314,6 +314,13 @@ class ModelRenderer(Widget):
              (car_state.rightBlindspot, right_turn and not left_turn, 1))
     now = monotonic()
     for i, (detected, signaling, side) in enumerate(sides):
+      lane_index = i + 1
+      lane_visible = self._lane_line_probs[lane_index] >= 0.35
+      if not lane_visible:
+        # Never start a fade-out when a lane first becomes visible.
+        self._reset_blind_spots((i,))
+        continue
+
       warning = detected and signaling
       opacity = self._blind_spot_fades[i].update(float(detected))
       urgency = self._blind_spot_colors[i].update(float(warning))
@@ -328,10 +335,7 @@ class ModelRenderer(Widget):
       else:
         self._blind_spot_turn_started[i] = None
 
-      if opacity <= 0.01:
-        continue
-      lane_index = i + 1
-      if self._lane_line_probs[lane_index] >= 0.35:
+      if opacity > 0.01:
         color = tuple(round(orange + (red - orange) * urgency) for orange, red in zip(BLIND_SPOT_ORANGE, BLIND_SPOT_RED, strict=True))
         self._draw_blind_spot_ribbon(self._lane_lines[lane_index].raw_points, side, opacity * strength, color)
 
