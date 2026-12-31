@@ -1652,7 +1652,7 @@ struct ModelDataV2::MetaData {
   struct Deprecated;
 
   struct _capnpPrivate {
-    CAPNP_DECLARE_STRUCT_HEADER(d1646ab3b45cfabd, 3, 3)
+    CAPNP_DECLARE_STRUCT_HEADER(d1646ab3b45cfabd, 3, 4)
     #if !CAPNP_LITE
     static constexpr ::capnp::_::RawBrandedSchema const* brand() { return &schema->defaultBrand; }
     #endif  // !CAPNP_LITE
@@ -1667,7 +1667,7 @@ struct ModelDataV2::MetaData::Deprecated {
   class Pipeline;
 
   struct _capnpPrivate {
-    CAPNP_DECLARE_STRUCT_HEADER(b9c3b1cb0f417c88, 3, 3)
+    CAPNP_DECLARE_STRUCT_HEADER(b9c3b1cb0f417c88, 3, 4)
     #if !CAPNP_LITE
     static constexpr ::capnp::_::RawBrandedSchema const* brand() { return &schema->defaultBrand; }
     #endif  // !CAPNP_LITE
@@ -3315,11 +3315,11 @@ struct Event {
     NAV_MODEL_D_E_P_R_E_C_A_T_E_D,
     MAP_RENDER_STATE_D_E_P_R_E_C_A_T_E_D,
     UI_PLAN_D_E_P_R_E_C_A_T_E_D,
-    CUSTOM_RESERVED0,
+    SELFDRIVE_STATE_S_P,
     CUSTOM_RESERVED1,
     CUSTOM_RESERVED2,
-    CUSTOM_RESERVED3,
-    CUSTOM_RESERVED4,
+    ONROAD_EVENTS_S_P,
+    CAR_PARAMS_S_P,
     CUSTOM_RESERVED5,
     CUSTOM_RESERVED6,
     CUSTOM_RESERVED7,
@@ -6422,7 +6422,7 @@ public:
 
   inline  ::uint16_t getSoundOutputLevel() const;
 
-  inline bool getControlsAllowedRESERVED1() const;
+  inline bool getControlsAllowedLateral() const;
 
   inline bool getControlsAllowedRESERVED2() const;
 
@@ -6565,8 +6565,8 @@ public:
   inline  ::uint16_t getSoundOutputLevel();
   inline void setSoundOutputLevel( ::uint16_t value);
 
-  inline bool getControlsAllowedRESERVED1();
-  inline void setControlsAllowedRESERVED1(bool value);
+  inline bool getControlsAllowedLateral();
+  inline void setControlsAllowedLateral(bool value);
 
   inline bool getControlsAllowedRESERVED2();
   inline void setControlsAllowedRESERVED2(bool value);
@@ -10774,6 +10774,11 @@ public:
 
   inline  ::cereal::LaneChangeDirection getLaneChangeDirection() const;
 
+  inline bool hasStingerLaneStatus() const;
+  inline  ::capnp::Text::Reader getStingerLaneStatus() const;
+
+  inline bool getStingerYellowDetected() const;
+
 private:
   ::capnp::_::StructReader _reader;
   template <typename, ::capnp::Kind>
@@ -10839,6 +10844,16 @@ public:
 
   inline  ::cereal::LaneChangeDirection getLaneChangeDirection();
   inline void setLaneChangeDirection( ::cereal::LaneChangeDirection value);
+
+  inline bool hasStingerLaneStatus();
+  inline  ::capnp::Text::Builder getStingerLaneStatus();
+  inline void setStingerLaneStatus( ::capnp::Text::Reader value);
+  inline  ::capnp::Text::Builder initStingerLaneStatus(unsigned int size);
+  inline void adoptStingerLaneStatus(::capnp::Orphan< ::capnp::Text>&& value);
+  inline ::capnp::Orphan< ::capnp::Text> disownStingerLaneStatus();
+
+  inline bool getStingerYellowDetected();
+  inline void setStingerYellowDetected(bool value);
 
 private:
   ::capnp::_::StructBuilder _builder;
@@ -23332,9 +23347,9 @@ public:
   inline bool hasUiPlanDEPRECATED() const;
   inline  ::cereal::UiPlan::Reader getUiPlanDEPRECATED() const;
 
-  inline bool isCustomReserved0() const;
-  inline bool hasCustomReserved0() const;
-  inline  ::cereal::CustomReserved0::Reader getCustomReserved0() const;
+  inline bool isSelfdriveStateSP() const;
+  inline bool hasSelfdriveStateSP() const;
+  inline  ::cereal::SelfdriveStateSP::Reader getSelfdriveStateSP() const;
 
   inline bool isCustomReserved1() const;
   inline bool hasCustomReserved1() const;
@@ -23344,13 +23359,13 @@ public:
   inline bool hasCustomReserved2() const;
   inline  ::cereal::CustomReserved2::Reader getCustomReserved2() const;
 
-  inline bool isCustomReserved3() const;
-  inline bool hasCustomReserved3() const;
-  inline  ::cereal::CustomReserved3::Reader getCustomReserved3() const;
+  inline bool isOnroadEventsSP() const;
+  inline bool hasOnroadEventsSP() const;
+  inline  ::cereal::OnroadEventSP::Reader getOnroadEventsSP() const;
 
-  inline bool isCustomReserved4() const;
-  inline bool hasCustomReserved4() const;
-  inline  ::cereal::CustomReserved4::Reader getCustomReserved4() const;
+  inline bool isCarParamsSP() const;
+  inline bool hasCarParamsSP() const;
+  inline  ::cereal::CarParamsSP::Reader getCarParamsSP() const;
 
   inline bool isCustomReserved5() const;
   inline bool hasCustomReserved5() const;
@@ -24395,13 +24410,13 @@ public:
   inline void adoptUiPlanDEPRECATED(::capnp::Orphan< ::cereal::UiPlan>&& value);
   inline ::capnp::Orphan< ::cereal::UiPlan> disownUiPlanDEPRECATED();
 
-  inline bool isCustomReserved0();
-  inline bool hasCustomReserved0();
-  inline  ::cereal::CustomReserved0::Builder getCustomReserved0();
-  inline void setCustomReserved0( ::cereal::CustomReserved0::Reader value);
-  inline  ::cereal::CustomReserved0::Builder initCustomReserved0();
-  inline void adoptCustomReserved0(::capnp::Orphan< ::cereal::CustomReserved0>&& value);
-  inline ::capnp::Orphan< ::cereal::CustomReserved0> disownCustomReserved0();
+  inline bool isSelfdriveStateSP();
+  inline bool hasSelfdriveStateSP();
+  inline  ::cereal::SelfdriveStateSP::Builder getSelfdriveStateSP();
+  inline void setSelfdriveStateSP( ::cereal::SelfdriveStateSP::Reader value);
+  inline  ::cereal::SelfdriveStateSP::Builder initSelfdriveStateSP();
+  inline void adoptSelfdriveStateSP(::capnp::Orphan< ::cereal::SelfdriveStateSP>&& value);
+  inline ::capnp::Orphan< ::cereal::SelfdriveStateSP> disownSelfdriveStateSP();
 
   inline bool isCustomReserved1();
   inline bool hasCustomReserved1();
@@ -24419,21 +24434,21 @@ public:
   inline void adoptCustomReserved2(::capnp::Orphan< ::cereal::CustomReserved2>&& value);
   inline ::capnp::Orphan< ::cereal::CustomReserved2> disownCustomReserved2();
 
-  inline bool isCustomReserved3();
-  inline bool hasCustomReserved3();
-  inline  ::cereal::CustomReserved3::Builder getCustomReserved3();
-  inline void setCustomReserved3( ::cereal::CustomReserved3::Reader value);
-  inline  ::cereal::CustomReserved3::Builder initCustomReserved3();
-  inline void adoptCustomReserved3(::capnp::Orphan< ::cereal::CustomReserved3>&& value);
-  inline ::capnp::Orphan< ::cereal::CustomReserved3> disownCustomReserved3();
+  inline bool isOnroadEventsSP();
+  inline bool hasOnroadEventsSP();
+  inline  ::cereal::OnroadEventSP::Builder getOnroadEventsSP();
+  inline void setOnroadEventsSP( ::cereal::OnroadEventSP::Reader value);
+  inline  ::cereal::OnroadEventSP::Builder initOnroadEventsSP();
+  inline void adoptOnroadEventsSP(::capnp::Orphan< ::cereal::OnroadEventSP>&& value);
+  inline ::capnp::Orphan< ::cereal::OnroadEventSP> disownOnroadEventsSP();
 
-  inline bool isCustomReserved4();
-  inline bool hasCustomReserved4();
-  inline  ::cereal::CustomReserved4::Builder getCustomReserved4();
-  inline void setCustomReserved4( ::cereal::CustomReserved4::Reader value);
-  inline  ::cereal::CustomReserved4::Builder initCustomReserved4();
-  inline void adoptCustomReserved4(::capnp::Orphan< ::cereal::CustomReserved4>&& value);
-  inline ::capnp::Orphan< ::cereal::CustomReserved4> disownCustomReserved4();
+  inline bool isCarParamsSP();
+  inline bool hasCarParamsSP();
+  inline  ::cereal::CarParamsSP::Builder getCarParamsSP();
+  inline void setCarParamsSP( ::cereal::CarParamsSP::Reader value);
+  inline  ::cereal::CarParamsSP::Builder initCarParamsSP();
+  inline void adoptCarParamsSP(::capnp::Orphan< ::cereal::CarParamsSP>&& value);
+  inline ::capnp::Orphan< ::cereal::CarParamsSP> disownCarParamsSP();
 
   inline bool isCustomReserved5();
   inline bool hasCustomReserved5();
@@ -29667,16 +29682,16 @@ inline void PandaState::Builder::setSoundOutputLevel( ::uint16_t value) {
       ::capnp::bounded<36>() * ::capnp::ELEMENTS, value);
 }
 
-inline bool PandaState::Reader::getControlsAllowedRESERVED1() const {
+inline bool PandaState::Reader::getControlsAllowedLateral() const {
   return _reader.getDataField<bool>(
       ::capnp::bounded<481>() * ::capnp::ELEMENTS);
 }
 
-inline bool PandaState::Builder::getControlsAllowedRESERVED1() {
+inline bool PandaState::Builder::getControlsAllowedLateral() {
   return _builder.getDataField<bool>(
       ::capnp::bounded<481>() * ::capnp::ELEMENTS);
 }
-inline void PandaState::Builder::setControlsAllowedRESERVED1(bool value) {
+inline void PandaState::Builder::setControlsAllowedLateral(bool value) {
   _builder.setDataField<bool>(
       ::capnp::bounded<481>() * ::capnp::ELEMENTS, value);
 }
@@ -35988,6 +36003,54 @@ inline  ::cereal::LaneChangeDirection ModelDataV2::MetaData::Builder::getLaneCha
 inline void ModelDataV2::MetaData::Builder::setLaneChangeDirection( ::cereal::LaneChangeDirection value) {
   _builder.setDataField< ::cereal::LaneChangeDirection>(
       ::capnp::bounded<10>() * ::capnp::ELEMENTS, value);
+}
+
+inline bool ModelDataV2::MetaData::Reader::hasStingerLaneStatus() const {
+  return !_reader.getPointerField(
+      ::capnp::bounded<3>() * ::capnp::POINTERS).isNull();
+}
+inline bool ModelDataV2::MetaData::Builder::hasStingerLaneStatus() {
+  return !_builder.getPointerField(
+      ::capnp::bounded<3>() * ::capnp::POINTERS).isNull();
+}
+inline  ::capnp::Text::Reader ModelDataV2::MetaData::Reader::getStingerLaneStatus() const {
+  return ::capnp::_::PointerHelpers< ::capnp::Text>::get(_reader.getPointerField(
+      ::capnp::bounded<3>() * ::capnp::POINTERS));
+}
+inline  ::capnp::Text::Builder ModelDataV2::MetaData::Builder::getStingerLaneStatus() {
+  return ::capnp::_::PointerHelpers< ::capnp::Text>::get(_builder.getPointerField(
+      ::capnp::bounded<3>() * ::capnp::POINTERS));
+}
+inline void ModelDataV2::MetaData::Builder::setStingerLaneStatus( ::capnp::Text::Reader value) {
+  ::capnp::_::PointerHelpers< ::capnp::Text>::set(_builder.getPointerField(
+      ::capnp::bounded<3>() * ::capnp::POINTERS), value);
+}
+inline  ::capnp::Text::Builder ModelDataV2::MetaData::Builder::initStingerLaneStatus(unsigned int size) {
+  return ::capnp::_::PointerHelpers< ::capnp::Text>::init(_builder.getPointerField(
+      ::capnp::bounded<3>() * ::capnp::POINTERS), size);
+}
+inline void ModelDataV2::MetaData::Builder::adoptStingerLaneStatus(
+    ::capnp::Orphan< ::capnp::Text>&& value) {
+  ::capnp::_::PointerHelpers< ::capnp::Text>::adopt(_builder.getPointerField(
+      ::capnp::bounded<3>() * ::capnp::POINTERS), kj::mv(value));
+}
+inline ::capnp::Orphan< ::capnp::Text> ModelDataV2::MetaData::Builder::disownStingerLaneStatus() {
+  return ::capnp::_::PointerHelpers< ::capnp::Text>::disown(_builder.getPointerField(
+      ::capnp::bounded<3>() * ::capnp::POINTERS));
+}
+
+inline bool ModelDataV2::MetaData::Reader::getStingerYellowDetected() const {
+  return _reader.getDataField<bool>(
+      ::capnp::bounded<129>() * ::capnp::ELEMENTS);
+}
+
+inline bool ModelDataV2::MetaData::Builder::getStingerYellowDetected() {
+  return _builder.getDataField<bool>(
+      ::capnp::bounded<129>() * ::capnp::ELEMENTS);
+}
+inline void ModelDataV2::MetaData::Builder::setStingerYellowDetected(bool value) {
+  _builder.setDataField<bool>(
+      ::capnp::bounded<129>() * ::capnp::ELEMENTS, value);
 }
 
 inline float ModelDataV2::MetaData::Deprecated::Reader::getBrakeDisengageProb() const {
@@ -57699,57 +57762,57 @@ inline ::capnp::Orphan< ::cereal::UiPlan> Event::Builder::disownUiPlanDEPRECATED
       ::capnp::bounded<0>() * ::capnp::POINTERS));
 }
 
-inline bool Event::Reader::isCustomReserved0() const {
-  return which() == Event::CUSTOM_RESERVED0;
+inline bool Event::Reader::isSelfdriveStateSP() const {
+  return which() == Event::SELFDRIVE_STATE_S_P;
 }
-inline bool Event::Builder::isCustomReserved0() {
-  return which() == Event::CUSTOM_RESERVED0;
+inline bool Event::Builder::isSelfdriveStateSP() {
+  return which() == Event::SELFDRIVE_STATE_S_P;
 }
-inline bool Event::Reader::hasCustomReserved0() const {
-  if (which() != Event::CUSTOM_RESERVED0) return false;
+inline bool Event::Reader::hasSelfdriveStateSP() const {
+  if (which() != Event::SELFDRIVE_STATE_S_P) return false;
   return !_reader.getPointerField(
       ::capnp::bounded<0>() * ::capnp::POINTERS).isNull();
 }
-inline bool Event::Builder::hasCustomReserved0() {
-  if (which() != Event::CUSTOM_RESERVED0) return false;
+inline bool Event::Builder::hasSelfdriveStateSP() {
+  if (which() != Event::SELFDRIVE_STATE_S_P) return false;
   return !_builder.getPointerField(
       ::capnp::bounded<0>() * ::capnp::POINTERS).isNull();
 }
-inline  ::cereal::CustomReserved0::Reader Event::Reader::getCustomReserved0() const {
-  KJ_IREQUIRE((which() == Event::CUSTOM_RESERVED0),
+inline  ::cereal::SelfdriveStateSP::Reader Event::Reader::getSelfdriveStateSP() const {
+  KJ_IREQUIRE((which() == Event::SELFDRIVE_STATE_S_P),
               "Must check which() before get()ing a union member.");
-  return ::capnp::_::PointerHelpers< ::cereal::CustomReserved0>::get(_reader.getPointerField(
+  return ::capnp::_::PointerHelpers< ::cereal::SelfdriveStateSP>::get(_reader.getPointerField(
       ::capnp::bounded<0>() * ::capnp::POINTERS));
 }
-inline  ::cereal::CustomReserved0::Builder Event::Builder::getCustomReserved0() {
-  KJ_IREQUIRE((which() == Event::CUSTOM_RESERVED0),
+inline  ::cereal::SelfdriveStateSP::Builder Event::Builder::getSelfdriveStateSP() {
+  KJ_IREQUIRE((which() == Event::SELFDRIVE_STATE_S_P),
               "Must check which() before get()ing a union member.");
-  return ::capnp::_::PointerHelpers< ::cereal::CustomReserved0>::get(_builder.getPointerField(
+  return ::capnp::_::PointerHelpers< ::cereal::SelfdriveStateSP>::get(_builder.getPointerField(
       ::capnp::bounded<0>() * ::capnp::POINTERS));
 }
-inline void Event::Builder::setCustomReserved0( ::cereal::CustomReserved0::Reader value) {
+inline void Event::Builder::setSelfdriveStateSP( ::cereal::SelfdriveStateSP::Reader value) {
   _builder.setDataField<Event::Which>(
-      ::capnp::bounded<4>() * ::capnp::ELEMENTS, Event::CUSTOM_RESERVED0);
-  ::capnp::_::PointerHelpers< ::cereal::CustomReserved0>::set(_builder.getPointerField(
+      ::capnp::bounded<4>() * ::capnp::ELEMENTS, Event::SELFDRIVE_STATE_S_P);
+  ::capnp::_::PointerHelpers< ::cereal::SelfdriveStateSP>::set(_builder.getPointerField(
       ::capnp::bounded<0>() * ::capnp::POINTERS), value);
 }
-inline  ::cereal::CustomReserved0::Builder Event::Builder::initCustomReserved0() {
+inline  ::cereal::SelfdriveStateSP::Builder Event::Builder::initSelfdriveStateSP() {
   _builder.setDataField<Event::Which>(
-      ::capnp::bounded<4>() * ::capnp::ELEMENTS, Event::CUSTOM_RESERVED0);
-  return ::capnp::_::PointerHelpers< ::cereal::CustomReserved0>::init(_builder.getPointerField(
+      ::capnp::bounded<4>() * ::capnp::ELEMENTS, Event::SELFDRIVE_STATE_S_P);
+  return ::capnp::_::PointerHelpers< ::cereal::SelfdriveStateSP>::init(_builder.getPointerField(
       ::capnp::bounded<0>() * ::capnp::POINTERS));
 }
-inline void Event::Builder::adoptCustomReserved0(
-    ::capnp::Orphan< ::cereal::CustomReserved0>&& value) {
+inline void Event::Builder::adoptSelfdriveStateSP(
+    ::capnp::Orphan< ::cereal::SelfdriveStateSP>&& value) {
   _builder.setDataField<Event::Which>(
-      ::capnp::bounded<4>() * ::capnp::ELEMENTS, Event::CUSTOM_RESERVED0);
-  ::capnp::_::PointerHelpers< ::cereal::CustomReserved0>::adopt(_builder.getPointerField(
+      ::capnp::bounded<4>() * ::capnp::ELEMENTS, Event::SELFDRIVE_STATE_S_P);
+  ::capnp::_::PointerHelpers< ::cereal::SelfdriveStateSP>::adopt(_builder.getPointerField(
       ::capnp::bounded<0>() * ::capnp::POINTERS), kj::mv(value));
 }
-inline ::capnp::Orphan< ::cereal::CustomReserved0> Event::Builder::disownCustomReserved0() {
-  KJ_IREQUIRE((which() == Event::CUSTOM_RESERVED0),
+inline ::capnp::Orphan< ::cereal::SelfdriveStateSP> Event::Builder::disownSelfdriveStateSP() {
+  KJ_IREQUIRE((which() == Event::SELFDRIVE_STATE_S_P),
               "Must check which() before get()ing a union member.");
-  return ::capnp::_::PointerHelpers< ::cereal::CustomReserved0>::disown(_builder.getPointerField(
+  return ::capnp::_::PointerHelpers< ::cereal::SelfdriveStateSP>::disown(_builder.getPointerField(
       ::capnp::bounded<0>() * ::capnp::POINTERS));
 }
 
@@ -57861,111 +57924,111 @@ inline ::capnp::Orphan< ::cereal::CustomReserved2> Event::Builder::disownCustomR
       ::capnp::bounded<0>() * ::capnp::POINTERS));
 }
 
-inline bool Event::Reader::isCustomReserved3() const {
-  return which() == Event::CUSTOM_RESERVED3;
+inline bool Event::Reader::isOnroadEventsSP() const {
+  return which() == Event::ONROAD_EVENTS_S_P;
 }
-inline bool Event::Builder::isCustomReserved3() {
-  return which() == Event::CUSTOM_RESERVED3;
+inline bool Event::Builder::isOnroadEventsSP() {
+  return which() == Event::ONROAD_EVENTS_S_P;
 }
-inline bool Event::Reader::hasCustomReserved3() const {
-  if (which() != Event::CUSTOM_RESERVED3) return false;
+inline bool Event::Reader::hasOnroadEventsSP() const {
+  if (which() != Event::ONROAD_EVENTS_S_P) return false;
   return !_reader.getPointerField(
       ::capnp::bounded<0>() * ::capnp::POINTERS).isNull();
 }
-inline bool Event::Builder::hasCustomReserved3() {
-  if (which() != Event::CUSTOM_RESERVED3) return false;
+inline bool Event::Builder::hasOnroadEventsSP() {
+  if (which() != Event::ONROAD_EVENTS_S_P) return false;
   return !_builder.getPointerField(
       ::capnp::bounded<0>() * ::capnp::POINTERS).isNull();
 }
-inline  ::cereal::CustomReserved3::Reader Event::Reader::getCustomReserved3() const {
-  KJ_IREQUIRE((which() == Event::CUSTOM_RESERVED3),
+inline  ::cereal::OnroadEventSP::Reader Event::Reader::getOnroadEventsSP() const {
+  KJ_IREQUIRE((which() == Event::ONROAD_EVENTS_S_P),
               "Must check which() before get()ing a union member.");
-  return ::capnp::_::PointerHelpers< ::cereal::CustomReserved3>::get(_reader.getPointerField(
+  return ::capnp::_::PointerHelpers< ::cereal::OnroadEventSP>::get(_reader.getPointerField(
       ::capnp::bounded<0>() * ::capnp::POINTERS));
 }
-inline  ::cereal::CustomReserved3::Builder Event::Builder::getCustomReserved3() {
-  KJ_IREQUIRE((which() == Event::CUSTOM_RESERVED3),
+inline  ::cereal::OnroadEventSP::Builder Event::Builder::getOnroadEventsSP() {
+  KJ_IREQUIRE((which() == Event::ONROAD_EVENTS_S_P),
               "Must check which() before get()ing a union member.");
-  return ::capnp::_::PointerHelpers< ::cereal::CustomReserved3>::get(_builder.getPointerField(
+  return ::capnp::_::PointerHelpers< ::cereal::OnroadEventSP>::get(_builder.getPointerField(
       ::capnp::bounded<0>() * ::capnp::POINTERS));
 }
-inline void Event::Builder::setCustomReserved3( ::cereal::CustomReserved3::Reader value) {
+inline void Event::Builder::setOnroadEventsSP( ::cereal::OnroadEventSP::Reader value) {
   _builder.setDataField<Event::Which>(
-      ::capnp::bounded<4>() * ::capnp::ELEMENTS, Event::CUSTOM_RESERVED3);
-  ::capnp::_::PointerHelpers< ::cereal::CustomReserved3>::set(_builder.getPointerField(
+      ::capnp::bounded<4>() * ::capnp::ELEMENTS, Event::ONROAD_EVENTS_S_P);
+  ::capnp::_::PointerHelpers< ::cereal::OnroadEventSP>::set(_builder.getPointerField(
       ::capnp::bounded<0>() * ::capnp::POINTERS), value);
 }
-inline  ::cereal::CustomReserved3::Builder Event::Builder::initCustomReserved3() {
+inline  ::cereal::OnroadEventSP::Builder Event::Builder::initOnroadEventsSP() {
   _builder.setDataField<Event::Which>(
-      ::capnp::bounded<4>() * ::capnp::ELEMENTS, Event::CUSTOM_RESERVED3);
-  return ::capnp::_::PointerHelpers< ::cereal::CustomReserved3>::init(_builder.getPointerField(
+      ::capnp::bounded<4>() * ::capnp::ELEMENTS, Event::ONROAD_EVENTS_S_P);
+  return ::capnp::_::PointerHelpers< ::cereal::OnroadEventSP>::init(_builder.getPointerField(
       ::capnp::bounded<0>() * ::capnp::POINTERS));
 }
-inline void Event::Builder::adoptCustomReserved3(
-    ::capnp::Orphan< ::cereal::CustomReserved3>&& value) {
+inline void Event::Builder::adoptOnroadEventsSP(
+    ::capnp::Orphan< ::cereal::OnroadEventSP>&& value) {
   _builder.setDataField<Event::Which>(
-      ::capnp::bounded<4>() * ::capnp::ELEMENTS, Event::CUSTOM_RESERVED3);
-  ::capnp::_::PointerHelpers< ::cereal::CustomReserved3>::adopt(_builder.getPointerField(
+      ::capnp::bounded<4>() * ::capnp::ELEMENTS, Event::ONROAD_EVENTS_S_P);
+  ::capnp::_::PointerHelpers< ::cereal::OnroadEventSP>::adopt(_builder.getPointerField(
       ::capnp::bounded<0>() * ::capnp::POINTERS), kj::mv(value));
 }
-inline ::capnp::Orphan< ::cereal::CustomReserved3> Event::Builder::disownCustomReserved3() {
-  KJ_IREQUIRE((which() == Event::CUSTOM_RESERVED3),
+inline ::capnp::Orphan< ::cereal::OnroadEventSP> Event::Builder::disownOnroadEventsSP() {
+  KJ_IREQUIRE((which() == Event::ONROAD_EVENTS_S_P),
               "Must check which() before get()ing a union member.");
-  return ::capnp::_::PointerHelpers< ::cereal::CustomReserved3>::disown(_builder.getPointerField(
+  return ::capnp::_::PointerHelpers< ::cereal::OnroadEventSP>::disown(_builder.getPointerField(
       ::capnp::bounded<0>() * ::capnp::POINTERS));
 }
 
-inline bool Event::Reader::isCustomReserved4() const {
-  return which() == Event::CUSTOM_RESERVED4;
+inline bool Event::Reader::isCarParamsSP() const {
+  return which() == Event::CAR_PARAMS_S_P;
 }
-inline bool Event::Builder::isCustomReserved4() {
-  return which() == Event::CUSTOM_RESERVED4;
+inline bool Event::Builder::isCarParamsSP() {
+  return which() == Event::CAR_PARAMS_S_P;
 }
-inline bool Event::Reader::hasCustomReserved4() const {
-  if (which() != Event::CUSTOM_RESERVED4) return false;
+inline bool Event::Reader::hasCarParamsSP() const {
+  if (which() != Event::CAR_PARAMS_S_P) return false;
   return !_reader.getPointerField(
       ::capnp::bounded<0>() * ::capnp::POINTERS).isNull();
 }
-inline bool Event::Builder::hasCustomReserved4() {
-  if (which() != Event::CUSTOM_RESERVED4) return false;
+inline bool Event::Builder::hasCarParamsSP() {
+  if (which() != Event::CAR_PARAMS_S_P) return false;
   return !_builder.getPointerField(
       ::capnp::bounded<0>() * ::capnp::POINTERS).isNull();
 }
-inline  ::cereal::CustomReserved4::Reader Event::Reader::getCustomReserved4() const {
-  KJ_IREQUIRE((which() == Event::CUSTOM_RESERVED4),
+inline  ::cereal::CarParamsSP::Reader Event::Reader::getCarParamsSP() const {
+  KJ_IREQUIRE((which() == Event::CAR_PARAMS_S_P),
               "Must check which() before get()ing a union member.");
-  return ::capnp::_::PointerHelpers< ::cereal::CustomReserved4>::get(_reader.getPointerField(
+  return ::capnp::_::PointerHelpers< ::cereal::CarParamsSP>::get(_reader.getPointerField(
       ::capnp::bounded<0>() * ::capnp::POINTERS));
 }
-inline  ::cereal::CustomReserved4::Builder Event::Builder::getCustomReserved4() {
-  KJ_IREQUIRE((which() == Event::CUSTOM_RESERVED4),
+inline  ::cereal::CarParamsSP::Builder Event::Builder::getCarParamsSP() {
+  KJ_IREQUIRE((which() == Event::CAR_PARAMS_S_P),
               "Must check which() before get()ing a union member.");
-  return ::capnp::_::PointerHelpers< ::cereal::CustomReserved4>::get(_builder.getPointerField(
+  return ::capnp::_::PointerHelpers< ::cereal::CarParamsSP>::get(_builder.getPointerField(
       ::capnp::bounded<0>() * ::capnp::POINTERS));
 }
-inline void Event::Builder::setCustomReserved4( ::cereal::CustomReserved4::Reader value) {
+inline void Event::Builder::setCarParamsSP( ::cereal::CarParamsSP::Reader value) {
   _builder.setDataField<Event::Which>(
-      ::capnp::bounded<4>() * ::capnp::ELEMENTS, Event::CUSTOM_RESERVED4);
-  ::capnp::_::PointerHelpers< ::cereal::CustomReserved4>::set(_builder.getPointerField(
+      ::capnp::bounded<4>() * ::capnp::ELEMENTS, Event::CAR_PARAMS_S_P);
+  ::capnp::_::PointerHelpers< ::cereal::CarParamsSP>::set(_builder.getPointerField(
       ::capnp::bounded<0>() * ::capnp::POINTERS), value);
 }
-inline  ::cereal::CustomReserved4::Builder Event::Builder::initCustomReserved4() {
+inline  ::cereal::CarParamsSP::Builder Event::Builder::initCarParamsSP() {
   _builder.setDataField<Event::Which>(
-      ::capnp::bounded<4>() * ::capnp::ELEMENTS, Event::CUSTOM_RESERVED4);
-  return ::capnp::_::PointerHelpers< ::cereal::CustomReserved4>::init(_builder.getPointerField(
+      ::capnp::bounded<4>() * ::capnp::ELEMENTS, Event::CAR_PARAMS_S_P);
+  return ::capnp::_::PointerHelpers< ::cereal::CarParamsSP>::init(_builder.getPointerField(
       ::capnp::bounded<0>() * ::capnp::POINTERS));
 }
-inline void Event::Builder::adoptCustomReserved4(
-    ::capnp::Orphan< ::cereal::CustomReserved4>&& value) {
+inline void Event::Builder::adoptCarParamsSP(
+    ::capnp::Orphan< ::cereal::CarParamsSP>&& value) {
   _builder.setDataField<Event::Which>(
-      ::capnp::bounded<4>() * ::capnp::ELEMENTS, Event::CUSTOM_RESERVED4);
-  ::capnp::_::PointerHelpers< ::cereal::CustomReserved4>::adopt(_builder.getPointerField(
+      ::capnp::bounded<4>() * ::capnp::ELEMENTS, Event::CAR_PARAMS_S_P);
+  ::capnp::_::PointerHelpers< ::cereal::CarParamsSP>::adopt(_builder.getPointerField(
       ::capnp::bounded<0>() * ::capnp::POINTERS), kj::mv(value));
 }
-inline ::capnp::Orphan< ::cereal::CustomReserved4> Event::Builder::disownCustomReserved4() {
-  KJ_IREQUIRE((which() == Event::CUSTOM_RESERVED4),
+inline ::capnp::Orphan< ::cereal::CarParamsSP> Event::Builder::disownCarParamsSP() {
+  KJ_IREQUIRE((which() == Event::CAR_PARAMS_S_P),
               "Must check which() before get()ing a union member.");
-  return ::capnp::_::PointerHelpers< ::cereal::CustomReserved4>::disown(_builder.getPointerField(
+  return ::capnp::_::PointerHelpers< ::cereal::CarParamsSP>::disown(_builder.getPointerField(
       ::capnp::bounded<0>() * ::capnp::POINTERS));
 }
 

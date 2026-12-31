@@ -421,7 +421,7 @@ struct CarState::CruiseState {
   struct Deprecated;
 
   struct _capnpPrivate {
-    CAPNP_DECLARE_STRUCT_HEADER(e64e81478e6e60af, 2, 0)
+    CAPNP_DECLARE_STRUCT_HEADER(e64e81478e6e60af, 4, 0)
     #if !CAPNP_LITE
     static constexpr ::capnp::_::RawBrandedSchema const* brand() { return &schema->defaultBrand; }
     #endif  // !CAPNP_LITE
@@ -436,7 +436,7 @@ struct CarState::CruiseState::Deprecated {
   class Pipeline;
 
   struct _capnpPrivate {
-    CAPNP_DECLARE_STRUCT_HEADER(92f753b674251d74, 2, 0)
+    CAPNP_DECLARE_STRUCT_HEADER(92f753b674251d74, 4, 0)
     #if !CAPNP_LITE
     static constexpr ::capnp::_::RawBrandedSchema const* brand() { return &schema->defaultBrand; }
     #endif  // !CAPNP_LITE
@@ -1533,6 +1533,24 @@ public:
 
   inline float getSpeedCluster() const;
 
+  inline  ::uint8_t getLeadDistanceBars() const;
+
+  inline float getSccLeadDistance() const;
+
+  inline float getSccLeadRelativeSpeed() const;
+
+  inline bool getSccObjValid() const;
+
+  inline  ::uint8_t getSccObjStatus() const;
+
+  inline  ::uint64_t getScc11MonoTime() const;
+
+  inline bool getMadsAvailable() const;
+
+  inline bool getNavCamera() const;
+
+  inline  ::uint8_t getNavCameraSpeedKph() const;
+
 private:
   ::capnp::_::StructReader _reader;
   template <typename, ::capnp::Kind>
@@ -1581,6 +1599,33 @@ public:
 
   inline float getSpeedCluster();
   inline void setSpeedCluster(float value);
+
+  inline  ::uint8_t getLeadDistanceBars();
+  inline void setLeadDistanceBars( ::uint8_t value);
+
+  inline float getSccLeadDistance();
+  inline void setSccLeadDistance(float value);
+
+  inline float getSccLeadRelativeSpeed();
+  inline void setSccLeadRelativeSpeed(float value);
+
+  inline bool getSccObjValid();
+  inline void setSccObjValid(bool value);
+
+  inline  ::uint8_t getSccObjStatus();
+  inline void setSccObjStatus( ::uint8_t value);
+
+  inline  ::uint64_t getScc11MonoTime();
+  inline void setScc11MonoTime( ::uint64_t value);
+
+  inline bool getMadsAvailable();
+  inline void setMadsAvailable(bool value);
+
+  inline bool getNavCamera();
+  inline void setNavCamera(bool value);
+
+  inline  ::uint8_t getNavCameraSpeedKph();
+  inline void setNavCameraSpeedKph( ::uint8_t value);
 
 private:
   ::capnp::_::StructBuilder _builder;
@@ -6320,6 +6365,132 @@ inline float CarState::CruiseState::Builder::getSpeedCluster() {
 }
 inline void CarState::CruiseState::Builder::setSpeedCluster(float value) {
   _builder.setDataField<float>(
+      ::capnp::bounded<3>() * ::capnp::ELEMENTS, value);
+}
+
+inline  ::uint8_t CarState::CruiseState::Reader::getLeadDistanceBars() const {
+  return _reader.getDataField< ::uint8_t>(
+      ::capnp::bounded<1>() * ::capnp::ELEMENTS);
+}
+
+inline  ::uint8_t CarState::CruiseState::Builder::getLeadDistanceBars() {
+  return _builder.getDataField< ::uint8_t>(
+      ::capnp::bounded<1>() * ::capnp::ELEMENTS);
+}
+inline void CarState::CruiseState::Builder::setLeadDistanceBars( ::uint8_t value) {
+  _builder.setDataField< ::uint8_t>(
+      ::capnp::bounded<1>() * ::capnp::ELEMENTS, value);
+}
+
+inline float CarState::CruiseState::Reader::getSccLeadDistance() const {
+  return _reader.getDataField<float>(
+      ::capnp::bounded<4>() * ::capnp::ELEMENTS);
+}
+
+inline float CarState::CruiseState::Builder::getSccLeadDistance() {
+  return _builder.getDataField<float>(
+      ::capnp::bounded<4>() * ::capnp::ELEMENTS);
+}
+inline void CarState::CruiseState::Builder::setSccLeadDistance(float value) {
+  _builder.setDataField<float>(
+      ::capnp::bounded<4>() * ::capnp::ELEMENTS, value);
+}
+
+inline float CarState::CruiseState::Reader::getSccLeadRelativeSpeed() const {
+  return _reader.getDataField<float>(
+      ::capnp::bounded<5>() * ::capnp::ELEMENTS);
+}
+
+inline float CarState::CruiseState::Builder::getSccLeadRelativeSpeed() {
+  return _builder.getDataField<float>(
+      ::capnp::bounded<5>() * ::capnp::ELEMENTS);
+}
+inline void CarState::CruiseState::Builder::setSccLeadRelativeSpeed(float value) {
+  _builder.setDataField<float>(
+      ::capnp::bounded<5>() * ::capnp::ELEMENTS, value);
+}
+
+inline bool CarState::CruiseState::Reader::getSccObjValid() const {
+  return _reader.getDataField<bool>(
+      ::capnp::bounded<4>() * ::capnp::ELEMENTS);
+}
+
+inline bool CarState::CruiseState::Builder::getSccObjValid() {
+  return _builder.getDataField<bool>(
+      ::capnp::bounded<4>() * ::capnp::ELEMENTS);
+}
+inline void CarState::CruiseState::Builder::setSccObjValid(bool value) {
+  _builder.setDataField<bool>(
+      ::capnp::bounded<4>() * ::capnp::ELEMENTS, value);
+}
+
+inline  ::uint8_t CarState::CruiseState::Reader::getSccObjStatus() const {
+  return _reader.getDataField< ::uint8_t>(
+      ::capnp::bounded<2>() * ::capnp::ELEMENTS);
+}
+
+inline  ::uint8_t CarState::CruiseState::Builder::getSccObjStatus() {
+  return _builder.getDataField< ::uint8_t>(
+      ::capnp::bounded<2>() * ::capnp::ELEMENTS);
+}
+inline void CarState::CruiseState::Builder::setSccObjStatus( ::uint8_t value) {
+  _builder.setDataField< ::uint8_t>(
+      ::capnp::bounded<2>() * ::capnp::ELEMENTS, value);
+}
+
+inline  ::uint64_t CarState::CruiseState::Reader::getScc11MonoTime() const {
+  return _reader.getDataField< ::uint64_t>(
+      ::capnp::bounded<3>() * ::capnp::ELEMENTS);
+}
+
+inline  ::uint64_t CarState::CruiseState::Builder::getScc11MonoTime() {
+  return _builder.getDataField< ::uint64_t>(
+      ::capnp::bounded<3>() * ::capnp::ELEMENTS);
+}
+inline void CarState::CruiseState::Builder::setScc11MonoTime( ::uint64_t value) {
+  _builder.setDataField< ::uint64_t>(
+      ::capnp::bounded<3>() * ::capnp::ELEMENTS, value);
+}
+
+inline bool CarState::CruiseState::Reader::getMadsAvailable() const {
+  return _reader.getDataField<bool>(
+      ::capnp::bounded<5>() * ::capnp::ELEMENTS);
+}
+
+inline bool CarState::CruiseState::Builder::getMadsAvailable() {
+  return _builder.getDataField<bool>(
+      ::capnp::bounded<5>() * ::capnp::ELEMENTS);
+}
+inline void CarState::CruiseState::Builder::setMadsAvailable(bool value) {
+  _builder.setDataField<bool>(
+      ::capnp::bounded<5>() * ::capnp::ELEMENTS, value);
+}
+
+inline bool CarState::CruiseState::Reader::getNavCamera() const {
+  return _reader.getDataField<bool>(
+      ::capnp::bounded<6>() * ::capnp::ELEMENTS);
+}
+
+inline bool CarState::CruiseState::Builder::getNavCamera() {
+  return _builder.getDataField<bool>(
+      ::capnp::bounded<6>() * ::capnp::ELEMENTS);
+}
+inline void CarState::CruiseState::Builder::setNavCamera(bool value) {
+  _builder.setDataField<bool>(
+      ::capnp::bounded<6>() * ::capnp::ELEMENTS, value);
+}
+
+inline  ::uint8_t CarState::CruiseState::Reader::getNavCameraSpeedKph() const {
+  return _reader.getDataField< ::uint8_t>(
+      ::capnp::bounded<3>() * ::capnp::ELEMENTS);
+}
+
+inline  ::uint8_t CarState::CruiseState::Builder::getNavCameraSpeedKph() {
+  return _builder.getDataField< ::uint8_t>(
+      ::capnp::bounded<3>() * ::capnp::ELEMENTS);
+}
+inline void CarState::CruiseState::Builder::setNavCameraSpeedKph( ::uint8_t value) {
+  _builder.setDataField< ::uint8_t>(
       ::capnp::bounded<3>() * ::capnp::ELEMENTS, value);
 }
 

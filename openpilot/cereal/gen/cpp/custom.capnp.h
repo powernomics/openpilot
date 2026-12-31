@@ -18,10 +18,49 @@ CAPNP_BEGIN_HEADER
 namespace capnp {
 namespace schemas {
 
+CAPNP_DECLARE_SCHEMA(cd4d70bbee44938f);
+CAPNP_DECLARE_SCHEMA(92199b6d79d06606);
+enum class ModularAssistiveDrivingSystemState_92199b6d79d06606: uint16_t {
+  DISABLED,
+  PAUSED,
+  ENABLED,
+  SOFT_DISABLING,
+  OVERRIDING,
+};
+CAPNP_DECLARE_ENUM(ModularAssistiveDrivingSystemState, 92199b6d79d06606);
 CAPNP_DECLARE_SCHEMA(81c2f05a394cf4af);
 CAPNP_DECLARE_SCHEMA(aedffd8f31e7b55d);
 CAPNP_DECLARE_SCHEMA(f35cc4560bbf6ec2);
 CAPNP_DECLARE_SCHEMA(da96579883444c35);
+CAPNP_DECLARE_SCHEMA(f6e831752fcdf793);
+CAPNP_DECLARE_SCHEMA(b8007ed8a646b5e6);
+enum class EventName_b8007ed8a646b5e6: uint16_t {
+  LKAS_ENABLE,
+  LKAS_DISABLE,
+  MANUAL_STEERING_REQUIRED,
+  MANUAL_LONGITUDINAL_REQUIRED,
+  SILENT_LKAS_ENABLE,
+  SILENT_LKAS_DISABLE,
+  SILENT_BRAKE_HOLD,
+  SILENT_WRONG_GEAR,
+  SILENT_REVERSE_GEAR,
+  SILENT_DOOR_OPEN,
+  SILENT_SEATBELT_NOT_LATCHED,
+  SILENT_PARK_BRAKE,
+  CONTROLS_MISMATCH_LATERAL,
+  HYUNDAI_RADAR_TRACKS_CONFIRMED,
+  EXPERIMENTAL_MODE_SWITCHED,
+  WRONG_CAR_MODE_ALERT_ONLY,
+  PEDAL_PRESSED_ALERT_ONLY,
+  LANE_TURN_LEFT,
+  LANE_TURN_RIGHT,
+  SPEED_LIMIT_PRE_ACTIVE,
+  SPEED_LIMIT_ACTIVE,
+  SPEED_LIMIT_CHANGED,
+  SPEED_LIMIT_PENDING,
+  E2E_CHIME,
+};
+CAPNP_DECLARE_ENUM(EventName, b8007ed8a646b5e6);
 CAPNP_DECLARE_SCHEMA(80ae746ee2596b11);
 CAPNP_DECLARE_SCHEMA(a5cd762cd951a455);
 CAPNP_DECLARE_SCHEMA(f98d843bfd7004a3);
@@ -44,15 +83,32 @@ CAPNP_DECLARE_SCHEMA(a4f1eb3323f5f582);
 
 namespace cereal {
 
-struct CustomReserved0 {
-  CustomReserved0() = delete;
+struct ModularAssistiveDrivingSystem {
+  ModularAssistiveDrivingSystem() = delete;
+
+  class Reader;
+  class Builder;
+  class Pipeline;
+  typedef ::capnp::schemas::ModularAssistiveDrivingSystemState_92199b6d79d06606 ModularAssistiveDrivingSystemState;
+
+
+  struct _capnpPrivate {
+    CAPNP_DECLARE_STRUCT_HEADER(cd4d70bbee44938f, 1, 0)
+    #if !CAPNP_LITE
+    static constexpr ::capnp::_::RawBrandedSchema const* brand() { return &schema->defaultBrand; }
+    #endif  // !CAPNP_LITE
+  };
+};
+
+struct SelfdriveStateSP {
+  SelfdriveStateSP() = delete;
 
   class Reader;
   class Builder;
   class Pipeline;
 
   struct _capnpPrivate {
-    CAPNP_DECLARE_STRUCT_HEADER(81c2f05a394cf4af, 0, 0)
+    CAPNP_DECLARE_STRUCT_HEADER(81c2f05a394cf4af, 0, 1)
     #if !CAPNP_LITE
     static constexpr ::capnp::_::RawBrandedSchema const* brand() { return &schema->defaultBrand; }
     #endif  // !CAPNP_LITE
@@ -89,30 +145,48 @@ struct CustomReserved2 {
   };
 };
 
-struct CustomReserved3 {
-  CustomReserved3() = delete;
+struct OnroadEventSP {
+  OnroadEventSP() = delete;
 
   class Reader;
   class Builder;
   class Pipeline;
+  struct Event;
+  typedef ::capnp::schemas::EventName_b8007ed8a646b5e6 EventName;
+
 
   struct _capnpPrivate {
-    CAPNP_DECLARE_STRUCT_HEADER(da96579883444c35, 0, 0)
+    CAPNP_DECLARE_STRUCT_HEADER(da96579883444c35, 0, 1)
     #if !CAPNP_LITE
     static constexpr ::capnp::_::RawBrandedSchema const* brand() { return &schema->defaultBrand; }
     #endif  // !CAPNP_LITE
   };
 };
 
-struct CustomReserved4 {
-  CustomReserved4() = delete;
+struct OnroadEventSP::Event {
+  Event() = delete;
 
   class Reader;
   class Builder;
   class Pipeline;
 
   struct _capnpPrivate {
-    CAPNP_DECLARE_STRUCT_HEADER(80ae746ee2596b11, 0, 0)
+    CAPNP_DECLARE_STRUCT_HEADER(f6e831752fcdf793, 1, 0)
+    #if !CAPNP_LITE
+    static constexpr ::capnp::_::RawBrandedSchema const* brand() { return &schema->defaultBrand; }
+    #endif  // !CAPNP_LITE
+  };
+};
+
+struct CarParamsSP {
+  CarParamsSP() = delete;
+
+  class Reader;
+  class Builder;
+  class Pipeline;
+
+  struct _capnpPrivate {
+    CAPNP_DECLARE_STRUCT_HEADER(80ae746ee2596b11, 1, 0)
     #if !CAPNP_LITE
     static constexpr ::capnp::_::RawBrandedSchema const* brand() { return &schema->defaultBrand; }
     #endif  // !CAPNP_LITE
@@ -346,9 +420,9 @@ struct CustomReserved19 {
 
 // =======================================================================================
 
-class CustomReserved0::Reader {
+class ModularAssistiveDrivingSystem::Reader {
 public:
-  typedef CustomReserved0 Reads;
+  typedef ModularAssistiveDrivingSystem Reads;
 
   Reader() = default;
   inline explicit Reader(::capnp::_::StructReader base): _reader(base) {}
@@ -363,6 +437,14 @@ public:
   }
 #endif  // !CAPNP_LITE
 
+  inline  ::cereal::ModularAssistiveDrivingSystem::ModularAssistiveDrivingSystemState getState() const;
+
+  inline bool getEnabled() const;
+
+  inline bool getActive() const;
+
+  inline bool getAvailable() const;
+
 private:
   ::capnp::_::StructReader _reader;
   template <typename, ::capnp::Kind>
@@ -375,9 +457,9 @@ private:
   friend class ::capnp::Orphanage;
 };
 
-class CustomReserved0::Builder {
+class ModularAssistiveDrivingSystem::Builder {
 public:
-  typedef CustomReserved0 Builds;
+  typedef ModularAssistiveDrivingSystem Builds;
 
   Builder() = delete;  // Deleted to discourage incorrect usage.
                        // You can explicitly initialize to nullptr instead.
@@ -391,6 +473,18 @@ public:
   inline ::kj::StringTree toString() const { return asReader().toString(); }
 #endif  // !CAPNP_LITE
 
+  inline  ::cereal::ModularAssistiveDrivingSystem::ModularAssistiveDrivingSystemState getState();
+  inline void setState( ::cereal::ModularAssistiveDrivingSystem::ModularAssistiveDrivingSystemState value);
+
+  inline bool getEnabled();
+  inline void setEnabled(bool value);
+
+  inline bool getActive();
+  inline void setActive(bool value);
+
+  inline bool getAvailable();
+  inline void setAvailable(bool value);
+
 private:
   ::capnp::_::StructBuilder _builder;
   template <typename, ::capnp::Kind>
@@ -401,14 +495,96 @@ private:
 };
 
 #if !CAPNP_LITE
-class CustomReserved0::Pipeline {
+class ModularAssistiveDrivingSystem::Pipeline {
 public:
-  typedef CustomReserved0 Pipelines;
+  typedef ModularAssistiveDrivingSystem Pipelines;
 
   inline Pipeline(decltype(nullptr)): _typeless(nullptr) {}
   inline explicit Pipeline(::capnp::AnyPointer::Pipeline&& typeless)
       : _typeless(kj::mv(typeless)) {}
 
+private:
+  ::capnp::AnyPointer::Pipeline _typeless;
+  friend class ::capnp::PipelineHook;
+  template <typename, ::capnp::Kind>
+  friend struct ::capnp::ToDynamic_;
+};
+#endif  // !CAPNP_LITE
+
+class SelfdriveStateSP::Reader {
+public:
+  typedef SelfdriveStateSP Reads;
+
+  Reader() = default;
+  inline explicit Reader(::capnp::_::StructReader base): _reader(base) {}
+
+  inline ::capnp::MessageSize totalSize() const {
+    return _reader.totalSize().asPublic();
+  }
+
+#if !CAPNP_LITE
+  inline ::kj::StringTree toString() const {
+    return ::capnp::_::structString(_reader, *_capnpPrivate::brand());
+  }
+#endif  // !CAPNP_LITE
+
+  inline bool hasMads() const;
+  inline  ::cereal::ModularAssistiveDrivingSystem::Reader getMads() const;
+
+private:
+  ::capnp::_::StructReader _reader;
+  template <typename, ::capnp::Kind>
+  friend struct ::capnp::ToDynamic_;
+  template <typename, ::capnp::Kind>
+  friend struct ::capnp::_::PointerHelpers;
+  template <typename, ::capnp::Kind>
+  friend struct ::capnp::List;
+  friend class ::capnp::MessageBuilder;
+  friend class ::capnp::Orphanage;
+};
+
+class SelfdriveStateSP::Builder {
+public:
+  typedef SelfdriveStateSP Builds;
+
+  Builder() = delete;  // Deleted to discourage incorrect usage.
+                       // You can explicitly initialize to nullptr instead.
+  inline Builder(decltype(nullptr)) {}
+  inline explicit Builder(::capnp::_::StructBuilder base): _builder(base) {}
+  inline operator Reader() const { return Reader(_builder.asReader()); }
+  inline Reader asReader() const { return *this; }
+
+  inline ::capnp::MessageSize totalSize() const { return asReader().totalSize(); }
+#if !CAPNP_LITE
+  inline ::kj::StringTree toString() const { return asReader().toString(); }
+#endif  // !CAPNP_LITE
+
+  inline bool hasMads();
+  inline  ::cereal::ModularAssistiveDrivingSystem::Builder getMads();
+  inline void setMads( ::cereal::ModularAssistiveDrivingSystem::Reader value);
+  inline  ::cereal::ModularAssistiveDrivingSystem::Builder initMads();
+  inline void adoptMads(::capnp::Orphan< ::cereal::ModularAssistiveDrivingSystem>&& value);
+  inline ::capnp::Orphan< ::cereal::ModularAssistiveDrivingSystem> disownMads();
+
+private:
+  ::capnp::_::StructBuilder _builder;
+  template <typename, ::capnp::Kind>
+  friend struct ::capnp::ToDynamic_;
+  friend class ::capnp::Orphanage;
+  template <typename, ::capnp::Kind>
+  friend struct ::capnp::_::PointerHelpers;
+};
+
+#if !CAPNP_LITE
+class SelfdriveStateSP::Pipeline {
+public:
+  typedef SelfdriveStateSP Pipelines;
+
+  inline Pipeline(decltype(nullptr)): _typeless(nullptr) {}
+  inline explicit Pipeline(::capnp::AnyPointer::Pipeline&& typeless)
+      : _typeless(kj::mv(typeless)) {}
+
+  inline  ::cereal::ModularAssistiveDrivingSystem::Pipeline getMads();
 private:
   ::capnp::AnyPointer::Pipeline _typeless;
   friend class ::capnp::PipelineHook;
@@ -559,9 +735,9 @@ private:
 };
 #endif  // !CAPNP_LITE
 
-class CustomReserved3::Reader {
+class OnroadEventSP::Reader {
 public:
-  typedef CustomReserved3 Reads;
+  typedef OnroadEventSP Reads;
 
   Reader() = default;
   inline explicit Reader(::capnp::_::StructReader base): _reader(base) {}
@@ -576,6 +752,9 @@ public:
   }
 #endif  // !CAPNP_LITE
 
+  inline bool hasEvents() const;
+  inline  ::capnp::List< ::cereal::OnroadEventSP::Event,  ::capnp::Kind::STRUCT>::Reader getEvents() const;
+
 private:
   ::capnp::_::StructReader _reader;
   template <typename, ::capnp::Kind>
@@ -588,9 +767,9 @@ private:
   friend class ::capnp::Orphanage;
 };
 
-class CustomReserved3::Builder {
+class OnroadEventSP::Builder {
 public:
-  typedef CustomReserved3 Builds;
+  typedef OnroadEventSP Builds;
 
   Builder() = delete;  // Deleted to discourage incorrect usage.
                        // You can explicitly initialize to nullptr instead.
@@ -604,6 +783,13 @@ public:
   inline ::kj::StringTree toString() const { return asReader().toString(); }
 #endif  // !CAPNP_LITE
 
+  inline bool hasEvents();
+  inline  ::capnp::List< ::cereal::OnroadEventSP::Event,  ::capnp::Kind::STRUCT>::Builder getEvents();
+  inline void setEvents( ::capnp::List< ::cereal::OnroadEventSP::Event,  ::capnp::Kind::STRUCT>::Reader value);
+  inline  ::capnp::List< ::cereal::OnroadEventSP::Event,  ::capnp::Kind::STRUCT>::Builder initEvents(unsigned int size);
+  inline void adoptEvents(::capnp::Orphan< ::capnp::List< ::cereal::OnroadEventSP::Event,  ::capnp::Kind::STRUCT>>&& value);
+  inline ::capnp::Orphan< ::capnp::List< ::cereal::OnroadEventSP::Event,  ::capnp::Kind::STRUCT>> disownEvents();
+
 private:
   ::capnp::_::StructBuilder _builder;
   template <typename, ::capnp::Kind>
@@ -614,9 +800,9 @@ private:
 };
 
 #if !CAPNP_LITE
-class CustomReserved3::Pipeline {
+class OnroadEventSP::Pipeline {
 public:
-  typedef CustomReserved3 Pipelines;
+  typedef OnroadEventSP Pipelines;
 
   inline Pipeline(decltype(nullptr)): _typeless(nullptr) {}
   inline explicit Pipeline(::capnp::AnyPointer::Pipeline&& typeless)
@@ -630,9 +816,9 @@ private:
 };
 #endif  // !CAPNP_LITE
 
-class CustomReserved4::Reader {
+class OnroadEventSP::Event::Reader {
 public:
-  typedef CustomReserved4 Reads;
+  typedef Event Reads;
 
   Reader() = default;
   inline explicit Reader(::capnp::_::StructReader base): _reader(base) {}
@@ -647,6 +833,28 @@ public:
   }
 #endif  // !CAPNP_LITE
 
+  inline  ::cereal::OnroadEventSP::EventName getName() const;
+
+  inline bool getEnable() const;
+
+  inline bool getNoEntry() const;
+
+  inline bool getWarning() const;
+
+  inline bool getUserDisable() const;
+
+  inline bool getSoftDisable() const;
+
+  inline bool getImmediateDisable() const;
+
+  inline bool getPreEnable() const;
+
+  inline bool getPermanent() const;
+
+  inline bool getOverrideLongitudinal() const;
+
+  inline bool getOverrideLateral() const;
+
 private:
   ::capnp::_::StructReader _reader;
   template <typename, ::capnp::Kind>
@@ -659,9 +867,9 @@ private:
   friend class ::capnp::Orphanage;
 };
 
-class CustomReserved4::Builder {
+class OnroadEventSP::Event::Builder {
 public:
-  typedef CustomReserved4 Builds;
+  typedef Event Builds;
 
   Builder() = delete;  // Deleted to discourage incorrect usage.
                        // You can explicitly initialize to nullptr instead.
@@ -675,6 +883,39 @@ public:
   inline ::kj::StringTree toString() const { return asReader().toString(); }
 #endif  // !CAPNP_LITE
 
+  inline  ::cereal::OnroadEventSP::EventName getName();
+  inline void setName( ::cereal::OnroadEventSP::EventName value);
+
+  inline bool getEnable();
+  inline void setEnable(bool value);
+
+  inline bool getNoEntry();
+  inline void setNoEntry(bool value);
+
+  inline bool getWarning();
+  inline void setWarning(bool value);
+
+  inline bool getUserDisable();
+  inline void setUserDisable(bool value);
+
+  inline bool getSoftDisable();
+  inline void setSoftDisable(bool value);
+
+  inline bool getImmediateDisable();
+  inline void setImmediateDisable(bool value);
+
+  inline bool getPreEnable();
+  inline void setPreEnable(bool value);
+
+  inline bool getPermanent();
+  inline void setPermanent(bool value);
+
+  inline bool getOverrideLongitudinal();
+  inline void setOverrideLongitudinal(bool value);
+
+  inline bool getOverrideLateral();
+  inline void setOverrideLateral(bool value);
+
 private:
   ::capnp::_::StructBuilder _builder;
   template <typename, ::capnp::Kind>
@@ -685,9 +926,90 @@ private:
 };
 
 #if !CAPNP_LITE
-class CustomReserved4::Pipeline {
+class OnroadEventSP::Event::Pipeline {
 public:
-  typedef CustomReserved4 Pipelines;
+  typedef Event Pipelines;
+
+  inline Pipeline(decltype(nullptr)): _typeless(nullptr) {}
+  inline explicit Pipeline(::capnp::AnyPointer::Pipeline&& typeless)
+      : _typeless(kj::mv(typeless)) {}
+
+private:
+  ::capnp::AnyPointer::Pipeline _typeless;
+  friend class ::capnp::PipelineHook;
+  template <typename, ::capnp::Kind>
+  friend struct ::capnp::ToDynamic_;
+};
+#endif  // !CAPNP_LITE
+
+class CarParamsSP::Reader {
+public:
+  typedef CarParamsSP Reads;
+
+  Reader() = default;
+  inline explicit Reader(::capnp::_::StructReader base): _reader(base) {}
+
+  inline ::capnp::MessageSize totalSize() const {
+    return _reader.totalSize().asPublic();
+  }
+
+#if !CAPNP_LITE
+  inline ::kj::StringTree toString() const {
+    return ::capnp::_::structString(_reader, *_capnpPrivate::brand());
+  }
+#endif  // !CAPNP_LITE
+
+  inline  ::uint32_t getFlags() const;
+
+  inline  ::int16_t getSafetyParam() const;
+
+private:
+  ::capnp::_::StructReader _reader;
+  template <typename, ::capnp::Kind>
+  friend struct ::capnp::ToDynamic_;
+  template <typename, ::capnp::Kind>
+  friend struct ::capnp::_::PointerHelpers;
+  template <typename, ::capnp::Kind>
+  friend struct ::capnp::List;
+  friend class ::capnp::MessageBuilder;
+  friend class ::capnp::Orphanage;
+};
+
+class CarParamsSP::Builder {
+public:
+  typedef CarParamsSP Builds;
+
+  Builder() = delete;  // Deleted to discourage incorrect usage.
+                       // You can explicitly initialize to nullptr instead.
+  inline Builder(decltype(nullptr)) {}
+  inline explicit Builder(::capnp::_::StructBuilder base): _builder(base) {}
+  inline operator Reader() const { return Reader(_builder.asReader()); }
+  inline Reader asReader() const { return *this; }
+
+  inline ::capnp::MessageSize totalSize() const { return asReader().totalSize(); }
+#if !CAPNP_LITE
+  inline ::kj::StringTree toString() const { return asReader().toString(); }
+#endif  // !CAPNP_LITE
+
+  inline  ::uint32_t getFlags();
+  inline void setFlags( ::uint32_t value);
+
+  inline  ::int16_t getSafetyParam();
+  inline void setSafetyParam( ::int16_t value);
+
+private:
+  ::capnp::_::StructBuilder _builder;
+  template <typename, ::capnp::Kind>
+  friend struct ::capnp::ToDynamic_;
+  friend class ::capnp::Orphanage;
+  template <typename, ::capnp::Kind>
+  friend struct ::capnp::_::PointerHelpers;
+};
+
+#if !CAPNP_LITE
+class CarParamsSP::Pipeline {
+public:
+  typedef CarParamsSP Pipelines;
 
   inline Pipeline(decltype(nullptr)): _typeless(nullptr) {}
   inline explicit Pipeline(::capnp::AnyPointer::Pipeline&& typeless)
@@ -1767,6 +2089,317 @@ private:
 #endif  // !CAPNP_LITE
 
 // =======================================================================================
+
+inline  ::cereal::ModularAssistiveDrivingSystem::ModularAssistiveDrivingSystemState ModularAssistiveDrivingSystem::Reader::getState() const {
+  return _reader.getDataField< ::cereal::ModularAssistiveDrivingSystem::ModularAssistiveDrivingSystemState>(
+      ::capnp::bounded<0>() * ::capnp::ELEMENTS);
+}
+
+inline  ::cereal::ModularAssistiveDrivingSystem::ModularAssistiveDrivingSystemState ModularAssistiveDrivingSystem::Builder::getState() {
+  return _builder.getDataField< ::cereal::ModularAssistiveDrivingSystem::ModularAssistiveDrivingSystemState>(
+      ::capnp::bounded<0>() * ::capnp::ELEMENTS);
+}
+inline void ModularAssistiveDrivingSystem::Builder::setState( ::cereal::ModularAssistiveDrivingSystem::ModularAssistiveDrivingSystemState value) {
+  _builder.setDataField< ::cereal::ModularAssistiveDrivingSystem::ModularAssistiveDrivingSystemState>(
+      ::capnp::bounded<0>() * ::capnp::ELEMENTS, value);
+}
+
+inline bool ModularAssistiveDrivingSystem::Reader::getEnabled() const {
+  return _reader.getDataField<bool>(
+      ::capnp::bounded<16>() * ::capnp::ELEMENTS);
+}
+
+inline bool ModularAssistiveDrivingSystem::Builder::getEnabled() {
+  return _builder.getDataField<bool>(
+      ::capnp::bounded<16>() * ::capnp::ELEMENTS);
+}
+inline void ModularAssistiveDrivingSystem::Builder::setEnabled(bool value) {
+  _builder.setDataField<bool>(
+      ::capnp::bounded<16>() * ::capnp::ELEMENTS, value);
+}
+
+inline bool ModularAssistiveDrivingSystem::Reader::getActive() const {
+  return _reader.getDataField<bool>(
+      ::capnp::bounded<17>() * ::capnp::ELEMENTS);
+}
+
+inline bool ModularAssistiveDrivingSystem::Builder::getActive() {
+  return _builder.getDataField<bool>(
+      ::capnp::bounded<17>() * ::capnp::ELEMENTS);
+}
+inline void ModularAssistiveDrivingSystem::Builder::setActive(bool value) {
+  _builder.setDataField<bool>(
+      ::capnp::bounded<17>() * ::capnp::ELEMENTS, value);
+}
+
+inline bool ModularAssistiveDrivingSystem::Reader::getAvailable() const {
+  return _reader.getDataField<bool>(
+      ::capnp::bounded<18>() * ::capnp::ELEMENTS);
+}
+
+inline bool ModularAssistiveDrivingSystem::Builder::getAvailable() {
+  return _builder.getDataField<bool>(
+      ::capnp::bounded<18>() * ::capnp::ELEMENTS);
+}
+inline void ModularAssistiveDrivingSystem::Builder::setAvailable(bool value) {
+  _builder.setDataField<bool>(
+      ::capnp::bounded<18>() * ::capnp::ELEMENTS, value);
+}
+
+inline bool SelfdriveStateSP::Reader::hasMads() const {
+  return !_reader.getPointerField(
+      ::capnp::bounded<0>() * ::capnp::POINTERS).isNull();
+}
+inline bool SelfdriveStateSP::Builder::hasMads() {
+  return !_builder.getPointerField(
+      ::capnp::bounded<0>() * ::capnp::POINTERS).isNull();
+}
+inline  ::cereal::ModularAssistiveDrivingSystem::Reader SelfdriveStateSP::Reader::getMads() const {
+  return ::capnp::_::PointerHelpers< ::cereal::ModularAssistiveDrivingSystem>::get(_reader.getPointerField(
+      ::capnp::bounded<0>() * ::capnp::POINTERS));
+}
+inline  ::cereal::ModularAssistiveDrivingSystem::Builder SelfdriveStateSP::Builder::getMads() {
+  return ::capnp::_::PointerHelpers< ::cereal::ModularAssistiveDrivingSystem>::get(_builder.getPointerField(
+      ::capnp::bounded<0>() * ::capnp::POINTERS));
+}
+#if !CAPNP_LITE
+inline  ::cereal::ModularAssistiveDrivingSystem::Pipeline SelfdriveStateSP::Pipeline::getMads() {
+  return  ::cereal::ModularAssistiveDrivingSystem::Pipeline(_typeless.getPointerField(0));
+}
+#endif  // !CAPNP_LITE
+inline void SelfdriveStateSP::Builder::setMads( ::cereal::ModularAssistiveDrivingSystem::Reader value) {
+  ::capnp::_::PointerHelpers< ::cereal::ModularAssistiveDrivingSystem>::set(_builder.getPointerField(
+      ::capnp::bounded<0>() * ::capnp::POINTERS), value);
+}
+inline  ::cereal::ModularAssistiveDrivingSystem::Builder SelfdriveStateSP::Builder::initMads() {
+  return ::capnp::_::PointerHelpers< ::cereal::ModularAssistiveDrivingSystem>::init(_builder.getPointerField(
+      ::capnp::bounded<0>() * ::capnp::POINTERS));
+}
+inline void SelfdriveStateSP::Builder::adoptMads(
+    ::capnp::Orphan< ::cereal::ModularAssistiveDrivingSystem>&& value) {
+  ::capnp::_::PointerHelpers< ::cereal::ModularAssistiveDrivingSystem>::adopt(_builder.getPointerField(
+      ::capnp::bounded<0>() * ::capnp::POINTERS), kj::mv(value));
+}
+inline ::capnp::Orphan< ::cereal::ModularAssistiveDrivingSystem> SelfdriveStateSP::Builder::disownMads() {
+  return ::capnp::_::PointerHelpers< ::cereal::ModularAssistiveDrivingSystem>::disown(_builder.getPointerField(
+      ::capnp::bounded<0>() * ::capnp::POINTERS));
+}
+
+inline bool OnroadEventSP::Reader::hasEvents() const {
+  return !_reader.getPointerField(
+      ::capnp::bounded<0>() * ::capnp::POINTERS).isNull();
+}
+inline bool OnroadEventSP::Builder::hasEvents() {
+  return !_builder.getPointerField(
+      ::capnp::bounded<0>() * ::capnp::POINTERS).isNull();
+}
+inline  ::capnp::List< ::cereal::OnroadEventSP::Event,  ::capnp::Kind::STRUCT>::Reader OnroadEventSP::Reader::getEvents() const {
+  return ::capnp::_::PointerHelpers< ::capnp::List< ::cereal::OnroadEventSP::Event,  ::capnp::Kind::STRUCT>>::get(_reader.getPointerField(
+      ::capnp::bounded<0>() * ::capnp::POINTERS));
+}
+inline  ::capnp::List< ::cereal::OnroadEventSP::Event,  ::capnp::Kind::STRUCT>::Builder OnroadEventSP::Builder::getEvents() {
+  return ::capnp::_::PointerHelpers< ::capnp::List< ::cereal::OnroadEventSP::Event,  ::capnp::Kind::STRUCT>>::get(_builder.getPointerField(
+      ::capnp::bounded<0>() * ::capnp::POINTERS));
+}
+inline void OnroadEventSP::Builder::setEvents( ::capnp::List< ::cereal::OnroadEventSP::Event,  ::capnp::Kind::STRUCT>::Reader value) {
+  ::capnp::_::PointerHelpers< ::capnp::List< ::cereal::OnroadEventSP::Event,  ::capnp::Kind::STRUCT>>::set(_builder.getPointerField(
+      ::capnp::bounded<0>() * ::capnp::POINTERS), value);
+}
+inline  ::capnp::List< ::cereal::OnroadEventSP::Event,  ::capnp::Kind::STRUCT>::Builder OnroadEventSP::Builder::initEvents(unsigned int size) {
+  return ::capnp::_::PointerHelpers< ::capnp::List< ::cereal::OnroadEventSP::Event,  ::capnp::Kind::STRUCT>>::init(_builder.getPointerField(
+      ::capnp::bounded<0>() * ::capnp::POINTERS), size);
+}
+inline void OnroadEventSP::Builder::adoptEvents(
+    ::capnp::Orphan< ::capnp::List< ::cereal::OnroadEventSP::Event,  ::capnp::Kind::STRUCT>>&& value) {
+  ::capnp::_::PointerHelpers< ::capnp::List< ::cereal::OnroadEventSP::Event,  ::capnp::Kind::STRUCT>>::adopt(_builder.getPointerField(
+      ::capnp::bounded<0>() * ::capnp::POINTERS), kj::mv(value));
+}
+inline ::capnp::Orphan< ::capnp::List< ::cereal::OnroadEventSP::Event,  ::capnp::Kind::STRUCT>> OnroadEventSP::Builder::disownEvents() {
+  return ::capnp::_::PointerHelpers< ::capnp::List< ::cereal::OnroadEventSP::Event,  ::capnp::Kind::STRUCT>>::disown(_builder.getPointerField(
+      ::capnp::bounded<0>() * ::capnp::POINTERS));
+}
+
+inline  ::cereal::OnroadEventSP::EventName OnroadEventSP::Event::Reader::getName() const {
+  return _reader.getDataField< ::cereal::OnroadEventSP::EventName>(
+      ::capnp::bounded<0>() * ::capnp::ELEMENTS);
+}
+
+inline  ::cereal::OnroadEventSP::EventName OnroadEventSP::Event::Builder::getName() {
+  return _builder.getDataField< ::cereal::OnroadEventSP::EventName>(
+      ::capnp::bounded<0>() * ::capnp::ELEMENTS);
+}
+inline void OnroadEventSP::Event::Builder::setName( ::cereal::OnroadEventSP::EventName value) {
+  _builder.setDataField< ::cereal::OnroadEventSP::EventName>(
+      ::capnp::bounded<0>() * ::capnp::ELEMENTS, value);
+}
+
+inline bool OnroadEventSP::Event::Reader::getEnable() const {
+  return _reader.getDataField<bool>(
+      ::capnp::bounded<16>() * ::capnp::ELEMENTS);
+}
+
+inline bool OnroadEventSP::Event::Builder::getEnable() {
+  return _builder.getDataField<bool>(
+      ::capnp::bounded<16>() * ::capnp::ELEMENTS);
+}
+inline void OnroadEventSP::Event::Builder::setEnable(bool value) {
+  _builder.setDataField<bool>(
+      ::capnp::bounded<16>() * ::capnp::ELEMENTS, value);
+}
+
+inline bool OnroadEventSP::Event::Reader::getNoEntry() const {
+  return _reader.getDataField<bool>(
+      ::capnp::bounded<17>() * ::capnp::ELEMENTS);
+}
+
+inline bool OnroadEventSP::Event::Builder::getNoEntry() {
+  return _builder.getDataField<bool>(
+      ::capnp::bounded<17>() * ::capnp::ELEMENTS);
+}
+inline void OnroadEventSP::Event::Builder::setNoEntry(bool value) {
+  _builder.setDataField<bool>(
+      ::capnp::bounded<17>() * ::capnp::ELEMENTS, value);
+}
+
+inline bool OnroadEventSP::Event::Reader::getWarning() const {
+  return _reader.getDataField<bool>(
+      ::capnp::bounded<18>() * ::capnp::ELEMENTS);
+}
+
+inline bool OnroadEventSP::Event::Builder::getWarning() {
+  return _builder.getDataField<bool>(
+      ::capnp::bounded<18>() * ::capnp::ELEMENTS);
+}
+inline void OnroadEventSP::Event::Builder::setWarning(bool value) {
+  _builder.setDataField<bool>(
+      ::capnp::bounded<18>() * ::capnp::ELEMENTS, value);
+}
+
+inline bool OnroadEventSP::Event::Reader::getUserDisable() const {
+  return _reader.getDataField<bool>(
+      ::capnp::bounded<19>() * ::capnp::ELEMENTS);
+}
+
+inline bool OnroadEventSP::Event::Builder::getUserDisable() {
+  return _builder.getDataField<bool>(
+      ::capnp::bounded<19>() * ::capnp::ELEMENTS);
+}
+inline void OnroadEventSP::Event::Builder::setUserDisable(bool value) {
+  _builder.setDataField<bool>(
+      ::capnp::bounded<19>() * ::capnp::ELEMENTS, value);
+}
+
+inline bool OnroadEventSP::Event::Reader::getSoftDisable() const {
+  return _reader.getDataField<bool>(
+      ::capnp::bounded<20>() * ::capnp::ELEMENTS);
+}
+
+inline bool OnroadEventSP::Event::Builder::getSoftDisable() {
+  return _builder.getDataField<bool>(
+      ::capnp::bounded<20>() * ::capnp::ELEMENTS);
+}
+inline void OnroadEventSP::Event::Builder::setSoftDisable(bool value) {
+  _builder.setDataField<bool>(
+      ::capnp::bounded<20>() * ::capnp::ELEMENTS, value);
+}
+
+inline bool OnroadEventSP::Event::Reader::getImmediateDisable() const {
+  return _reader.getDataField<bool>(
+      ::capnp::bounded<21>() * ::capnp::ELEMENTS);
+}
+
+inline bool OnroadEventSP::Event::Builder::getImmediateDisable() {
+  return _builder.getDataField<bool>(
+      ::capnp::bounded<21>() * ::capnp::ELEMENTS);
+}
+inline void OnroadEventSP::Event::Builder::setImmediateDisable(bool value) {
+  _builder.setDataField<bool>(
+      ::capnp::bounded<21>() * ::capnp::ELEMENTS, value);
+}
+
+inline bool OnroadEventSP::Event::Reader::getPreEnable() const {
+  return _reader.getDataField<bool>(
+      ::capnp::bounded<22>() * ::capnp::ELEMENTS);
+}
+
+inline bool OnroadEventSP::Event::Builder::getPreEnable() {
+  return _builder.getDataField<bool>(
+      ::capnp::bounded<22>() * ::capnp::ELEMENTS);
+}
+inline void OnroadEventSP::Event::Builder::setPreEnable(bool value) {
+  _builder.setDataField<bool>(
+      ::capnp::bounded<22>() * ::capnp::ELEMENTS, value);
+}
+
+inline bool OnroadEventSP::Event::Reader::getPermanent() const {
+  return _reader.getDataField<bool>(
+      ::capnp::bounded<23>() * ::capnp::ELEMENTS);
+}
+
+inline bool OnroadEventSP::Event::Builder::getPermanent() {
+  return _builder.getDataField<bool>(
+      ::capnp::bounded<23>() * ::capnp::ELEMENTS);
+}
+inline void OnroadEventSP::Event::Builder::setPermanent(bool value) {
+  _builder.setDataField<bool>(
+      ::capnp::bounded<23>() * ::capnp::ELEMENTS, value);
+}
+
+inline bool OnroadEventSP::Event::Reader::getOverrideLongitudinal() const {
+  return _reader.getDataField<bool>(
+      ::capnp::bounded<24>() * ::capnp::ELEMENTS);
+}
+
+inline bool OnroadEventSP::Event::Builder::getOverrideLongitudinal() {
+  return _builder.getDataField<bool>(
+      ::capnp::bounded<24>() * ::capnp::ELEMENTS);
+}
+inline void OnroadEventSP::Event::Builder::setOverrideLongitudinal(bool value) {
+  _builder.setDataField<bool>(
+      ::capnp::bounded<24>() * ::capnp::ELEMENTS, value);
+}
+
+inline bool OnroadEventSP::Event::Reader::getOverrideLateral() const {
+  return _reader.getDataField<bool>(
+      ::capnp::bounded<25>() * ::capnp::ELEMENTS);
+}
+
+inline bool OnroadEventSP::Event::Builder::getOverrideLateral() {
+  return _builder.getDataField<bool>(
+      ::capnp::bounded<25>() * ::capnp::ELEMENTS);
+}
+inline void OnroadEventSP::Event::Builder::setOverrideLateral(bool value) {
+  _builder.setDataField<bool>(
+      ::capnp::bounded<25>() * ::capnp::ELEMENTS, value);
+}
+
+inline  ::uint32_t CarParamsSP::Reader::getFlags() const {
+  return _reader.getDataField< ::uint32_t>(
+      ::capnp::bounded<0>() * ::capnp::ELEMENTS);
+}
+
+inline  ::uint32_t CarParamsSP::Builder::getFlags() {
+  return _builder.getDataField< ::uint32_t>(
+      ::capnp::bounded<0>() * ::capnp::ELEMENTS);
+}
+inline void CarParamsSP::Builder::setFlags( ::uint32_t value) {
+  _builder.setDataField< ::uint32_t>(
+      ::capnp::bounded<0>() * ::capnp::ELEMENTS, value);
+}
+
+inline  ::int16_t CarParamsSP::Reader::getSafetyParam() const {
+  return _reader.getDataField< ::int16_t>(
+      ::capnp::bounded<2>() * ::capnp::ELEMENTS);
+}
+
+inline  ::int16_t CarParamsSP::Builder::getSafetyParam() {
+  return _builder.getDataField< ::int16_t>(
+      ::capnp::bounded<2>() * ::capnp::ELEMENTS);
+}
+inline void CarParamsSP::Builder::setSafetyParam( ::int16_t value) {
+  _builder.setDataField< ::int16_t>(
+      ::capnp::bounded<2>() * ::capnp::ELEMENTS, value);
+}
 
 }  // namespace
 
