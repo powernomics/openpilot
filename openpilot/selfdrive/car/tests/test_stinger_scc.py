@@ -40,6 +40,22 @@ class TestStingerWiring(unittest.TestCase):
     self.assertTrue(ci.update([(1_000_000, background)]).canValid)
     return ci
 
+  def test_navigation_sign_and_factory_camera(self):
+    for modified, alpha, bus in ((False, False, 0), (True, False, 2), (False, True, 2), (True, True, 2)):
+      save_wiring(self.params, modified)
+      ci = self.start(alpha=alpha)
+      other = self.packer.make_can_msg("SCC11", 2 - bus, {"Navi_SCC_Camera_Act": 2})
+      # HU bus, camera zone, posted speed, factory SCC indication, expected sign and icon
+      steps = ((0, 1, 100, 0, 100, False), (0, 1, 100, 1, 100, True), (0, 1, 100, 0, 100, True),
+               (2, 1, 80, 0, 80, False), (2, 1, 80, 2, 80, True), (2, 1, 80, 0, 80, True),
+               (0, 0, 80, 2, 0, False), (0, 1, 255, 0, 0, False))
+      for i, (hu, zone, limit, act, sign, icon) in enumerate(steps, 1):
+        with self.subTest(modified=modified, alpha=alpha, step=i):
+          nav = self.packer.make_can_msg("Navi_HU", hu, {"SpeedLim_Nav_Cam": zone, "SpeedLim_Nav_Clu": limit})
+          scc = self.packer.make_can_msg("SCC11", bus, {"Navi_SCC_Camera_Act": act})
+          cruise = ci.update([(i * 10_000_000, [nav, scc, other])]).cruiseState
+          self.assertEqual((cruise.navCameraSpeedKph, cruise.navCamera), (sign, icon))
+
   def test_brake_lamp_pedal_and_hold_are_independent(self):
     ci = self.start()
     for i, (lamp, pedal, hold) in enumerate(((1, 0, 0), (0, 1, 0), (0, 0, 2), (0, 0, 3)), start=1):

@@ -176,6 +176,16 @@ class CarState(CarStateBase):
       ret.cruiseState.scc11MonoTime = scc.ts_nanos["SCC11"]["ACC_ObjDist"]
       ret.deprecated.brakeLights = bool(cp.vl["TCS13"]["BrakeLight"])
 
+      # The head unit supplies the sign. Only the selected factory SCC can start the camera icon.
+      nav = max((cp_cam, cp), key=lambda p: p.ts_nanos["Navi_HU"]["SpeedLim_Nav_Cam"]).vl["Navi_HU"]
+      if nav["SpeedLim_Nav_Cam"] == 1:
+        limit = int(nav["SpeedLim_Nav_Clu"])
+        if self.is_metric and 0 < limit < 255:
+          ret.cruiseState.navCameraSpeedKph = limit
+        previous = self.out.cruiseState
+        same_zone = previous.navCamera and 0 < previous.navCameraSpeedKph == limit
+        ret.cruiseState.navCamera = scc11["Navi_SCC_Camera_Act"] in (1, 2) or same_zone
+
     ret.brakePressed = cp.vl["TCS13"]["DriverOverride"] == 2  # 2 includes regen braking by user on HEV/EV
     ret.brakeHoldActive = cp.vl["TCS15"]["AVH_LAMP"] == 2  # 0 OFF, 1 ERROR, 2 ACTIVE, 3 READY
     ret.parkingBrake = cp.vl["TCS13"]["PBRAKE_ACT"] == 1
@@ -366,7 +376,8 @@ class CarState(CarStateBase):
     optional = [("LCA11", math.nan)] if stinger else []
     # Preserve the stock CAN0 presence check when LCA11 was fingerprinted.
     pt = [("LCA11", 0)] if stinger and CP.flags & HyundaiFlags.HAS_BSM else optional
-    parsers = {Bus.pt: CANParser(dbc, pt, 0), Bus.cam: CANParser(dbc, optional, 2)}
+    nav = [("Navi_HU", math.nan)] if stinger else []
+    parsers = {Bus.pt: CANParser(dbc, pt + nav, 0), Bus.cam: CANParser(dbc, optional + nav, 2)}
     if stinger:
       parsers[Bus.alt] = CANParser(dbc, optional, 1)
     return parsers

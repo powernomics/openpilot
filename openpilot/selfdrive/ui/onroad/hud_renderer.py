@@ -89,6 +89,8 @@ class HudRenderer(Widget):
     self.speed: float = 0.0
     self.v_ego_cluster_seen: bool = False
     self.stinger_hud = False
+    self.nav_camera = False
+    self.camera_speed_kph = 0
     self.brake_active = False
     self.hold_active = False
     self.steering_active = False
@@ -138,6 +140,8 @@ class HudRenderer(Widget):
     if self.stinger_hud and sm.all_checks(["deviceState"]):
       self.cpu_temperature = max((temp for temp in sm["deviceState"].cpuTempC if isfinite(temp)), default=None)
     cs = ui_state.stinger_car_state
+    self.nav_camera = cs is not None and cs.cruiseState.navCamera
+    self.camera_speed_kph = cs.cruiseState.navCameraSpeedKph if cs is not None else 0
     self.brake_active = cs is not None and (cs.brakePressed or cs.deprecated.brakeLights)
     self.hold_active = cs is not None and cs.brakeHoldActive
     self.steering_active = (cs is not None and ui_state.received_since_started("carControl")
@@ -189,6 +193,8 @@ class HudRenderer(Widget):
 
     show_personality = ui_state.CP is not None and ui_state.CP.openpilotLongitudinalControl and ui_state.received_since_started("selfdriveState")
     if self.stinger_hud:
+      if self.camera_speed_kph:
+        self._draw_camera_speed(rect)
       self._draw_redline_speed(rect)
       self._draw_cpu_temperature(rect)
       self._draw_stinger_status(rect, show_personality)
@@ -212,6 +218,17 @@ class HudRenderer(Widget):
         bounds = measure_text_cached(font, text, size)
       pos = rl.Vector2(box.x + (box.width - bounds.x) / 2, box.y + center_y - bounds.y / 2)
       rl.draw_text_ex(font, text, pos, size, 0, color)
+
+  def _draw_camera_speed(self, rect: rl.Rectangle) -> None:
+    # The MAX box keeps the same center in metric and imperial layouts.
+    center = rl.Vector2(rect.x + 60 + UI_CONFIG.set_speed_width_imperial / 2,
+                        rect.y + 45 + UI_CONFIG.set_speed_height + 20 + 86)
+    rl.draw_circle_v(center, 89, rl.Color(0, 0, 0, 165))
+    rl.draw_circle_v(center, 86, COLORS.WHITE)
+    rl.draw_circle_v(center, 82, rl.Color(215, 22, 36, 255))
+    rl.draw_circle_v(center, 67, COLORS.WHITE)
+    text = str(self.camera_speed_kph if ui_state.is_metric else round(self.camera_speed_kph * KM_TO_MILE))
+    self._draw_speed_value(text, center.x, center.y, rl.Color(15, 15, 15, 255))
 
   def _draw_set_speed(self, set_speed_rect: rl.Rectangle) -> None:
     """Draw the MAX speed indicator box."""
@@ -271,6 +288,13 @@ class HudRenderer(Widget):
     inset = 42 + pin_length + stroke / 2
     x = rect.x + rect.width - width - inset
     y = rect.y + inset
+    if self.nav_camera:
+      green = rl.Color(34, 245, 105, 255)
+      left, top = x - pin_length - 92 - 101, y + (height - 56) / 2
+      rl.draw_rectangle_rounded(rl.Rectangle(left, top, 66, 56), 0.30, 8, green)
+      lens = [(left + 73, top + 14), (left + 73, top + 42), (left + 101, top + 56), (left + 101, top)]
+      rl.draw_triangle_fan(lens, len(lens), green)
+
     if self.cpu_temperature is None:
       return
 

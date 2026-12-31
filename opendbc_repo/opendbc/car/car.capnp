@@ -251,6 +251,8 @@ struct CarState {
     sccObjStatus @11 :UInt8;          # Raw ACC_ObjStatus (0-3)
     scc11MonoTime @12 :UInt64;        # Last SCC11 reception [ns], zero before first reception
     madsAvailable @13 :Bool;          # Factory CRUISE or LIMIT selected
+    navCamera @14 :Bool;              # Factory camera indication, display only
+    navCameraSpeedKph @15 :UInt8;     # Navigation sign, zero when absent
 
     deprecated :group {
       speedOffset @3 :Float32;
