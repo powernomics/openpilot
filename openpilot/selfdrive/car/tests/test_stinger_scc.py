@@ -8,8 +8,8 @@ from opendbc.car import Bus, gen_empty_fingerprint, structs
 from opendbc.car.hyundai.interface import CarInterface
 from opendbc.car.hyundai.values import CAR, DBC, Buttons, HyundaiFlags, HyundaiSafetyFlags
 from openpilot.selfdrive.car.cruise import StingerCruiseTarget, VCruiseHelper
-from openpilot.selfdrive.car.stinger_scc import (DecelSetting, apply_stinger_wiring, create_radar_interface, has_modified_wiring,
-                                                save_wiring, wiring_path)
+from openpilot.selfdrive.car.stinger_scc import (apply_stinger_wiring, camera_enabled, create_radar_interface, has_modified_wiring,
+                                                save_camera_enabled, save_wiring, wiring_path)
 
 
 class TestStingerWiring(unittest.TestCase):
@@ -137,19 +137,10 @@ class TestStingerWiring(unittest.TestCase):
       cs.vEgoCluster = displayed / 3.6
       self.assertEqual(target.update(cs, 100, True), 100)
 
-  def test_decel_settings_are_independent(self):
-    (Path(self.params.get_param_path()).parent / "stinger-dev4-speed-bump").write_bytes(b"1")
-    self.assertFalse(any(setting.enabled(self.params) for setting in DecelSetting))
-    for option in DecelSetting:
-      option.save(self.params, True)
-      self.assertEqual([setting for setting in DecelSetting if setting.enabled(self.params)], [option])
-      option.save(self.params, False)
-      self.assertFalse(option.enabled(self.params))
-
   def test_camera_limit_hold_and_release(self):
-    self.assertFalse(DecelSetting.CAMERA.enabled(self.params))
-    DecelSetting.CAMERA.save(self.params, True)
-    self.assertTrue(DecelSetting.CAMERA.enabled(self.params))
+    self.assertFalse(camera_enabled(self.params))
+    save_camera_enabled(self.params, True)
+    self.assertTrue(camera_enabled(self.params))
     self.assertFalse(has_modified_wiring(self.params))
     target = StingerCruiseTarget(0.05)
     cs = structs.CarState.new_message(canValid=True, vCruise=120, vCruiseCluster=120, vEgo=25, vEgoCluster=25)

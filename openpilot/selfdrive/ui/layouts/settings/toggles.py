@@ -3,11 +3,11 @@ from dataclasses import replace
 from openpilot.cereal import log
 from openpilot.common.params import Params, UnknownKeyName
 from openpilot.selfdrive.car.stinger_lane_settings import LANE_DELAYS_MS, read_lane_settings, write_lane_settings
-from openpilot.selfdrive.car.stinger_scc import DecelSetting, has_modified_wiring, save_wiring
+from openpilot.selfdrive.car.stinger_scc import camera_enabled, has_modified_wiring, save_camera_enabled, save_wiring
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
-from openpilot.system.ui.widgets.list_view import ListItem, multiple_button_item, text_item, toggle_item
+from openpilot.system.ui.widgets.list_view import ListItem, multiple_button_item, toggle_item
 from openpilot.system.ui.widgets.scroller_tici import Scroller
 from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.selfdrive.ui.ui_state import ui_state
@@ -121,6 +121,11 @@ class TogglesLayout(Widget):
       icon="speed_limit.png",
     )
 
+    self._hda_camera = toggle_item(
+      "SCC 단속구간 자동감속",
+      "순정 SCC 단속 신호와 내비 제한속도가 함께 확인되면 목표속도를 제한속도 이하로 낮춥니다. 구간 종료 신호가 오면 설정속도로 복귀합니다. 변경은 다음 롱컨 작동부터 적용됩니다.",
+      initial_state=camera_enabled(self._params), callback=self._set_hda_camera, icon="speed_limit.png",
+    )
     self._lane = read_lane_settings(self._params)
     self._alc = toggle_item(
       "스팅어 자동 차선변경",
@@ -188,6 +193,7 @@ class TogglesLayout(Widget):
         self._toggles["LongitudinalPersonality"] = self._long_personality_setting
         self._toggles["InitialCruiseSpeedKph"] = self._initial_cruise_speed
         self._toggles["StingerWiring"] = self._stinger_wiring
+        self._toggles["StingerHdaCamera"] = self._hda_camera
         self._toggles["StingerAutoLaneChange"] = self._alc
         self._toggles["StingerLaneDelay"] = self._alc_delay
         self._toggles["StingerRoadEdge"] = self._alc_edge
@@ -254,6 +260,13 @@ class TogglesLayout(Widget):
       self._alc_left_yellow.action_item.set_state(self._lane.lane_left_yellow)
       gui_app.push_widget(ConfirmDialog("차선변경 설정을 저장하지 못했습니다.", tr("OK"), cancel_text=""))
 
+  def _set_hda_camera(self, enabled: bool) -> None:
+    try:
+      save_camera_enabled(self._params, enabled)
+    except OSError:
+      self._hda_camera.action_item.set_state(camera_enabled(self._params))
+      gui_app.push_widget(ConfirmDialog("단속구간 자동감속 설정을 저장하지 못했습니다.", tr("OK"), cancel_text=""))
+
   def _set_rainbow_path(self, enabled: bool) -> None:
     try:
       ui_state.set_rainbow_path_enabled(enabled)
@@ -267,52 +280,3 @@ class TogglesLayout(Widget):
     except OSError:
       self._stinger_wiring.action_item.set_selected_button(int(has_modified_wiring(self._params)))
       gui_app.push_widget(ConfirmDialog(tr("Could not save the Stinger wiring setting."), tr("OK"), cancel_text=""))
-
-
-class HkgLayout(Widget):
-  def __init__(self):
-    super().__init__()
-    self._params = Params()
-    options = {
-      DecelSetting.SPEED_BUMP: (
-        tr_noop("Speed Bump Slowdown"),
-        tr_noop("Experimental. Assuming 100 m from AVN code 8, modified longitudinal control gradually slows toward 25 km/h. "
-                "Either pedal cancels slowdown for this warning. Code and distance are unverified. Late warnings may leave too little distance."),
-        "road.png",
-      ),
-      DecelSetting.SCHOOL_ZONE: (
-        tr_noop("School Zone Slowdown"),
-        tr_noop("Experimental. Assuming 150 m from AVN code 2, modified longitudinal control slows toward 30 km/h. "
-                "Either pedal cancels slowdown for this warning. Code and distance are unverified. Late warnings may leave too little distance."),
-        "warning.png",
-      ),
-      DecelSetting.CAMERA: (
-        tr_noop("Highway Safety"),
-        tr_noop("When both the stock SCC camera warning and navigation speed limit are available, cap the target speed at the limit. "
-                "Resume the set speed when the warning ends."),
-        "speed_limit.png",
-      ),
-    }
-    self._toggles = {setting: self._decel_toggle(setting, *option) for setting, option in options.items()}
-    header = text_item(lambda: tr("Hyundai/Kia"), lambda: tr("Applies on next engagement"))
-    self._scroller = Scroller([header, *self._toggles.values()], line_separator=True, spacing=0)
-
-  def show_event(self):
-    super().show_event()
-    self._scroller.show_event()
-    for setting, item in self._toggles.items():
-      item.action_item.set_state(setting.enabled(self._params))
-
-  def _render(self, rect):
-    self._scroller.render(rect)
-
-  def _decel_toggle(self, setting: DecelSetting, title: str, description: str, icon: str) -> ListItem:
-    def save(enabled: bool) -> None:
-      try:
-        setting.save(self._params, enabled)
-      except OSError:
-        item.action_item.set_state(setting.enabled(self._params))
-        gui_app.push_widget(ConfirmDialog(tr("Could not save {setting}.").format(setting=tr(title)), tr("OK"), cancel_text=""))
-
-    item = toggle_item(lambda: tr(title), lambda: tr(description), initial_state=setting.enabled(self._params), callback=save, icon=icon)
-    return item

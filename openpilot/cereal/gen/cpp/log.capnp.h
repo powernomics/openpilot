@@ -476,13 +476,6 @@ enum class LongitudinalPlanSource_b231a753cc079120: uint16_t {
   E2E,
 };
 CAPNP_DECLARE_ENUM(LongitudinalPlanSource, b231a753cc079120);
-CAPNP_DECLARE_SCHEMA(b7cc118ac1aad6ce);
-enum class StingerDecelNotice_b7cc118ac1aad6ce: uint16_t {
-  NONE,
-  SPEED_BUMP,
-  SCHOOL_ZONE,
-};
-CAPNP_DECLARE_ENUM(StingerDecelNotice, b7cc118ac1aad6ce);
 CAPNP_DECLARE_SCHEMA(f241315ad87f2721);
 CAPNP_DECLARE_SCHEMA(fc0c9bb05e3927c1);
 CAPNP_DECLARE_SCHEMA(e1e9318e2ae8b51e);
@@ -1811,12 +1804,10 @@ struct LongitudinalPlan {
   class Pipeline;
   typedef ::capnp::schemas::LongitudinalPlanSource_b231a753cc079120 LongitudinalPlanSource;
 
-  typedef ::capnp::schemas::StingerDecelNotice_b7cc118ac1aad6ce StingerDecelNotice;
-
   struct Deprecated;
 
   struct _capnpPrivate {
-    CAPNP_DECLARE_STRUCT_HEADER(e00b5b3eba12876c, 12, 6)
+    CAPNP_DECLARE_STRUCT_HEADER(e00b5b3eba12876c, 11, 6)
     #if !CAPNP_LITE
     static constexpr ::capnp::_::RawBrandedSchema const* brand() { return &schema->defaultBrand; }
     #endif  // !CAPNP_LITE
@@ -1831,7 +1822,7 @@ struct LongitudinalPlan::Deprecated {
   class Pipeline;
 
   struct _capnpPrivate {
-    CAPNP_DECLARE_STRUCT_HEADER(f241315ad87f2721, 12, 6)
+    CAPNP_DECLARE_STRUCT_HEADER(f241315ad87f2721, 11, 6)
     #if !CAPNP_LITE
     static constexpr ::capnp::_::RawBrandedSchema const* brand() { return &schema->defaultBrand; }
     #endif  // !CAPNP_LITE
@@ -11890,8 +11881,6 @@ public:
 
   inline  ::uint16_t getStingerCameraLimitKph() const;
 
-  inline  ::cereal::LongitudinalPlan::StingerDecelNotice getStingerDecelNotice() const;
-
 private:
   ::capnp::_::StructReader _reader;
   template <typename, ::capnp::Kind>
@@ -11979,9 +11968,6 @@ public:
 
   inline  ::uint16_t getStingerCameraLimitKph();
   inline void setStingerCameraLimitKph( ::uint16_t value);
-
-  inline  ::cereal::LongitudinalPlan::StingerDecelNotice getStingerDecelNotice();
-  inline void setStingerDecelNotice( ::cereal::LongitudinalPlan::StingerDecelNotice value);
 
 private:
   ::capnp::_::StructBuilder _builder;
@@ -37359,20 +37345,6 @@ inline  ::uint16_t LongitudinalPlan::Builder::getStingerCameraLimitKph() {
 inline void LongitudinalPlan::Builder::setStingerCameraLimitKph( ::uint16_t value) {
   _builder.setDataField< ::uint16_t>(
       ::capnp::bounded<41>() * ::capnp::ELEMENTS, value);
-}
-
-inline  ::cereal::LongitudinalPlan::StingerDecelNotice LongitudinalPlan::Reader::getStingerDecelNotice() const {
-  return _reader.getDataField< ::cereal::LongitudinalPlan::StingerDecelNotice>(
-      ::capnp::bounded<44>() * ::capnp::ELEMENTS);
-}
-
-inline  ::cereal::LongitudinalPlan::StingerDecelNotice LongitudinalPlan::Builder::getStingerDecelNotice() {
-  return _builder.getDataField< ::cereal::LongitudinalPlan::StingerDecelNotice>(
-      ::capnp::bounded<44>() * ::capnp::ELEMENTS);
-}
-inline void LongitudinalPlan::Builder::setStingerDecelNotice( ::cereal::LongitudinalPlan::StingerDecelNotice value) {
-  _builder.setDataField< ::cereal::LongitudinalPlan::StingerDecelNotice>(
-      ::capnp::bounded<44>() * ::capnp::ELEMENTS, value);
 }
 
 inline bool LongitudinalPlan::Deprecated::Reader::getLateralValid() const {

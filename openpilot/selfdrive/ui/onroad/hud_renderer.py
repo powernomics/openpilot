@@ -1,7 +1,6 @@
 import raylib_nb as rl
 from dataclasses import dataclass
-from itertools import pairwise
-from math import cos, isfinite, radians, sin
+from math import isfinite
 from time import monotonic
 from opendbc.car.hyundai.radar_interface import uses_stinger_scc
 from opendbc.car.hyundai.values import CAR as HYUNDAI
@@ -29,13 +28,6 @@ REDLINE_UNIT_FONT_SIZE = 58
 TURN_SIGNAL_PERIOD = 0.8
 TURN_SIGNAL_X_OFFSET = REDLINE_DIGIT_ADVANCE + REDLINE_DIGIT_WIDTH / 2 + 84  # Leave room for three speed digits.
 TURN_SIGNAL_ARROW = ((0, 0), (56, 0), (-3, -38), (-3, -18), (-54, -18), (-54, 18), (-3, 18), (-3, 38), (56, 0))
-# Corner centers and outward normals for the rounded triangular warning sign.
-WARNING_HALF_HEIGHT = 52 + 22  # Corner center offset plus the outer radius.
-WARNING_CORNERS = tuple((x, y, cos(radians(a)), sin(radians(a)))
-                        for x, y, start in ((0, -52, -30), (-60, 52, -150), (60, 52, 90))
-                        for a in range(start, start - 121, -15))
-SPEED_BUMP_ARCH = ((0, 31), (37, 31), (33, 28), (26, 16), (20, 8), (14, 3), (7, 0), (0, -1),
-                   (-7, 0), (-14, 3), (-20, 8), (-26, 16), (-33, 28), (-37, 31))
 STEERING_COMMA_TAIL = ((0.075, 0.12), (0.14, -0.04), (0.04, 0.02), (0.03, 0.12), (-0.01, 0.18),
                        (-0.09, 0.23), (-0.05, 0.32), (0.06, 0.26), (0.14, 0.17), (0.17, 0.06), (0.14, -0.04))
 
@@ -99,8 +91,6 @@ class HudRenderer(Widget):
     self.v_ego_cluster_seen: bool = False
     self.stinger_hud = False
     self.nav_camera = False
-    self.nav_speed_bump = False
-    self.nav_school_zone = False
     self.camera_speed_kph = 0
     self.camera_limit_applied = False
     self.brake_active = False
@@ -153,8 +143,6 @@ class HudRenderer(Widget):
       self.cpu_temperature = max((temp for temp in sm["deviceState"].cpuTempC if isfinite(temp)), default=None)
     cs = ui_state.stinger_car_state
     self.nav_camera = cs is not None and cs.cruiseState.navCamera
-    self.nav_speed_bump = cs is not None and cs.cruiseState.navSpeedBump
-    self.nav_school_zone = cs is not None and cs.cruiseState.navSchoolZone
     self.camera_speed_kph = cs.cruiseState.navCameraSpeedKph if cs is not None else 0
     # Display a held limit through a navigation dropout. A live sign or explicit exit takes priority.
     self.camera_limit_applied = False
@@ -199,51 +187,18 @@ class HudRenderer(Widget):
     speed_conversion = CV.MS_TO_KPH if ui_state.is_metric else CV.MS_TO_MPH
     self.speed = max(0.0, v_ego * speed_conversion) if isfinite(v_ego) else 0.0
 
-  def _draw_toast(self, rect: rl.Rectangle, anchor_bottom: float, text: str, color: rl.Color, size: int) -> float:
+  def _draw_toast(self, rect: rl.Rectangle, unit_bottom: float, text: str, color: rl.Color, size: int) -> None:
     max_width = rect.width - 160
     width = measure_text_cached(self._font_semi_bold, text, size).x
     if width > max_width:
       size = max(1, int(size * max_width / width))
     bounds = measure_text_cached(self._font_semi_bold, text, size)
     center = rect.x + rect.width / 2
-    top = anchor_bottom + 16
+    top = unit_bottom + 16
     width = bounds.x + 112
     box = rl.Rectangle(center - width / 2, top, width, bounds.y + 32)
     rl.draw_rectangle_rounded(box, 1.0, 24, rl.Color(0, 0, 0, 242))
     self._draw_centered_label(text, center, top + 16, size, color)
-    return box.y + box.height
-
-  def _draw_road_warning(self, rect: rl.Rectangle, y: float) -> None:
-    x = rect.x + rect.width / 2
-    for radius, color in ((22, COLORS.BLACK_TRANSLUCENT), (18, COLORS.WHITE), (14, rl.Color(221, 36, 37, 255)), (3, rl.Color(255, 201, 34, 255))):
-      edge = [(x + cx + radius * dx, y + cy + radius * dy) for cx, cy, dx, dy in WARNING_CORNERS]
-      rl.draw_triangle_fan(edge, len(edge), color)
-    ink = rl.Color(16, 18, 23, 255)
-    if self.nav_school_zone:
-      label = "어린이 보호구역"
-      # Two children holding hands, in the same local coordinates as the sign.
-      rl.draw_circle_v(rl.Vector2(x - 8, y - 21), 8, ink)
-      rl.draw_circle_v(rl.Vector2(x + 16, y - 10), 7, ink)
-      for body in (((-14, -10), (-22, 16), (-8, 16), (-3, -10)), ((13, 0), (7, 24), (30, 24), (21, 0))):
-        rl.draw_triangle_fan([(x + dx, y + dy) for dx, dy in body], len(body), ink)
-      for width, path in (
-        (7, ((-31, 11), (-22, 5), (-13, -6))),
-        (7, ((-6, -6), (0, 6), (6, 11), (15, 4))),
-        (6, ((20, 4), (29, 13), (34, 15))),
-        (9, ((-36, 40), (-23, 29), (-16, 13), (-5, 25), (-1, 40))),
-        (7, ((11, 41), (18, 20), (27, 34), (37, 37))),
-      ):
-        points = [rl.Vector2(x + dx, y + dy) for dx, dy in path]
-        for start, end in pairwise(points):
-          rl.draw_line_ex(start, end, width, ink)
-        for point in points:
-          rl.draw_circle_v(point, width / 2, ink)
-    else:
-      label = "과속방지턱"
-      arch = [(x + dx, y + dy) for dx, dy in SPEED_BUMP_ARCH]
-      rl.draw_triangle_fan(arch, len(arch), ink)
-      rl.draw_rectangle_rec(rl.Rectangle(x - 44, y + 30, 88, 9), ink)
-    self._draw_toast(rect, y + WARNING_HALF_HEIGHT, label, COLORS.WHITE, 60)
 
   def _render(self, rect: rl.Rectangle) -> None:
     """Render HUD elements to the screen."""
@@ -267,13 +222,11 @@ class HudRenderer(Widget):
     if self.stinger_hud:
       if self.camera_speed_kph:
         self._draw_camera_speed(rect)
-      header_bottom = self._draw_redline_speed(rect)
+      unit_bottom = self._draw_redline_speed(rect)
       self._draw_cpu_temperature(rect)
       self._draw_stinger_status(rect, show_personality)
       if self.camera_limit_applied:
-        header_bottom = self._draw_toast(rect, header_bottom, "제한속도 적용 중", COLORS.WHITE, 78)
-      if self.nav_school_zone or self.nav_speed_bump:
-        self._draw_road_warning(rect, max(rect.y + rect.height / 2, header_bottom + WARNING_HALF_HEIGHT + 10))
+        self._draw_toast(rect, unit_bottom, "제한속도 적용 중", COLORS.WHITE, 78)
     else:
       if show_personality:
         self._draw_personality(rl.Rectangle(x, speed_box.y + speed_box.height + 16, width, 116))

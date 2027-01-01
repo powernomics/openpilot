@@ -66,9 +66,6 @@ class StingerCruiseTarget:
 
     if self.camera_limit:
       set_kph = min(set_kph, self.camera_limit)
-    return self.to_actual_kph(set_kph)
-
-  def to_actual_kph(self, set_kph):
     return min(set_kph, max(V_CRUISE_MIN, set_kph - self.bias.x))
 
 

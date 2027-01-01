@@ -1250,7 +1250,7 @@ struct LongitudinalPlan @0xe00b5b3eba12876c {
   allowThrottle @38: Bool;
   allowBrake @39: Bool;
   stingerCameraLimitKph @41 :UInt16;  # Applied camera cap, zero when inactive
-  stingerDecelNotice @42 :StingerDecelNotice;
+
 
   solverExecutionTime @35 :Float32;
 
@@ -1262,11 +1262,6 @@ struct LongitudinalPlan @0xe00b5b3eba12876c {
     e2e @4;
   }
 
-  enum StingerDecelNotice {
-    none @0;
-    speedBump @1;
-    schoolZone @2;
-  }
 
   deprecated :group {
     vCruise @16 :Float32;
