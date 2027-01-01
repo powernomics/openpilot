@@ -33,23 +33,38 @@ class TestStingerApproach(unittest.TestCase):
   def setUp(self):
     self.cs = CarState.new_message(vEgo=15.0, aEgo=0.0, standstill=False)
     self.lead = make_lead(115.0, -15.0)
+    self.lead.modelProb = 0.95
 
   def request(self, previous_accel=None, track_id=0):
-    previous = LeadApproach(track_id, previous_accel) if previous_accel is not None else None
-    result = stinger_approach(self.cs, self.lead, 0.55, STOP_DISTANCE, DT_MDL, previous)
+    previous = None
+    if previous_accel is not None:
+      previous = LeadApproach(track_id, 950_000_000, self.lead.dRel - self.lead.vRel * DT_MDL, 0., self.lead.vLead, self.lead.vRel, previous_accel)
+    result = stinger_approach(self.cs, self.lead, 0.55, STOP_DISTANCE, DT_MDL, previous, 1_000_000_000)
     return result.accel if result else None
 
-  def test_braking_continues_across_camera_to_scc(self):
+  def test_same_and_changed_leads_across_sensor_handoffs(self):
+    for old_id, new_id in ((0, -1), (-1, 0), (-1, -1)):
+      with self.subTest(old_id=old_id, new_id=new_id):
+        previous = LeadApproach(None if old_id == -1 else old_id, 950_000_000, 115.75, 0., 0., -15., -1.)
+        lead = make_lead(115., -15., radar=new_id != -1)
+        lead.radarTrackId, lead.modelProb = new_id, 0.95
+        same = stinger_approach(self.cs, lead, 0.55, STOP_DISTANCE, DT_MDL, previous, 1_000_000_000)
+        self.assertAlmostEqual(same.accel, -1., delta=0.1)
+        lead.dRel = 70.
+        other = stinger_approach(self.cs, lead, 0.55, STOP_DISTANCE, DT_MDL, previous, 1_000_000_000)
+        fresh = stinger_approach(self.cs, lead, 0.55, STOP_DISTANCE, DT_MDL, None, 1_000_000_000)
+        self.assertEqual(other, fresh)
+        self.assertLess(other.accel, 0.)
+
+  def test_camera_continuity_requires_consistent_motion_and_position(self):
+    previous = LeadApproach(None, 900_000_000, 116.5, -1., 0., -15., -1.)
     self.lead.radar = False
-    self.lead.radarTrackId = -1
-    camera = self.request(-1., -1)
-    self.assertLess(camera, 0.0)
-    self.lead.radar = True
-    self.lead.radarTrackId = 0
-    self.lead.dRel -= self.cs.vEgo * DT_MDL
-    measured = self.request(camera, -1)
-    self.assertLess(measured, 0.0)
-    self.assertLess(abs(measured - camera), 0.1)
+    self.assertTrue(previous.matches(self.lead, 1_000_000_000))
+    self.lead.yRel = 1.
+    self.assertFalse(previous.matches(self.lead, 1_000_000_000))
+    self.lead.yRel = 0.
+    self.lead.vLead, self.lead.vRel = 5., -10.
+    self.assertFalse(previous.matches(self.lead, 1_000_000_000))
 
   def test_new_track_starts_with_its_own_request(self):
     first = self.request()
@@ -122,7 +137,7 @@ class TestStingerStopAndGo(unittest.TestCase):
     self.CP = CarInterface.get_params(CAR.KIA_STINGER, {0: {}, 1: {}, 2: {}}, [], True, False, docs=False)
     self.CS = CarState.new_message(canValid=True, standstill=True, gearShifter=CarState.GearShifter.drive)
 
-  def test_planner_selects_stronger_braking_without_copying_it_to_the_assist(self):
+  def approach_messages(self):
     self.CP.openpilotLongitudinalControl = True
     self.CP.flags |= int(HyundaiFlags.CAMERA_SCC)
     self.CS.standstill = False
@@ -131,18 +146,56 @@ class TestStingerStopAndGo(unittest.TestCase):
     planner = LongitudinalPlanner(self.CP, init_v=15.)
     model = log.ModelDataV2.new_message()
     model.init('leadsV3', 2)
-    model.leadsV3[0].prob = 0.95
+    model.velocity.x = [15.]
+    lead = model.leadsV3[0]
+    lead.x, lead.y, lead.v, lead.a, lead.prob = [116.52], [0.], [0.], [0.], 0.95
     radar = log.RadarState.new_message(leadOne=make_lead(115., -15.), mdMonoTime=Messages.logMonoTime['modelV2'])
     controls = SimpleNamespace(longControlState=CarControl.Actuators.LongControlState.pid, forceDecel=False)
     sm = Messages(carState=self.CS, modelV2=model, radarState=radar, carControl=SimpleNamespace(longActive=True), controlsState=controls,
                   selfdriveState=SimpleNamespace(personality=log.LongitudinalPersonality.standard), vehicleParameters=SimpleNamespace(roll=0.0))
+    return planner, sm
+
+  def test_vision_start_is_independent_of_the_previous_plan(self):
+    for prior in (0.2, 0., -0.01, -3.):
+      with self.subTest(prior=prior):
+        planner, sm = self.approach_messages()
+        sm['radarState'].leadOne.radar = False
+        sm['radarState'].leadOne.radarTrackId = -1
+        planner.output_a_target = prior
+        planner.update(sm)
+        self.assertAlmostEqual(planner.stinger_approach.accel, -0.05333, places=4)
+
+  def test_weak_vision_can_only_continue_a_corresponding_target(self):
+    planner, sm = self.approach_messages()
+    sm['radarState'].leadOne.radar = False
+    sm['radarState'].leadOne.radarTrackId = -1
+    lead = sm['modelV2'].leadsV3[0]
+    lead.prob = 0.4
+    planner.output_a_target = -1.
+    planner.update(sm)
+    self.assertIsNone(planner.stinger_approach)
+    lead.prob = 0.95
+    planner.update(sm)
+    lead.prob = 0.4
+    planner.update(sm)
+    self.assertIsNotNone(planner.stinger_approach)
+    # radarState still has the old range when a different object appears.
+    lead.x = [71.52]
+    planner.update(sm)
+    self.assertIsNone(planner.stinger_approach)
+    lead.prob = 0.95
+    planner.update(sm)
+    self.assertAlmostEqual(planner.stinger_approach.distance, 70., places=4)
+    lead.prob = 0.
+    planner.update(sm)
+    self.assertIsNone(planner.stinger_approach)
+
+  def test_planner_selects_stronger_braking_without_copying_it_to_the_assist(self):
+    planner, sm = self.approach_messages()
+    model, radar = sm['modelV2'], sm['radarState']
 
     with patch('openpilot.selfdrive.controls.lib.longitudinal_planner.get_accel_from_plan', return_value=0.5):
       planner.output_a_target = 0.2
-      radar.leadOne.radar = False
-      planner.update(sm)
-      self.assertIsNone(planner.stinger_approach)
-      radar.leadOne.radar = True
       planner.update(sm)
       self.assertLess(planner.output_a_target, 0.)
       model.action.desiredAcceleration = -3.

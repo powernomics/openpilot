@@ -21,7 +21,7 @@ from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N, get_accel_
 from openpilot.selfdrive.controls.lib.stinger_stop_and_go import (CRAWL_STOP_DECEL, MAX_CREEP_SPEED, STOP_GAP,
                                                                  scc_queue_blend, stinger_radar_is_valid, stinger_rolling_brake, stopping_brake,
                                                                  stinger_long_control_ready)
-from openpilot.selfdrive.controls.radard import STINGER_VISION_STOP_SPEED, get_stinger_camera_leads
+from openpilot.selfdrive.controls.radard import STINGER_VISION_STOP_SPEED, get_RadarState_from_vision, get_stinger_camera_leads
 from openpilot.selfdrive.car.cruise import StingerCruiseTarget, V_CRUISE_MAX, V_CRUISE_UNSET
 from openpilot.selfdrive.car.stinger_scc import camera_enabled
 from openpilot.common.swaglog import cloudlog
@@ -42,8 +42,35 @@ def get_cruise_accel(v_cruise, v_ego, a_cruise_prev, a_target_prev, dt, a_min=A_
 
 
 class LeadApproach(NamedTuple):
-  track_id: int
+  track_id: int | None
+  time_ns: int
+  distance: float
+  lateral: float
+  speed: float
+  relative_speed: float
   accel: float
+
+  def matches(self, lead, time_ns):
+    if self.track_id is not None and lead.radar:
+      return self.track_id == lead.radarTrackId
+
+    # Vision has no persistent ID. Project the previous range to the new
+    # measurement time before comparing the two observations.
+    elapsed = (time_ns - self.time_ns) * 1e-9
+    expected = self.distance + self.relative_speed * elapsed
+    return (elapsed >= 0.0 and abs(lead.dRel - expected) <= 5.0 and
+            abs(lead.vLead - self.speed) < 2.0 and abs(lead.yRel - self.lateral) <= 1.5)
+
+
+def current_vision_lead(model, v_ego):
+  # radarState may be a model frame behind. Keep the raw probability and
+  # position from the same observation when deciding whether to start braking.
+  if not len(model.leadsV3) or not len(model.velocity.x):
+    return None
+  lead = model.leadsV3[0]
+  if not (0.0 < lead.prob <= 1.0 and len(lead.x) and len(lead.y) and len(lead.v) and len(lead.a)):
+    return None
+  return log.RadarState.LeadData.new_message(**get_RadarState_from_vision(lead, v_ego, model.velocity.x[0], lead.prob))
 
 
 def approach_brake(cs, lead, delay, gap):
@@ -59,23 +86,24 @@ def blend_approach(v_ego, lead, accel, base):
   return base + weight * (accel - base)
 
 
-def stinger_approach(cs, lead, action_t, stop_distance, dt, previous: LeadApproach | None) -> LeadApproach | None:
+def stinger_approach(cs, lead, action_t, stop_distance, dt, previous: LeadApproach | None, time_ns: int) -> LeadApproach | None:
   """Rate-limit only this lead's correction, independently of the selected plan."""
-  if cs.standstill or cs.vEgo <= MAX_CREEP_SPEED or not lead.present:
+  if cs.standstill or cs.vEgo <= MAX_CREEP_SPEED or lead is None or not lead.present:
     return None
   if not all(math.isfinite(x) for x in (lead.dRel, lead.yRel, lead.vLead, lead.vRel, cs.vEgo, cs.aEgo)):
     return None
   if lead.dRel <= 0.0 or lead.vRel >= 0.0 or (not lead.radar and abs(lead.yRel) > 1.5):
     return None
 
+  continuing = previous is not None and previous.matches(lead, time_ns)
+  # A weak observation can sustain a confirmed lead, never start a new one.
+  if not lead.radar and not continuing and lead.modelProb <= 0.5:
+    return None
   required = approach_brake(cs, lead, action_t, stop_distance)
   step = float(np.interp(cs.vEgo, J_CRUISE_BP, J_CRUISE_VALS)) * dt
-  # A camera lead has no SCC track ID. Preserve the ramp on sensor handoff,
-  # but always cap it at the need calculated from the current measurement.
-  prev = min(0.0, cs.aEgo)
-  if previous is not None and (previous.track_id == lead.radarTrackId or -1 in (previous.track_id, lead.radarTrackId)):
-    prev = min(prev, previous.accel)
-  return LeadApproach(lead.radarTrackId, max(ACCEL_MIN, prev - step, -required))
+  prev = min(cs.aEgo, previous.accel if continuing else 0.0)
+  return LeadApproach(lead.radarTrackId if lead.radar else None, time_ns, lead.dRel, lead.yRel, lead.vLead, lead.vRel,
+                      max(ACCEL_MIN, prev - step, -required))
 
 
 def camera_obstacle_accel(cs, lead, delay, stop_accel, base):
@@ -155,6 +183,7 @@ class LongitudinalPlanner:
     prev_accel_constraint = not (reset_state or sm['carState'].standstill)
 
     radar_state = sm['radarState']
+    approach_lead = radar_state.leadOne
     previous_approach = self.stinger_approach
     self.stinger_approach = None
     rolling_brake = None
@@ -186,10 +215,11 @@ class LongitudinalPlanner:
           rolling_brake = stinger_rolling_brake(car_state, self.CP, radar_state.leadOne, now_ns - radar_state.mdMonoTime)
       stop_distance = STOP_DISTANCE - queue_blend * (STOP_DISTANCE - STOP_GAP)
       if approach_active:
-        # A camera-only primary lead can continue a deceleration on live model data.
-        camera_leads = sm['modelV2'].leadsV3
-        if scc_lead or (self.output_a_target < 0.0 and sm.all_checks(['modelV2']) and len(camera_leads) and camera_leads[0].prob > 0.0):
-          self.stinger_approach = stinger_approach(car_state, radar_state.leadOne, action_t, stop_distance, self.dt, previous_approach)
+        sample_time = radar_state.mdMonoTime
+        if not scc_lead:
+          sample_time = sm.logMonoTime['modelV2']
+          approach_lead = current_vision_lead(sm['modelV2'], v_ego) if sm.all_checks(['modelV2']) else None
+        self.stinger_approach = stinger_approach(car_state, approach_lead, action_t, stop_distance, self.dt, previous_approach, sample_time)
       danger_factor = LEAD_DANGER_FACTOR + queue_blend * (1.0 - LEAD_DANGER_FACTOR)
       # Use measured speed without tracking the earlier, stronger braking trajectory during the final approach.
       track_previous = prev_accel_constraint and (rolling_brake is None or self.output_a_target >= 0.0)
@@ -236,7 +266,7 @@ class LongitudinalPlanner:
 
     base = min(c[0] for c in candidates)
     if self.stinger_approach is not None:
-      accel = blend_approach(v_ego, radar_state.leadOne, self.stinger_approach.accel, base)
+      accel = blend_approach(v_ego, approach_lead, self.stinger_approach.accel, base)
       candidates.append((accel, LongitudinalPlanSource.lead0, False))
     if vision_obstacle is not None:
       camera = camera_obstacle_accel(car_state, vision_obstacle, action_t, self.CP.stopAccel, base)
