@@ -53,10 +53,11 @@ def stinger_scc_control_lead(sm, v_ego):
   return lead, lead_time_ns
 
 
-def stopping_brake(v_ego, a_ego, delay, distance, stop_gap):
+def stopping_brake(closing_speed, a_ego, delay, distance, stop_gap):
+  """Deceleration needed to match the lead's speed before reaching the reserved gap."""
   accel = min(max(a_ego, 0.0), ACCEL_MAX) if math.isfinite(a_ego) else 0.0
-  speed_after_delay = v_ego + accel * delay
-  travel_during_delay = 0.5 * (v_ego + speed_after_delay) * delay
+  speed_after_delay = closing_speed + accel * delay
+  travel_during_delay = 0.5 * (closing_speed + speed_after_delay) * delay
   remaining = max(distance - stop_gap - travel_during_delay, 0.01)
   return speed_after_delay ** 2 / (2.0 * remaining), travel_during_delay
 
@@ -94,12 +95,18 @@ def stinger_scc_approach_brake(CS, CP, lead, age_ns):
     return -brake_limit
 
   lead_speed = max(abs(lead.vLead), abs(v_ego + lead.vRel))
+  # Keep the close-gap protection above and allow for a stationary target
+  # within the SCC speed resolution when creeping.
+  if lead.vRel >= 0.0 and lead_speed > SCC_REL_SPEED_TOLERANCE:
+    return None
+
   forward_gear = CS.gearShifter in SCC_FORWARD_GEARS
   delay_ns = age_ns
   if forward_gear and lead_speed <= MIN_OPENING_SPEED and abs(lead.yRel) <= 1.5 and lead.vRel < -SCC_REL_SPEED_TOLERANCE:
     delay_ns += BRAKE_BUILDUP_NS
   delay = CP.longitudinalActuatorDelay + DT_MDL + delay_ns * 1e-9
-  required_brake, travel_during_delay = stopping_brake(v_ego, CS.aEgo, delay, lead.dRel, STOP_GAP)
+  closing_speed = v_ego if lead_speed <= SCC_REL_SPEED_TOLERANCE else min(v_ego, -lead.vRel)
+  required_brake, travel_during_delay = stopping_brake(closing_speed, CS.aEgo, delay, lead.dRel, STOP_GAP)
   if required_brake >= brake_limit / 2.0:
     return -min(required_brake, brake_limit)
   if forward_gear and lead.dRel < GAP_CORRECTION_START and v_ego <= CRAWL_STOP_SPEED and lead_speed <= SCC_REL_SPEED_TOLERANCE:
@@ -109,7 +116,7 @@ def stinger_scc_approach_brake(CS, CP, lead, age_ns):
   transition = min(1.0, max(0.0, (lead.dRel - QUEUE_LEAD_DISTANCE) / QUEUE_ACCEL_TRANSITION_DISTANCE))
   stopped_lead_weight = max(0.0, 1.0 - lead_speed / MIN_OPENING_SPEED)
   brake_weight = min(1.0, max(0.0, (required_brake - COMFORT_BRAKE_START) / (COMFORT_BRAKE_FULL - COMFORT_BRAKE_START)))
-  speed_brake = (v_ego - remaining / GAP_CORRECTION_TAPER) / CREEP_RESPONSE_TIME
+  speed_brake = (closing_speed - remaining / GAP_CORRECTION_TAPER) / CREEP_RESPONSE_TIME
   comfort_brake = max(required_brake * brake_weight, speed_brake) * stopped_lead_weight * queue_blend * (1.0 - transition)
   if comfort_brake > 0.0:
     return -comfort_brake
