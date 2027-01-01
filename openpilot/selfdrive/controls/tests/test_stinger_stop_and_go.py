@@ -7,12 +7,12 @@ from opendbc.car.hyundai.values import CAR, HyundaiFlags
 from opendbc.car.structs import CarControl, CarState
 from openpilot.cereal import log
 from openpilot.common.constants import CV
-from openpilot.common.realtime import DT_MDL
+from openpilot.common.realtime import DT_CTRL, DT_MDL
 from openpilot.selfdrive.controls.lib.longcontrol import LongControl
 from openpilot.selfdrive.controls.lib.longitudinal_planner import (STOP_DISTANCE, LeadApproach, LongitudinalPlanner, blend_approach,
                                                                   camera_obstacle_accel, stinger_approach)
-from openpilot.selfdrive.controls.lib.stinger_stop_and_go import (CRAWL_STOP_DECEL, MIN_GAP, STOP_GAP, scc_queue_blend,
-                                                                 stinger_rolling_brake, stinger_scc_approach_brake,
+from openpilot.selfdrive.controls.lib.stinger_stop_and_go import (CRAWL_STOP_DECEL, MIN_GAP, STOP_GAP, STOP_GAP_MAX, scc_queue_blend,
+                                                                 stinger_stop_gap, stinger_scc_approach_brake,
                                                                  stinger_scc_control_lead, stopping_brake)
 from openpilot.selfdrive.controls.radard import get_stinger_camera_leads
 
@@ -246,7 +246,7 @@ class TestStingerStopAndGo(unittest.TestCase):
     self.assertIsNone(stinger_scc_control_lead(sm, 0.5)[0])
 
   def test_queue_distance_blend(self):
-    self.assertEqual((MIN_GAP, STOP_GAP), (2.5, 3.0))
+    self.assertEqual((MIN_GAP, STOP_GAP, STOP_GAP_MAX), (2.5, 3.0, 3.5))
     for kph, blend in ((5, 1.0), (10, 0.5), (15, 0.0)):
       with self.subTest(kph=kph):
         self.assertAlmostEqual(scc_queue_blend(kph * CV.KPH_TO_MS, make_lead(3.0)), blend)
@@ -265,22 +265,82 @@ class TestStingerStopAndGo(unittest.TestCase):
     self.assertLess(inside_brake, near_brake)
     self.assertLess(near_brake, farther_brake)
 
+  def test_response_delay_does_not_reduce_required_hard_braking(self):
+    self.CS.standstill = False
+    for speed, distance in ((0.8, 3.8), (2.7, 8.), (0.5, 3.5), (0.25, 3.2)):
+      self.CS.vEgo, self.CS.aEgo = speed, -CRAWL_STOP_DECEL
+      lead = make_lead(distance, -speed)
+      required, _ = stopping_brake(self.CS.vEgo, self.CS.aEgo, 0.8, lead.dRel, STOP_GAP)
+      with self.subTest(speed=speed, distance=distance):
+        self.assertIsNone(stinger_stop_gap(self.CS, self.CP, lead, 0))
+        self.assertAlmostEqual(stinger_scc_approach_brake(self.CS, self.CP, lead, 0), max(-required, self.CP.stopAccel))
+
+  def test_early_braking_margin_fades_as_brakes_respond(self):
+    self.CS.standstill = False
+    self.CS.vEgo = 1.0
+    lead = make_lead(4.8, -1.0)
+    waiting = stinger_scc_approach_brake(self.CS, self.CP, lead, 0)
+    self.CS.aEgo = -CRAWL_STOP_DECEL
+    braking = stinger_scc_approach_brake(self.CS, self.CP, lead, 0)
+    self.assertLess(waiting, braking)
+    self.assertLess(braking, 0.0)
+
   def test_final_approach_requires_a_live_stopped_scc_lead(self):
     self.CS.standstill = False
     self.CS.vEgo = 0.25
     lead = make_lead(4.0, -0.25)
-    self.assertLess(stinger_rolling_brake(self.CS, self.CP, lead, 0), CRAWL_STOP_DECEL)
-    self.assertGreater(stinger_rolling_brake(self.CS, self.CP, lead, 151_000_000),
-                       stinger_rolling_brake(self.CS, self.CP, lead, 0))
+    self.assertGreater(stinger_stop_gap(self.CS, self.CP, lead, 0), STOP_GAP_MAX)
+    self.assertLess(stinger_stop_gap(self.CS, self.CP, lead, 151_000_000), stinger_stop_gap(self.CS, self.CP, lead, 0))
     for sample, age in ((None, 0), (lead, -1), (make_lead(4.0, -0.25, radar=False), 0),
                         (make_lead(4.0, 0.5, lead_speed=0.75), 0), (make_lead(float('nan'), -0.25), 0),
                         (make_lead(STOP_GAP, -0.25), 0), (make_lead(STOP_GAP + 0.1, -0.25), 0)):
-      self.assertIsNone(stinger_rolling_brake(self.CS, self.CP, sample, age))
+      self.assertIsNone(stinger_stop_gap(self.CS, self.CP, sample, age))
     self.CS.standstill = True
-    self.assertIsNone(stinger_rolling_brake(self.CS, self.CP, lead, 0))
+    self.assertIsNone(stinger_stop_gap(self.CS, self.CP, lead, 0))
     self.CS.standstill = False
     self.CS.cruiseState.standstill = True
-    self.assertIsNone(stinger_rolling_brake(self.CS, self.CP, lead, 0))
+    self.assertIsNone(stinger_stop_gap(self.CS, self.CP, lead, 0))
+
+  def test_natural_stop_uses_predicted_gap_and_respects_other_stops(self):
+    planner, sm = self.approach_messages()
+    self.CS.vEgo = 0.25
+    sm['modelV2'].leadsV3[0].prob = 0.0
+    sm['radarState'].leadOne = make_lead(3.9, -0.25)
+    planner.a_cruise = 0.5
+    with patch('openpilot.selfdrive.controls.lib.longitudinal_planner.get_accel_from_plan', return_value=-0.1):
+      planner.update(sm)
+      self.assertFalse(planner.output_should_stop)
+      sm['radarState'].leadOne.dRel = 3.7
+      planner.update(sm)
+      self.assertTrue(planner.output_should_stop)
+      self.assertTrue(planner.soft_stop)
+      sm['controlsState'].longControlState = CarControl.Actuators.LongControlState.stopping
+      planner.update(sm)
+      self.assertTrue(planner.soft_stop)
+      sm['modelV2'].action.shouldStop = True
+      planner.update(sm)
+      self.assertTrue(planner.output_should_stop)
+      self.assertFalse(planner.soft_stop)
+      sm['modelV2'].action.shouldStop = False
+      sm['radarState'].leadTwo = make_lead(3.4, -0.25)
+      planner.update(sm)
+      self.assertFalse(planner.soft_stop)
+      sm['radarState'].leadTwo.present = False
+      sm['controlsState'].longControlState = CarControl.Actuators.LongControlState.pid
+      sm['radarState'].leadOne.dRel = 3.2
+      planner.update(sm)
+      self.assertTrue(planner.output_should_stop)
+      self.assertFalse(planner.soft_stop)
+
+  def test_soft_stop_only_changes_buildup_and_keeps_live_braking(self):
+    control = LongControl(self.CP)
+    self.CS.standstill = False
+    limits = (-3.5, 2.0)
+    self.assertAlmostEqual(control.update(True, self.CS, -0.1, True, limits, soft_stop=True), -0.25 * DT_CTRL)
+    self.assertEqual(control.update(True, self.CS, -1.5, True, limits, brake_request=-1.5, soft_stop=True), -1.5)
+    self.CS.standstill = True
+    self.assertAlmostEqual(control.update(True, self.CS, -0.1, True, limits), -1.5 - DT_CTRL)
+    self.assertGreater(control.update(True, self.CS, 0.3, False, limits), 0.0)
 
   def test_final_approach_respects_other_stops(self):
     self.CP.openpilotLongitudinalControl = True

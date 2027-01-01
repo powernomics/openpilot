@@ -18,8 +18,8 @@ from openpilot.selfdrive.controls.lib.longcontrol import LongCtrlState
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import LongitudinalMpc, LongitudinalPlanSource
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import LEAD_DANGER_FACTOR, STOP_DISTANCE, T_IDXS as T_IDXS_MPC
 from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N, get_accel_from_plan, should_stop
-from openpilot.selfdrive.controls.lib.stinger_stop_and_go import (CRAWL_STOP_DECEL, MAX_CREEP_SPEED, STOP_GAP,
-                                                                 scc_queue_blend, stinger_radar_is_valid, stinger_rolling_brake, stopping_brake,
+from openpilot.selfdrive.controls.lib.stinger_stop_and_go import (CRAWL_STOP_DECEL, CRAWL_STOP_SPEED, MAX_CREEP_SPEED, STOP_GAP, STOP_GAP_MAX,
+                                                                 scc_queue_blend, stinger_radar_is_valid, stinger_stop_gap, stopping_brake,
                                                                  stinger_long_control_ready)
 from openpilot.selfdrive.controls.radard import STINGER_VISION_STOP_SPEED, get_RadarState_from_vision, get_stinger_camera_leads
 from openpilot.selfdrive.car.cruise import StingerCruiseTarget, V_CRUISE_MAX, V_CRUISE_UNSET
@@ -136,6 +136,7 @@ class LongitudinalPlanner:
     self.stinger_target = StingerCruiseTarget(dt) if self.use_stinger_scc else None
     self.stinger_params = Params() if self.stinger_target is not None else None
     self.stinger_approach: LeadApproach | None = None
+    self.soft_stop = False
     self.a_cruise = init_a
     self.output_a_target = init_a
     self.output_should_stop = False
@@ -186,7 +187,8 @@ class LongitudinalPlanner:
     approach_lead = radar_state.leadOne
     previous_approach = self.stinger_approach
     self.stinger_approach = None
-    rolling_brake = None
+    projected_gap = None
+    rolling_gap = None
     queue_blend = 0.0
     vision_obstacle = None
     action_t = self.CP.longitudinalActuatorDelay + DT_MDL
@@ -210,9 +212,8 @@ class LongitudinalPlanner:
             vision_obstacle = radar_state.leadTwo
       if scc_lead and approach_active and not radar_state.leadTwo.present:
         queue_blend = scc_queue_blend(v_ego, radar_state.leadOne)
-        if (queue_blend > 0.0 and sm['controlsState'].longControlState == LongCtrlState.pid
-            and sm.all_checks(['modelV2']) and not sm['modelV2'].action.shouldStop):
-          rolling_brake = stinger_rolling_brake(car_state, self.CP, radar_state.leadOne, now_ns - radar_state.mdMonoTime)
+        if queue_blend > 0.0 and sm.all_checks(['modelV2']) and not sm['modelV2'].action.shouldStop:
+          projected_gap = stinger_stop_gap(car_state, self.CP, radar_state.leadOne, now_ns - radar_state.mdMonoTime)
       stop_distance = STOP_DISTANCE - queue_blend * (STOP_DISTANCE - STOP_GAP)
       if approach_active:
         sample_time = radar_state.mdMonoTime
@@ -222,9 +223,11 @@ class LongitudinalPlanner:
         self.stinger_approach = stinger_approach(car_state, approach_lead, action_t, stop_distance, self.dt, previous_approach, sample_time)
       danger_factor = LEAD_DANGER_FACTOR + queue_blend * (1.0 - LEAD_DANGER_FACTOR)
       # Use measured speed without tracking the earlier, stronger braking trajectory during the final approach.
-      track_previous = prev_accel_constraint and (rolling_brake is None or self.output_a_target >= 0.0)
+      if v_ego > CRAWL_STOP_SPEED and sm['controlsState'].longControlState == LongCtrlState.pid:
+        rolling_gap = projected_gap
+      track_previous = prev_accel_constraint and (rolling_gap is None or self.output_a_target >= 0.0)
       self.mpc.set_weights(track_previous, personality=personality)
-      self.mpc.set_cur_state(v_ego if rolling_brake is not None else self.v_desired_filter.x, self.output_a_target)
+      self.mpc.set_cur_state(v_ego if rolling_gap is not None else self.v_desired_filter.x, self.output_a_target)
       self.mpc.update(None if scc_lead else sm['modelV2'], radar_state, personality=personality,
                       lead0_stop_distance=stop_distance, lead0_danger_factor=danger_factor, scc_model_lead=scc_model_lead)
     else:
@@ -247,8 +250,8 @@ class LongitudinalPlanner:
     output_a_target_mpc = get_accel_from_plan(self.v_desired_trajectory, self.a_desired_trajectory, CONTROL_N_T_IDX,
                                               action_t=action_t)
     output_should_stop_mpc = should_stop(v_ego, output_a_target_mpc)
-    # Defer only the MPC's low-speed stop flag while gentle braking suffices.
-    if rolling_brake is not None and rolling_brake < CRAWL_STOP_DECEL and output_a_target_mpc > -CRAWL_STOP_DECEL:
+    # Do not keep creeping just to close the last few centimetres.
+    if rolling_gap is not None and rolling_gap > STOP_GAP_MAX and output_a_target_mpc > -CRAWL_STOP_DECEL:
       output_should_stop_mpc = False
     curve_offset = self.curve_speed.update(sm['modelV2'], sm['vehicleParameters'].roll)
     model_action = sm['modelV2'].action
@@ -276,6 +279,8 @@ class LongitudinalPlanner:
     output_a_target, self.mpc.source, _ = min(candidates, key=lambda c: c[0])
     self.output_should_stop = any(should_stop for _, _, should_stop in candidates)
     self.output_a_target = np.clip(output_a_target, ACCEL_MIN, ACCEL_MAX)
+    self.soft_stop = bool(projected_gap is not None and STOP_GAP <= projected_gap <= STOP_GAP_MAX
+                          and output_should_stop_mpc and not cruise_should_stop and self.output_a_target > -CRAWL_STOP_DECEL)
 
     self.v_desired_filter.x = self.v_desired_filter.x + self.dt * (self.output_a_target + a_prev) / 2.0
 
@@ -299,6 +304,7 @@ class LongitudinalPlanner:
 
     longitudinalPlan.aTarget = float(self.output_a_target)
     longitudinalPlan.shouldStop = bool(self.output_should_stop)
+    longitudinalPlan.stingerSoftStop = self.soft_stop
     longitudinalPlan.allowBrake = True
     # The zone cap remains in effect even when the driver selects a lower cruise speed.
     if self.stinger_target is not None:
