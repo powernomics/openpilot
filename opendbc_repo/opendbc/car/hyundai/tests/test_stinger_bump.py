@@ -103,7 +103,7 @@ class TestStingerBump(unittest.TestCase):
 
   def test_source_and_expiry(self):
     a, b, zone = media(2)
-    self.check(0, [a, b, media(0)[2], (zone[0], zone[1][:4], 2)] + media(130) + media(3))
+    self.check(0, [a, b, (zone[0], zone[1][:4], 2)] + media(130) + media(3))
     self.check(100, [zone], 8)
     self.check(200, [zone, zone], 8)
     self.check(400, [media(0, 0)[2], (zone[0], bytes(4), 2)], 8)
@@ -112,6 +112,20 @@ class TestStingerBump(unittest.TestCase):
     self.check(800, [zone], 8)
     self.check(1400, media(2), 8)
 
+  def test_bump_without_navigation_distance_frames(self):
+    for bus in (0, 1, 2):
+      start = bus * 2000
+      bump = media(bus, 8)[2]
+      self.check(start, [bump], 8)
+      self.check(start + 200, [bump], 8)
+      self.check(start + 700, [], 8)
+      self.check(start + 701, [])
+      self.check(start + 800, [bump], 8)
+      self.check(start + 900, [media(bus, 2)[2]])
+      self.check(start + 1000, [bump], 8)
+      self.check(start + 1100, [media(bus, 0)[2]])
+
   def test_ambiguous_source(self):
-    self.check(0, media(0), 8)
-    self.check(200, media(0) + media(1, 2))
+    self.check(0, [media(0)[2], media(1)[2]])
+    self.check(600, media(0), 8)
+    self.check(800, media(0) + media(1, 2))

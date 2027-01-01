@@ -71,10 +71,10 @@ class StingerMedia:
         self.travel += (self.last_speed + speed) * 0.5 * (now - self.last_ns) * 1e-9
     self.last_ns = now
     self.last_speed = speed
-    # Only HU_CLU_PE_11 carries the zone. Its neighbours identify the source.
+    # A speed bump is signalled by HU_CLU_PE_11 alone. Keep source identification for other zones.
     oldest = min(self.rx_ns)
     self.identified |= oldest > 0 and now - oldest <= STINGER_MEDIA_TIMEOUT_NS
-    return self.identified
+    return self.zone == 8 or self.identified
 
 
 class CarState(CarStateBase):
