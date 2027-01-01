@@ -88,6 +88,7 @@ class FontWeight(StrEnum):
   MEDIUM = "Inter-Medium.ttf"
   BOLD = "Inter-Bold.ttf"
   ALERT = "Inter-ExtraBold.ttf"
+  BARLOW = "BarlowCondensed-Bold.ttf"
   SEMI_BOLD = "Inter-SemiBold.ttf"
   UNIFONT = "unifont.otf"
 
@@ -111,8 +112,8 @@ class TextAlignmentVertical(IntEnum):
 
 def font_fallback(font: rl.Font) -> rl.Font:
   """Use a language-specific fallback for languages not covered by Inter."""
-  if font is gui_app._fonts.get(FontWeight.UNIFONT):
-    return font  # The language picker also needs glyphs for the other languages.
+  if font is gui_app._fonts.get(FontWeight.UNIFONT) or font is gui_app._fonts.get(FontWeight.BARLOW):
+    return font  # Language picker and fixed HUD readouts use their own glyphs.
   if multilang.requires_font_fallback():
     if multilang.language == "ko":
       return gui_app.fallback_font(KOREAN_SYMBOL_FONT)
@@ -747,7 +748,10 @@ class GuiApplication:
     for font_weight_file in FontWeight:
       with as_file(FONT_DIR) as fspath:
         unifont = font_weight_file == FontWeight.UNIFONT
-        codepoints = sorted(map(ord, unifont_chars if unifont else base_chars))
+        chars = unifont_chars if unifont else base_chars
+        if font_weight_file == FontWeight.BARLOW:
+          chars = set("SCCVISION0123456789.–m?")
+        codepoints = sorted(map(ord, chars))
         font = rl.load_font_ex((fspath / font_weight_file).as_posix(), 16 if unifont else 200,
                                codepoints, len(codepoints))
         if font_weight_file != FontWeight.UNIFONT:
@@ -763,18 +767,19 @@ class GuiApplication:
     orig_draw_text_ex = vars(rl).setdefault("_orig_draw_text_ex", rl.draw_text_ex)
 
     def _draw_text_ex_scaled(font, text, position, font_size, spacing, tint):
-      bold_alert = multilang.language == "ko" and font is self._fonts.get(FontWeight.ALERT)
+      alert_font = font is self._fonts.get(FontWeight.ALERT)
       font = font_fallback(font)
       font_size *= FONT_SCALE
       layout = layout_korean_text(font, text, font_size, spacing)
+      bold_alert = alert_font and (multilang.language == "ko" or layout is not None)
       if layout is None and not bold_alert:
         return orig_draw_text_ex(font, text, position, font_size, spacing, tint)
       runs = layout[0] if layout is not None else ((font, text, 0.0, 0.0),)
       for run_font, run, x, y in runs:
         run_position = rl.Vector2(position.x + x, position.y + y)
         orig_draw_text_ex(run_font, run, run_position, font_size, spacing, tint)
-        if bold_alert and run_font is font:
-          # Keep the original Medium strokes on Hangul and emphasize Latin alert text.
+        if bold_alert:
+          # The Korean fallback fonts have only one weight. Thicken each run symmetrically.
           stroke = font_size * 0.018
           for offset in (-stroke, stroke):
             orig_draw_text_ex(run_font, run, rl.Vector2(run_position.x + offset, run_position.y), font_size, spacing, tint)

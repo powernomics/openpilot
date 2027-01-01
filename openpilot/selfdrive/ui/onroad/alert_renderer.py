@@ -8,7 +8,7 @@ from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.common.hardware import COMMA_HARDWARE
 from openpilot.system.ui.lib.application import gui_app, FontWeight, TextAlignment, TextAlignmentVertical
 from openpilot.system.ui.lib.multilang import tr
-from openpilot.system.ui.lib.text_measure import measure_text_cached
+from openpilot.system.ui.lib.text_measure import centered_text_y, fit_text
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.label import Label
 
@@ -17,17 +17,15 @@ AlertStatus = log.SelfdriveState.AlertStatus
 
 ALERT_MARGIN = 40
 ALERT_PADDING = 60
-ALERT_LINE_SPACING = 45
+ALERT_HEIGHT = 191
+ALERT_LINE_SPACING = 24
+ALERT_INK_HEIGHT_RATIO = 0.60
 ALERT_BORDER_RADIUS = 30
+ALERT_BACKGROUND_ALPHA = round(255 * 0.85)
 
 ALERT_FONT_SMALL = 66
 ALERT_FONT_MEDIUM = 74
 ALERT_FONT_BIG = 88
-
-ALERT_HEIGHTS = {
-  AlertSize.small: 271,
-  AlertSize.mid: 420,
-}
 
 SELFDRIVE_STATE_TIMEOUT = 5  # Seconds
 SELFDRIVE_UNRESPONSIVE_TIMEOUT = 10  # Seconds
@@ -108,10 +106,41 @@ def lane_change_alert(sm, alert: Alert | None) -> Alert | None:
   return alert
 
 
+def banner_top(rect: rl.Rectangle) -> float:
+  return rect.y + rect.height - ALERT_MARGIN - ALERT_HEIGHT
+
+
+def draw_alert_banner(rect: rl.Rectangle, alert: Alert) -> None:
+  box = rl.Rectangle(rect.x + ALERT_MARGIN, banner_top(rect), rect.width - 2 * ALERT_MARGIN, ALERT_HEIGHT)
+  color = ALERT_COLORS.get(alert.status, ALERT_COLORS[AlertStatus.normal])
+  rl.draw_rectangle_rounded(box, 2 * ALERT_BORDER_RADIUS / box.height, 10, rl.Color(color.r, color.g, color.b, ALERT_BACKGROUND_ALPHA))
+
+  # Each field has one row, including translations that contain a manual line break.
+  font = gui_app.font(FontWeight.ALERT)
+  lines = [(alert.text1, ALERT_FONT_MEDIUM if alert.size == AlertSize.small else ALERT_FONT_BIG)]
+  if alert.size == AlertSize.mid:
+    lines.append((alert.text2, ALERT_FONT_SMALL))
+  rows = []
+  for text, size in lines:
+    if text:
+      text = text.replace("\n", " ")
+      size, bounds = fit_text(font, text, size, box.width - 2 * ALERT_PADDING)
+      rows.append((text, size, bounds, bounds.y * ALERT_INK_HEIGHT_RATIO))
+
+  height = sum(row[3] for row in rows) + ALERT_LINE_SPACING * (len(rows) - 1)
+  top = box.y + (box.height - height) / 2
+  for text, size, bounds, line_height in rows:
+    x = box.x + (box.width - bounds.x) / 2
+    y = centered_text_y(text, top + line_height / 2, bounds.y)
+    rl.draw_text_ex(font, text, rl.Vector2(x, y), size, 0, rl.WHITE)
+    top += line_height + ALERT_LINE_SPACING
+
+
 class AlertRenderer(Widget):
   def __init__(self):
     super().__init__()
-    self.font_bold: rl.Font = gui_app.font(FontWeight.ALERT)
+    self._alert: Alert | None = None
+    self.set_visible(lambda: self._alert is not None)
 
     # font size is set dynamically
     self._full_text1_label = Label("", font_size=0, font_weight=FontWeight.ALERT, text_alignment=TextAlignment.CENTER,
@@ -119,68 +148,28 @@ class AlertRenderer(Widget):
     self._full_text2_label = Label("", font_size=ALERT_FONT_BIG, font_weight=FontWeight.ALERT, text_alignment=TextAlignment.CENTER,
                                    text_alignment_vertical=TextAlignmentVertical.TOP)
 
+  def _update_state(self):
+    self._alert = lane_change_alert(ui_state.sm, get_alert(ui_state.sm))
+
   def _render(self, rect: rl.Rectangle):
-    alert = lane_change_alert(ui_state.sm, get_alert(ui_state.sm))
-    if not alert:
+    alert = self._alert
+    assert alert is not None
+    if alert.size != AlertSize.full:
+      draw_alert_banner(rect, alert)
       return
 
-    alert_rect = self._get_alert_rect(rect, alert.size)
-    self._draw_background(alert_rect, alert)
+    rl.draw_rectangle_rec(rect, ALERT_COLORS.get(alert.status, ALERT_COLORS[AlertStatus.normal]))
+    rect = rl.Rectangle(rect.x + ALERT_PADDING, rect.y + ALERT_PADDING, rect.width - 2 * ALERT_PADDING, rect.height - 2 * ALERT_PADDING)
+    is_long = len(alert.text1) > 15
+    font_size1 = 132 if is_long else 177
 
-    text_rect = rl.Rectangle(
-      alert_rect.x + ALERT_PADDING,
-      alert_rect.y + ALERT_PADDING,
-      alert_rect.width - 2 * ALERT_PADDING,
-      alert_rect.height - 2 * ALERT_PADDING
-    )
-    self._draw_text(text_rect, alert)
+    top_offset = 200 if is_long or '\n' in alert.text1 else 270
+    title_rect = rl.Rectangle(rect.x, rect.y + top_offset, rect.width, 600)
+    self._full_text1_label.set_font_size(font_size1)
+    self._full_text1_label.set_text(alert.text1)
+    self._full_text1_label.render(title_rect)
 
-  def _get_alert_rect(self, rect: rl.Rectangle, size: int) -> rl.Rectangle:
-    if size == AlertSize.full:
-      return rect
-
-    h = ALERT_HEIGHTS.get(size, rect.height)
-    return rl.Rectangle(rect.x + ALERT_MARGIN, rect.y + rect.height - h + ALERT_MARGIN,
-                        rect.width - ALERT_MARGIN * 2, h - ALERT_MARGIN * 2)
-
-  def _draw_background(self, rect: rl.Rectangle, alert: Alert) -> None:
-    color = ALERT_COLORS.get(alert.status, ALERT_COLORS[AlertStatus.normal])
-
-    if alert.size != AlertSize.full:
-      roundness = ALERT_BORDER_RADIUS / (min(rect.width, rect.height) / 2)
-      rl.draw_rectangle_rounded(rect, roundness, 10, color)
-    else:
-      rl.draw_rectangle_rec(rect, color)
-
-  def _draw_text(self, rect: rl.Rectangle, alert: Alert) -> None:
-    if alert.size == AlertSize.small:
-      self._draw_centered(alert.text1, rect, self.font_bold, ALERT_FONT_MEDIUM)
-
-    elif alert.size == AlertSize.mid:
-      self._draw_centered(alert.text1, rect, self.font_bold, ALERT_FONT_BIG, center_y=False)
-      rect.y += ALERT_FONT_BIG + ALERT_LINE_SPACING
-      self._draw_centered(alert.text2, rect, self.font_bold, ALERT_FONT_SMALL, center_y=False)
-
-    else:
-      is_long = len(alert.text1) > 15
-      font_size1 = 132 if is_long else 177
-
-      top_offset = 200 if is_long or '\n' in alert.text1 else 270
-      title_rect = rl.Rectangle(rect.x, rect.y + top_offset, rect.width, 600)
-      self._full_text1_label.set_font_size(font_size1)
-      self._full_text1_label.set_text(alert.text1)
-      self._full_text1_label.render(title_rect)
-
-      bottom_offset = 361 if is_long else 420
-      subtitle_rect = rl.Rectangle(rect.x, rect.y + rect.height - bottom_offset, rect.width, 300)
-      self._full_text2_label.set_text(alert.text2)
-      self._full_text2_label.render(subtitle_rect)
-
-  def _draw_centered(self, text, rect, font, font_size, center_y=True, color=rl.WHITE) -> None:
-    text_size = measure_text_cached(font, text, font_size)
-    if text_size.x > rect.width > 0:
-      font_size = max(1, int(font_size * rect.width / text_size.x))
-      text_size = measure_text_cached(font, text, font_size)
-    x = rect.x + (rect.width - text_size.x) / 2
-    y = rect.y + ((rect.height - text_size.y) / 2 if center_y else 0)
-    rl.draw_text_ex(font, text, rl.Vector2(x, y), font_size, 0, color)
+    bottom_offset = 361 if is_long else 420
+    subtitle_rect = rl.Rectangle(rect.x, rect.y + rect.height - bottom_offset, rect.width, 300)
+    self._full_text2_label.set_text(alert.text2)
+    self._full_text2_label.render(subtitle_rect)

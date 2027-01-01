@@ -51,6 +51,8 @@ class AugmentedRoadView(CameraView):
     self._hud_renderer = HudRenderer()
     self.alert_renderer = AlertRenderer()
     self.driver_state_renderer = DriverStateRenderer()
+    # Use the final onroad alert, which includes lane-change messages from the model.
+    self.driver_state_renderer.set_visible(lambda: not self.alert_renderer.is_visible and ui_state.received_since_started("driverStateV2"))
 
   def _render(self, rect):
     # Only render when system is started to avoid invalid data access

@@ -6,27 +6,28 @@ from opendbc.car.hyundai.radar_interface import uses_stinger_scc
 from opendbc.car.hyundai.values import CAR as HYUNDAI
 from openpilot.common.constants import CV
 from openpilot.selfdrive.ui import UI_BORDER_SIZE
+from openpilot.selfdrive.ui.onroad.alert_renderer import banner_top
 from openpilot.selfdrive.ui.onroad.driver_state import BTN_SIZE
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
 from openpilot.system.ui.lib.application import gui_app, FontWeight
 from openpilot.system.ui.lib.multilang import tr
-from openpilot.system.ui.lib.text_measure import measure_text_cached
+from openpilot.system.ui.lib.text_measure import centered_text_y, fit_text, measure_text_cached
 from openpilot.system.ui.widgets import Widget
 
 # Constants
 SET_SPEED_NA = 255
 KM_TO_MILE = 0.621371
 CRUISE_DISABLED_CHAR = '–'
-REDLINE_DIGIT_WIDTH = 208
+# Barlow Condensed Bold, 115% width and a 2 px outline. Each tile is one fixed-width slot.
+REDLINE_DIGIT_WIDTH = 136
+REDLINE_DIGIT_HEIGHT = 174
 # Barlow Condensed Bold, 420 px source. Each tile stores its ink bounds and advance.
 BARLOW_DIGITS = ((12, 166, 190), (3, 102, 119), (10, 167, 184), (9, 161, 183), (5, 193, 203),
                  (13, 162, 184), (13, 163, 185), (5, 162, 171), (12, 161, 185), (7, 163, 183))
-REDLINE_DIGIT_HEIGHT = 174
-REDLINE_DIGIT_ADVANCE = 193
 REDLINE_SPEED_TOP = 87
 REDLINE_UNIT_FONT_SIZE = 58
 TURN_SIGNAL_PERIOD = 0.8
-TURN_SIGNAL_X_OFFSET = REDLINE_DIGIT_ADVANCE + REDLINE_DIGIT_WIDTH / 2 + 84  # Leave room for three speed digits.
+TURN_SIGNAL_X_OFFSET = 381  # Fixed relative to screen center, independent of digit widths.
 TURN_SIGNAL_ARROW = ((0, 0), (56, 0), (-3, -38), (-3, -18), (-54, -18), (-54, 18), (-3, 18), (-3, 38), (56, 0))
 STEERING_COMMA_TAIL = ((0.075, 0.12), (0.14, -0.04), (0.04, 0.02), (0.03, 0.12), (-0.01, 0.18),
                        (-0.09, 0.23), (-0.05, 0.32), (0.06, 0.26), (0.14, 0.17), (0.17, 0.06), (0.14, -0.04))
@@ -104,6 +105,8 @@ class HudRenderer(Widget):
     self._font_semi_bold: rl.Font = gui_app.font(FontWeight.SEMI_BOLD)
     self._font_bold: rl.Font = gui_app.font(FontWeight.BOLD)
     self._font_medium: rl.Font = gui_app.font(FontWeight.MEDIUM)
+    self._font_alert = gui_app.font(FontWeight.ALERT)
+    self._font_lead = gui_app.font(FontWeight.BARLOW)
 
     self._brake_icon: rl.Texture | None = None
     self._redline_digits: rl.Texture | None = None
@@ -188,17 +191,14 @@ class HudRenderer(Widget):
     self.speed = max(0.0, v_ego * speed_conversion) if isfinite(v_ego) else 0.0
 
   def _draw_toast(self, rect: rl.Rectangle, unit_bottom: float, text: str, color: rl.Color, size: int) -> None:
-    max_width = rect.width - 160
-    width = measure_text_cached(self._font_semi_bold, text, size).x
-    if width > max_width:
-      size = max(1, int(size * max_width / width))
-    bounds = measure_text_cached(self._font_semi_bold, text, size)
+    size, bounds = fit_text(self._font_alert, text, size, rect.width - 160)
     center = rect.x + rect.width / 2
     top = unit_bottom + 16
     width = bounds.x + 112
     box = rl.Rectangle(center - width / 2, top, width, bounds.y + 32)
     rl.draw_rectangle_rounded(box, 1.0, 24, rl.Color(0, 0, 0, 242))
-    self._draw_centered_label(text, center, top + 16, size, color)
+    y = centered_text_y(text, box.y + box.height / 2, bounds.y)
+    rl.draw_text_ex(self._font_alert, text, rl.Vector2(center - bounds.x / 2, y), size, 0, color)
 
   def _render(self, rect: rl.Rectangle) -> None:
     """Render HUD elements to the screen."""
@@ -241,10 +241,7 @@ class HudRenderer(Widget):
       (tr("Driving Personality"), self._font_medium, 30, 30, COLORS.WHITE_TRANSLUCENT),
       (personality, self._font_bold, 46, 79, COLORS.WHITE),
     ):
-      bounds = measure_text_cached(font, text, size)
-      if bounds.x > box.width - 20:
-        size = int(size * (box.width - 20) / bounds.x)
-        bounds = measure_text_cached(font, text, size)
+      size, bounds = fit_text(font, text, size, box.width - 20)
       pos = rl.Vector2(box.x + (box.width - bounds.x) / 2, box.y + center_y - bounds.y / 2)
       rl.draw_text_ex(font, text, pos, size, 0, color)
 
@@ -282,16 +279,10 @@ class HudRenderer(Widget):
       self._draw_barlow("MAX", center, y + 46, set_speed_width - 24, 48, max_color)
     else:
       max_font_size = 54 if self.stinger_hud else FONT_SIZES.max_speed
-      max_font = gui_app.font(FontWeight.ALERT) if self.stinger_hud else self._font_semi_bold
-      max_text_width = measure_text_cached(max_font, max_text, max_font_size).x
-      rl.draw_text_ex(
-        max_font,
-        max_text,
-        rl.Vector2(x + (set_speed_width - max_text_width) / 2, y + (13 if self.stinger_hud else 27)),
-        max_font_size,
-        0,
-        max_color,
-      )
+      max_font = self._font_alert if self.stinger_hud else self._font_semi_bold
+      bounds = measure_text_cached(max_font, max_text, max_font_size)
+      top = centered_text_y(max_text, y + 46, bounds.y) if self.stinger_hud else y + 27
+      rl.draw_text_ex(max_font, max_text, rl.Vector2(center - bounds.x / 2, top), max_font_size, 0, max_color)
 
     set_speed_text = CRUISE_DISABLED_CHAR if not self.is_cruise_set else str(round(self.set_speed))
     if self.stinger_hud and self.is_cruise_set:
@@ -401,15 +392,15 @@ class HudRenderer(Widget):
       self._redline_digits = gui_app.texture("images/redline_speed_digits.png")
     speed = str(round(self.speed))
     center = rect.x + rect.width / 2
-    speed_width = (len(speed) - 1) * REDLINE_DIGIT_ADVANCE + REDLINE_DIGIT_WIDTH
-    start = center - speed_width / 2
+    x = center - len(speed) * REDLINE_DIGIT_WIDTH / 2
     speed_y = rect.y + REDLINE_SPEED_TOP
     unit_y = speed_y + REDLINE_DIGIT_HEIGHT + 12
     origin = rl.Vector2(0, 0)
-    for index, digit in enumerate(speed):
+    for digit in speed:
       source = rl.Rectangle(int(digit) * REDLINE_DIGIT_WIDTH, 0, REDLINE_DIGIT_WIDTH, REDLINE_DIGIT_HEIGHT)
-      destination = rl.Rectangle(start + index * REDLINE_DIGIT_ADVANCE, speed_y, REDLINE_DIGIT_WIDTH, REDLINE_DIGIT_HEIGHT)
+      destination = rl.Rectangle(x, speed_y, REDLINE_DIGIT_WIDTH, REDLINE_DIGIT_HEIGHT)
       rl.draw_texture_pro(self._redline_digits, source, destination, origin, 0.0, COLORS.WHITE)
+      x += REDLINE_DIGIT_WIDTH
     if any(self.turn_signals):
       self._draw_turn_signals(center, speed_y + REDLINE_DIGIT_HEIGHT / 2)
 
@@ -424,7 +415,11 @@ class HudRenderer(Widget):
       width = tile_width / 2 * unit_scale
       unit_height = tile_height / 2 * unit_scale
       destination = rl.Rectangle(center - width / 2, unit_y, width, unit_height)
-      rl.draw_texture_pro(self._redline_units, source, destination, rl.Vector2(0, 0), 0.0, COLORS.WHITE)
+      if unit == "km/h":
+        # Match the speed digits' 2 px outline without changing the unit's size or position.
+        for dx, dy in ((-2, 0), (2, 0), (0, -2), (0, 2), (-1.4, -1.4), (1.4, -1.4), (-1.4, 1.4), (1.4, 1.4)):
+          rl.draw_texture_pro(self._redline_units, source, destination, rl.Vector2(dx, dy), 0.0, rl.BLACK)
+      rl.draw_texture_pro(self._redline_units, source, destination, origin, 0.0, COLORS.WHITE)
     else:
       unit_size = round(REDLINE_UNIT_FONT_SIZE * unit_scale)
       self._draw_centered_label(unit, center, unit_y, unit_size, COLORS.WHITE)
@@ -441,7 +436,7 @@ class HudRenderer(Widget):
       points = [(x + side * dx, y + side * dy) for dx, dy in TURN_SIGNAL_ARROW]
       rl.draw_triangle_fan(points, len(points), COLORS.TURN_SIGNAL_GREEN)
 
-  def _draw_stinger_lead(self, logo: rl.Rectangle) -> None:
+  def _draw_stinger_lead(self, rect: rl.Rectangle, logo: rl.Rectangle) -> None:
     if self.lead is None:
       return
 
@@ -452,22 +447,21 @@ class HudRenderer(Widget):
       distance = None
     value = CRUISE_DISABLED_CHAR if distance is None else f"{distance:.{1 if radar else 0}f}"
     height, gap, tag_padding = 106, 12, 18
-    panel = rl.Rectangle(logo.x, logo.y - height - 12, logo.width, height)
+    panel = rl.Rectangle(logo.x, min(logo.y, banner_top(rect)) - height - gap, logo.width, height)
     rl.draw_rectangle_rounded(panel, 1.0, 16, COLORS.REDLINE_LEAD_PANEL)
     rl.draw_rectangle_rounded_lines_ex(panel, 1.0, 16, 2, rl.Color(accent.r, accent.g, accent.b, 132))
 
     # Lay out the source and units once per panel size, never from the live distance.
     slots = "000.0" if radar else "000"
-    def digit_width(size):
-      return max(measure_text_cached(self._font_bold, digit, size).x for digit in "0123456789")
+    font = self._font_lead
 
     def layout(size):
       small = max(1, size // 2)
-      digit = digit_width(size)
-      point = measure_text_cached(self._font_bold, ".", size).x if radar else 0
-      number = digit * (4 if radar else 3) + point
-      label = measure_text_cached(self._font_bold, source, size).x + 2 * tag_padding
-      unit = measure_text_cached(self._font_semi_bold, "m", small).x
+      digit = measure_text_cached(font, "4", size).x  # Widest Barlow Condensed digit.
+      point = measure_text_cached(font, ".", size).x if radar else 0
+      number = digit * slots.count("0") + point
+      label = measure_text_cached(font, source, size).x + 2 * tag_padding
+      unit = measure_text_cached(font, "m", small).x
       return label + number + unit + 2 * gap, label, digit, point, small
 
     size = 76
@@ -479,36 +473,33 @@ class HudRenderer(Widget):
     tag = rl.Rectangle(x, panel.y + 9, label, panel.height - 18)
     rl.draw_rectangle_rounded(tag, 1.0, 16, rl.Color(accent.r, accent.g, accent.b, 54))
 
-    def draw(text, font, font_size, left, color, slot_width=0):
+    def draw(text, font_size, left, color, slot_width=0, ink_center=0.54):
+      # Barlow cap height and numerals share a baseline, including the decimal point.
       bound = measure_text_cached(font, text, font_size)
-      pos = rl.Vector2(left + (slot_width - bound.x) / 2 if slot_width else left, panel.y + (panel.height - bound.y) / 2)
+      pos = rl.Vector2(left + (slot_width - bound.x) / 2 if slot_width else left, panel.y + panel.height / 2 - ink_center * bound.y)
       rl.draw_text_ex(font, text, pos, font_size, 0, color)
 
-    draw(source, self._font_bold, size, x + tag_padding, accent)
+    draw(source, size, tag.x, accent, tag.width)
     x += label + gap
     if distance is None:
-      draw(value, self._font_bold, size, x, COLORS.WHITE, 4 * digit + point if radar else 3 * digit)
+      draw(value, size, x, COLORS.WHITE, slots.count("0") * digit + point, ink_center=0.59)
       return
     for slot, char in zip(slots, value.rjust(len(slots)), strict=True):
       width = point if slot == "." else digit
       if char != " ":
-        draw(char, self._font_bold, size, x, COLORS.WHITE, width)
+        draw(char, size, x, COLORS.WHITE, width)
       x += width
-    draw("m", self._font_semi_bold, small, x + gap, COLORS.WHITE_TRANSLUCENT)
+    draw("m", small, x + gap, COLORS.WHITE_TRANSLUCENT, ink_center=0.62)
 
   def _draw_stinger_personality(self, x: float, y: float) -> None:
     mode = str(ui_state.sm["selfdriveState"].personality)
     label = tr(mode.capitalize())
-    font = gui_app.font(FontWeight.ALERT)
-    size = 47
-    bounds = measure_text_cached(font, label, size)
-    if bounds.x > BTN_SIZE:
-      size = int(size * BTN_SIZE / bounds.x)
-      bounds = measure_text_cached(font, label, size)
+    font = self._font_alert
+    size, bounds = fit_text(font, label, 54, BTN_SIZE)
 
     shadow = gui_app.texture("images/stinger_personality_shadow.png")
     rl.draw_texture_v(shadow, rl.Vector2(x - shadow.width / 2, y - shadow.height / 2), COLORS.WHITE)
-    left, top = x - bounds.x / 2, y - 18 - bounds.y / 2
+    left, top = x - bounds.x / 2, centered_text_y(label, y - 13, bounds.y)
     rl.draw_text_ex(font, label, rl.Vector2(left, top + 2), size, 0, COLORS.BLACK_TRANSLUCENT)
     rl.draw_text_ex(font, label, rl.Vector2(left, top), size, 0, COLORS.WHITE)
     for i, (name, active, dim) in enumerate(COLORS.PERSONALITY_BARS):
@@ -541,9 +532,8 @@ class HudRenderer(Widget):
     rl.draw_texture_v(self._brake_icon, brake_position, brake_color)
 
     hold_color = COLORS.HOLD_GREEN if self.hold_active else COLORS.REDLINE_STATUS_DIM
-    rl.draw_ring(hold_center, radius - 24, radius - 20, 0, 360, 48, hold_color)
-    self._draw_centered_label("AUTO", hold_center.x, y - 52, 40, hold_color)
-    self._draw_centered_label("HOLD", hold_center.x, y - 2, 40, hold_color)
+    hold_icon = gui_app.texture("images/stinger_auto_hold.png", BTN_SIZE, BTN_SIZE)
+    rl.draw_texture_v(hold_icon, rl.Vector2(hold_center.x - radius, y - radius), hold_color)
 
     self._draw_steering_icon(steering_center, radius)
 
@@ -559,7 +549,7 @@ class HudRenderer(Widget):
     source = rl.Rectangle(0, 0, logo.width, logo.height)
     destination = rl.Rectangle(logo_x, logo_y, logo_width, logo_height)
     rl.draw_texture_pro(logo, source, destination, rl.Vector2(0, 0), 0, COLORS.MONOPILOT_LOGO_TINT)
-    self._draw_stinger_lead(destination)
+    self._draw_stinger_lead(rect, destination)
 
   def _draw_steering_icon(self, center: rl.Vector2, radius: float) -> None:
     wheel_radius = radius - 24

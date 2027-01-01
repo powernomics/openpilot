@@ -11,8 +11,7 @@ from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.button import Button
 from openpilot.selfdrive.ui import UI_BORDER_SIZE
-from openpilot.selfdrive.ui.onroad.alert_renderer import (ALERT_BORDER_RADIUS, ALERT_COLORS, ALERT_FONT_BIG, ALERT_FONT_SMALL, ALERT_HEIGHTS,
-                                                          ALERT_LINE_SPACING, ALERT_MARGIN, ALERT_PADDING, AlertSize, AlertStatus)
+from openpilot.selfdrive.ui.onroad.alert_renderer import Alert, AlertSize, AlertStatus, draw_alert_banner
 from openpilot.selfdrive.ui.onroad.augmented_road_view import BORDER_COLORS
 from openpilot.selfdrive.ui.onroad.hud_renderer import COLORS, FONT_SIZES, UI_CONFIG
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
@@ -153,16 +152,7 @@ def draw_distracted_screen(origin: rl.Vector2, photo: rl.Texture):
     ts = measure_text_cached(font, text, size)
     rl.draw_text_ex(font, text, rl.Vector2(content.x + (content.width - ts.x) / 2, y - ts.y / 2), size, 0, color)
 
-  # alert, same layout as AlertRenderer for a mid size alert
-  alert_h = ALERT_HEIGHTS[AlertSize.mid]
-  alert = rl.Rectangle(content.x + ALERT_MARGIN, content.y + content.height - alert_h + ALERT_MARGIN,
-                       content.width - 2 * ALERT_MARGIN, alert_h - 2 * ALERT_MARGIN)
-  rl.draw_rectangle_rounded(alert, ALERT_BORDER_RADIUS / (alert.height / 2), 10, ALERT_COLORS[AlertStatus.userPrompt])
-  y = alert.y + ALERT_PADDING
-  for text, font, size in ((tr("Pay Attention"), bold, ALERT_FONT_BIG), (tr("Driver Distracted"), _font(False), ALERT_FONT_SMALL)):
-    tw = measure_text_cached(font, text, size).x
-    rl.draw_text_ex(font, text, rl.Vector2(alert.x + (alert.width - tw) / 2, y), size, 0, rl.WHITE)
-    y += ALERT_FONT_BIG + ALERT_LINE_SPACING
+  draw_alert_banner(content, Alert(tr("Pay Attention"), tr("Driver Distracted"), AlertSize.mid, AlertStatus.userPrompt))
   rl.rl_pop_matrix()
 
 

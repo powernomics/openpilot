@@ -43,6 +43,11 @@ def layout_korean_text(font: rl.Font, text: str, font_size: float, spacing: floa
   return None
 
 
+def centered_text_y(text: str, center: float, height: float) -> float:
+  # KoPubWorld's visible center includes the baseline shift in _layout_korean_text.
+  return center - height * (0.575 if HANGUL_RUN.search(text) else 0.5)
+
+
 def clear_text_caches() -> None:
   # Texture IDs can be reused when the UI window is recreated.
   _layout_korean_text.cache_clear()
@@ -63,3 +68,11 @@ def measure_text_cached(font: rl.Font, text: str, font_size: int, spacing: float
 
   _cache[key] = result
   return result
+
+
+def fit_text(font: rl.Font, text: str, size: int, max_width: float) -> tuple[int, rl.Vector2]:
+  bounds = measure_text_cached(font, text, size)
+  if bounds.x > max_width > 0:
+    size = max(1, int(size * max_width / bounds.x))
+    bounds = measure_text_cached(font, text, size)
+  return size, bounds
