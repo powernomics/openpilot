@@ -3,17 +3,23 @@ from dataclasses import replace
 from openpilot.cereal import log
 from openpilot.common.params import Params, UnknownKeyName
 from openpilot.selfdrive.car.stinger_lane_settings import LANE_DELAYS_MS, read_lane_settings, write_lane_settings
-from openpilot.selfdrive.car.stinger_scc import camera_enabled, has_modified_wiring, save_camera_enabled, save_wiring
+from openpilot.selfdrive.car.stinger_scc import SccVehicle, camera_enabled, read_scc_vehicle, save_camera_enabled, save_scc_vehicle
 from openpilot.system.ui.lib.application import gui_app
-from openpilot.system.ui.widgets import Widget
+from openpilot.system.ui.widgets import DialogResult, Widget
 from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
-from openpilot.system.ui.widgets.list_view import ListItem, multiple_button_item, toggle_item
+from openpilot.system.ui.widgets.list_view import ButtonAction, ListItem, multiple_button_item, toggle_item
+from openpilot.system.ui.widgets.option_dialog import MultiOptionDialog
 from openpilot.system.ui.widgets.scroller_tici import Scroller
 from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.layouts.settings.initial_cruise_speed import InitialCruiseSpeedControl
 
 PERSONALITY_TO_INT = log.LongitudinalPersonality.schema.enumerants
+SCC_VEHICLE_LABELS = {
+  SccVehicle.AUTO: tr_noop("Auto detect"),
+  SccVehicle.STINGER_STOCK: tr_noop("Kia Stinger 2018–20 (factory)"),
+  SccVehicle.STINGER_CAN2: tr_noop("Kia Stinger 2018–20 (modified)"),
+}
 
 # Description constants
 DESCRIPTIONS = {
@@ -111,25 +117,25 @@ class TogglesLayout(Widget):
       icon="speed_limit.png"
     )
 
-    self._stinger_wiring = multiple_button_item(
-      lambda: tr("Stinger SCC wiring"),
-      lambda: tr("2018–20 Stinger. Changes apply next drive. Factory wiring reads stock SCC on CAN0. Modified wiring reads SCC only on CAN2. " +
-                 "With openpilot longitudinal control, both read the gap on CAN2."),
-      buttons=[lambda: tr("Factory"), lambda: tr("Modified")],
-      selected_index=int(has_modified_wiring(self._params)),
-      callback=self._set_stinger_wiring,
-      icon="speed_limit.png",
+    self._vehicle = read_scc_vehicle(self._params)
+    self._scc_vehicle = ListItem(
+      title=lambda: tr("Vehicle"), icon="settings.png",
+      description=lambda: tr("Auto detect identifies the vehicle only. Select the matching profile for modified SCC wiring. Changes apply next drive."),
+      action_item=ButtonAction(lambda: tr("SELECT")),
+      callback=self._select_scc_vehicle,
     )
+    self._scc_vehicle.action_item.set_value(lambda: tr(SCC_VEHICLE_LABELS[self._vehicle]))
 
     self._hda_camera = toggle_item(
       "SCC 단속구간 자동감속",
-      "순정 SCC 단속 신호와 내비 제한속도가 함께 확인되면 목표속도를 제한속도 이하로 낮춥니다. 구간 종료 신호가 오면 설정속도로 복귀합니다. 변경은 다음 롱컨 작동부터 적용됩니다.",
+      "순정 SCC 단속 신호와 내비 제한속도가 함께 확인되면 목표속도를 제한속도 이하로 낮춥니다. " +
+      "구간 종료 신호가 오면 설정속도로 복귀합니다. 변경은 다음 롱컨 작동부터 적용됩니다.",
       initial_state=camera_enabled(self._params), callback=self._set_hda_camera, icon="speed_limit.png",
     )
     self._lane = read_lane_settings(self._params)
     self._alc = toggle_item(
       "스팅어 자동 차선변경",
-      "조향 보조 중 30km/h 이상에서 방향지시등을 켜면 한 차로 변경을 요청합니다. 다음 주행부터 적용됩니다. "
+      "조향 보조 중 30km/h 이상에서 방향지시등을 켜면 한 차로 변경을 요청합니다. 다음 주행부터 적용됩니다. " +
       "실선과 빠르게 접근하는 후방 차량을 구분하지 못합니다. 거울과 사각지대를 직접 확인하세요.",
       initial_state=self._lane.auto_lane_change, callback=lambda on: self._save_lane(auto_lane_change=on), icon="road.png",
     )
@@ -192,7 +198,7 @@ class TogglesLayout(Widget):
       if param == "DisengageOnAccelerator":
         self._toggles["LongitudinalPersonality"] = self._long_personality_setting
         self._toggles["InitialCruiseSpeedKph"] = self._initial_cruise_speed
-        self._toggles["StingerWiring"] = self._stinger_wiring
+        self._toggles["SccVehicle"] = self._scc_vehicle
         self._toggles["StingerHdaCamera"] = self._hda_camera
         self._toggles["StingerAutoLaneChange"] = self._alc
         self._toggles["StingerLaneDelay"] = self._alc_delay
@@ -218,6 +224,7 @@ class TogglesLayout(Widget):
 
   def _update_toggles(self):
     ui_state.update_params()
+    self._vehicle = read_scc_vehicle(self._params)
     self._rainbow_path_toggle.action_item.set_state(ui_state.rainbow_path_enabled)
     self._initial_cruise_speed.action_item.refresh()
 
@@ -274,9 +281,17 @@ class TogglesLayout(Widget):
       self._rainbow_path_toggle.action_item.set_state(ui_state.rainbow_path_enabled)
       gui_app.push_widget(ConfirmDialog(tr("Could not save the rainbow path setting."), tr("OK"), cancel_text=""))
 
-  def _set_stinger_wiring(self, button_index: int):
-    try:
-      save_wiring(self._params, modified=button_index == 1)
-    except OSError:
-      self._stinger_wiring.action_item.set_selected_button(int(has_modified_wiring(self._params)))
-      gui_app.push_widget(ConfirmDialog(tr("Could not save the Stinger wiring setting."), tr("OK"), cancel_text=""))
+  def _select_scc_vehicle(self) -> None:
+    choices = {tr(label): vehicle for vehicle, label in SCC_VEHICLE_LABELS.items()}
+
+    def on_select(result: DialogResult) -> None:
+      if result == DialogResult.CONFIRM:
+        vehicle = choices[dialog.selection]
+        try:
+          save_scc_vehicle(self._params, vehicle)
+          self._vehicle = vehicle
+        except OSError:
+          gui_app.push_widget(ConfirmDialog(tr("Could not save the vehicle selection."), tr("OK"), cancel_text=""))
+
+    dialog = MultiOptionDialog(self._scc_vehicle.title, list(choices), current=self._scc_vehicle.action_item.value, callback=on_select)
+    gui_app.push_widget(dialog)

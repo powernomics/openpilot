@@ -24,10 +24,6 @@ msgstr "--"
 msgid "1 year of drive storage"
 msgstr "주행 데이터 1년 보관"
 
-#: openpilot/selfdrive/ui/layouts/settings/toggles.py
-msgid "2018–20 Stinger. Changes apply next drive. Factory wiring reads stock SCC on CAN0. Modified wiring reads SCC only on CAN2. With openpilot longitudinal control, both read the gap on CAN2."
-msgstr "2018~2020년형 스팅어에 다음 주행부터 적용됩니다. 미개조는 순정 SCC를 CAN0에서, 개조는 CAN2에서만 읽습니다. 롱컨 알파 작동 중에는 두 설정 모두 차간거리 단계를 CAN2에서 읽습니다."
-
 #: openpilot/selfdrive/ui/widgets/prime.py
 msgid "24/7 LTE connectivity"
 msgstr "연중무휴 LTE 연결"
@@ -96,6 +92,14 @@ msgstr "정말 보정을 재설정하시겠습니까?"
 msgid "Are you sure you want to uninstall?"
 msgstr "정말 제거하시겠습니까?"
 
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Auto detect"
+msgstr "자동 감지"
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Auto detect identifies the vehicle only. Select the matching profile for modified SCC wiring. Changes apply next drive."
+msgstr "자동 감지는 차종만 인식합니다. SCC 배선을 개조한 차량은 해당 차종의 롱컨 개조 항목을 선택하세요. 다음 주행부터 적용됩니다."
+
 #: openpilot/selfdrive/ui/layouts/onboarding.py
 #: openpilot/system/ui/widgets/network.py
 msgid "Back"
@@ -158,8 +162,8 @@ msgid "Close"
 msgstr "닫기"
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
-msgid "Could not save the Stinger wiring setting."
-msgstr "스팅어 SCC 배선 설정을 저장하지 못했습니다."
+msgid "Could not save the vehicle selection."
+msgstr "선택한 차량을 저장하지 못했습니다."
 
 #: openpilot/selfdrive/ui/layouts/settings/software.py
 msgid "Current Version"
@@ -289,10 +293,6 @@ msgstr "오류"
 msgid "FORGETTING..."
 msgstr "삭제 중..."
 
-#: openpilot/selfdrive/ui/layouts/settings/toggles.py
-msgid "Factory"
-msgstr "미개조"
-
 #: openpilot/selfdrive/ui/widgets/setup.py
 msgid "Finish Setup"
 msgstr "설정 완료"
@@ -350,6 +350,14 @@ msgstr "업데이트 설치"
 msgid "Joystick Debug Mode"
 msgstr "조이스틱 디버그 모드"
 
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Kia Stinger 2018–20 (factory)"
+msgstr "기아 스팅어 2018~20년식 (미개조)"
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Kia Stinger 2018–20 (modified)"
+msgstr "기아 스팅어 2018~20년식 (롱컨 개조)"
+
 #: openpilot/selfdrive/ui/widgets/ssh_key.py
 msgid "LOADING"
 msgstr "로딩 중"
@@ -373,10 +381,6 @@ msgstr "최대"
 #: openpilot/selfdrive/ui/widgets/setup.py
 msgid "Maximize your training data uploads to improve openpilot's driving models."
 msgstr "학습 데이터 업로드를 최대화하여 openpilot의 주행 모델을 개선하세요."
-
-#: openpilot/selfdrive/ui/layouts/settings/toggles.py
-msgid "Modified"
-msgstr "개조"
 
 #: openpilot/selfdrive/ui/layouts/settings/device.py
 msgid "N/A"
@@ -545,6 +549,7 @@ msgid "Review the rules, features, and limitations of openpilot"
 msgstr "openpilot의 규칙, 기능 및 제한을 검토"
 
 #: openpilot/selfdrive/ui/layouts/settings/software.py
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
 msgid "SELECT"
 msgstr "선택"
 
@@ -587,10 +592,6 @@ msgstr "표준"
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
 msgid "Stinger steering assist in CRUISE or LIMIT. Requires matching Panda firmware. Changes apply next drive."
 msgstr "스팅어의 CRUISE 또는 LIMIT 모드에서 조향을 보조합니다. 호환되는 Panda 펌웨어가 필요하며 변경 사항은 다음 주행부터 적용됩니다."
-
-#: openpilot/selfdrive/ui/layouts/settings/toggles.py
-msgid "Stinger SCC wiring"
-msgstr "스팅어 SCC 배선"
 
 #: openpilot/selfdrive/ui/onroad/alert_renderer.py
 msgid "System Unresponsive"
@@ -659,6 +660,10 @@ msgstr "차량"
 #: openpilot/selfdrive/ui/layouts/settings/device.py
 msgid "VIEW"
 msgstr "보기"
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Vehicle"
+msgstr "차량 선택"
 
 #: openpilot/selfdrive/ui/onroad/alert_renderer.py
 msgid "Waiting to start"

@@ -1,3 +1,4 @@
+from enum import StrEnum
 from pathlib import Path
 
 from opendbc.car.hyundai.radar_interface import uses_stinger_scc
@@ -5,21 +6,36 @@ from opendbc.car.hyundai.values import CAR, HyundaiFlags, HyundaiSafetyFlags
 from openpilot.common.utils import atomic_write
 
 
+class SccVehicle(StrEnum):
+  AUTO = "auto"
+  # Keep the values already saved by the dev4 wiring buttons.
+  STINGER_STOCK = "factory"
+  STINGER_CAN2 = "modified"
+
+
 def wiring_path(params) -> Path:
   # The release ships with a prebuilt Params library. Keep this setting separate from dev2.
   return Path(params.get_param_path()).parent / "stinger-dev4-scc-wiring"
 
 
-def has_modified_wiring(params) -> bool:
+def read_scc_vehicle(params) -> SccVehicle:
   try:
-    return wiring_path(params).read_bytes().strip() == b"modified"
-  except OSError:
-    return False
+    return SccVehicle(wiring_path(params).read_text(encoding="ascii").strip())
+  except (OSError, ValueError):
+    return SccVehicle.AUTO
+
+
+def save_scc_vehicle(params, vehicle: SccVehicle) -> None:
+  with atomic_write(str(wiring_path(params)), overwrite=True) as f:
+    f.write(vehicle.value)
+
+
+def has_modified_wiring(params) -> bool:
+  return read_scc_vehicle(params) == SccVehicle.STINGER_CAN2
 
 
 def save_wiring(params, modified: bool) -> None:
-  with atomic_write(str(wiring_path(params)), overwrite=True) as f:
-    f.write("modified" if modified else "factory")
+  save_scc_vehicle(params, SccVehicle.STINGER_CAN2 if modified else SccVehicle.STINGER_STOCK)
 
 
 def _camera_path(params) -> Path:

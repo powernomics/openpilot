@@ -8,8 +8,8 @@ from opendbc.car import Bus, gen_empty_fingerprint, structs
 from opendbc.car.hyundai.interface import CarInterface
 from opendbc.car.hyundai.values import CAR, DBC, Buttons, HyundaiFlags, HyundaiSafetyFlags
 from openpilot.selfdrive.car.cruise import StingerCruiseTarget, VCruiseHelper
-from openpilot.selfdrive.car.stinger_scc import (apply_stinger_wiring, camera_enabled, create_radar_interface, has_modified_wiring,
-                                                save_camera_enabled, save_wiring, wiring_path)
+from openpilot.selfdrive.car.stinger_scc import (SccVehicle, apply_stinger_wiring, camera_enabled, create_radar_interface, has_modified_wiring,
+                                                read_scc_vehicle, save_camera_enabled, save_scc_vehicle, save_wiring, wiring_path)
 
 
 class TestStingerWiring(unittest.TestCase):
@@ -245,6 +245,19 @@ class TestStingerWiring(unittest.TestCase):
         bad = [(addr, data[:3], bus), (addr, data[:6], bus), (addr, data + bytes(4), bus)]
         self.assertEqual(ci.update([(20_000_000, [other, *bad])]).cruiseState.to_dict(), first.to_dict())
         self.assertEqual(ci.update([(30_000_000, [frame])]).cruiseState.scc11MonoTime, 30_000_000)
+
+  def test_vehicle_selection_preserves_dev4_wiring(self):
+    path = wiring_path(self.params)
+    self.assertEqual(read_scc_vehicle(self.params), SccVehicle.AUTO)
+    for value, vehicle in ((b"factory", SccVehicle.STINGER_STOCK), (b"modified", SccVehicle.STINGER_CAN2)):
+      path.write_bytes(value)
+      self.assertEqual(read_scc_vehicle(self.params), vehicle)
+      save_scc_vehicle(self.params, vehicle)
+      self.assertEqual(path.read_bytes(), value)
+
+    save_scc_vehicle(self.params, SccVehicle.AUTO)
+    self.assertEqual(read_scc_vehicle(self.params), SccVehicle.AUTO)
+    self.assertFalse(self.start().CP.flags & HyundaiFlags.CAMERA_SCC)
 
   def test_profile_changes_on_next_start(self):
     self.assertFalse(has_modified_wiring(self.params))
@@ -507,5 +520,6 @@ class TestStingerWiring(unittest.TestCase):
 
   def test_unrecognized_setting_uses_default(self):
     wiring_path(self.params).write_bytes(b"\xff")
+    self.assertEqual(read_scc_vehicle(self.params), SccVehicle.AUTO)
     self.assertFalse(has_modified_wiring(self.params))
     self.assertIsNone(self.start().CS.scc_can2)
