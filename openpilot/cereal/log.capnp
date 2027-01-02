@@ -1250,6 +1250,7 @@ struct LongitudinalPlan @0xe00b5b3eba12876c {
   allowThrottle @38: Bool;
   allowBrake @39: Bool;
   stingerCameraLimitKph @41 :UInt16;  # Applied camera cap, zero when inactive
+  stingerSoftStop @42 :Bool;  # Gentle SCC stop within the accepted gap
 
 
   solverExecutionTime @35 :Float32;

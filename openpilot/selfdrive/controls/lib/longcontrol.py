@@ -46,7 +46,7 @@ class LongControl:
   def reset(self):
     self.pid.reset()
 
-  def update(self, active, CS, a_target, should_stop, accel_limits, *, brake_request=None):
+  def update(self, active, CS, a_target, should_stop, accel_limits, *, brake_request=None, soft_stop=False):
     """Update longitudinal control. This updates the state machine and runs a PID loop"""
     accel_min, accel_max = accel_limits
     output_max = accel_max if brake_request is None else max(accel_min, min(brake_request, accel_max))
@@ -64,8 +64,8 @@ class LongControl:
       output_accel = self.last_output_accel
       if output_accel > self.CP.stopAccel:
         output_accel = min(output_accel, 0.0)
-        # TODO: can we just go straight to stopAccel?
-        output_accel -= 1.0 * DT_CTRL  # m/s^2/s while trying to stop
+        # Only soften pressure buildup. The live brake request still limits the output.
+        output_accel -= (0.25 if soft_stop else 1.0) * DT_CTRL  # m/s³
       self.reset()
 
     else:  # LongCtrlState.pid

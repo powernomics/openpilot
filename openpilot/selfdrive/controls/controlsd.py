@@ -142,13 +142,18 @@ class Controls:
     pid_accel_limits = self.CI.get_pid_accel_limits(self.CP, CS.vEgo, CS.vCruise * CV.KPH_TO_MS)
     a_target, should_stop = long_plan.aTarget, long_plan.shouldStop
     brake_request = None
+    soft_stop = False
     if self.use_stinger_scc_long and CC.longActive and stinger_long_control_ready(CS):
       now_ns = max(self.sm.logMonoTime[service] for service in ('carState', 'modelV2', 'radarTracks'))
       lead, lead_time_ns = stinger_scc_control_lead(self.sm, CS.vEgo)
+      soft_stop = (long_plan.stingerSoftStop and lead is not None
+                   and self.sm.all_checks(['longitudinalPlan', 'modelV2']) and not self.sm['modelV2'].action.shouldStop
+                   and not (CS.gasPressed or CS.brakePressed or CS.regenBraking or CS.standstill or CS.cruiseState.standstill))
       brake_request = stinger_scc_approach_brake(CS, self.CP, lead, now_ns - lead_time_ns)
       if brake_request is not None:
         a_target = min(a_target, brake_request) if math.isfinite(a_target) else brake_request
-    actuators.accel = float(self.LoC.update(CC.longActive, CS, a_target, should_stop, pid_accel_limits, brake_request=brake_request))
+    actuators.accel = float(self.LoC.update(CC.longActive, CS, a_target, should_stop, pid_accel_limits,
+                                           brake_request=brake_request, soft_stop=soft_stop))
 
     # Steering PID loop and lateral MPC
     # Reset desired curvature to current to avoid violating the limits on engage

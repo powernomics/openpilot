@@ -171,7 +171,8 @@ def get_stinger_camera_leads(v_ego, model, scc_lead):
 
     separation = scc_lead.dRel - distance
     # Keep a distinct closer hazard separate from the SCC vehicle's forecast.
-    closing = speed <= STINGER_VISION_STOP_SPEED or v_ego - speed >= 1.0
+    # A slow approach still closes the gap, even below 1 m/s in traffic.
+    closing = speed <= STINGER_VISION_STOP_SPEED or candidate["vRel"] < 0.0
     distinct = separation >= max(5.0, 0.25 * distance) or scc_lead.vLead - speed >= 2.0
     if separation >= 0.5 and closing and distinct:
       candidate["aLeadK"] = min(accel, 0.0)
